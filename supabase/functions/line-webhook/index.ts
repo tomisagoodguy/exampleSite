@@ -158,11 +158,21 @@ function button(label: string, data: Postback): QuickReplyItem {
   };
 }
 
+/**
+ * 同一個 Supabase 專案還跑著別的重查詢，尖峰時連幾十筆的小表都會撞到 anon 的 3 秒 statement timeout（57014）。
+ * 只給唯讀查詢用：等一下再查一次，寫入不重試以免重複記帳。
+ */
+async function retryOnTimeout<T extends { error: { code?: string } | null }>(run: () => PromiseLike<T>): Promise<T> {
+  const first = await run();
+  if (first.error?.code !== '57014') return first;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  return await run();
+}
+
 async function fetchCategories(db: SupabaseClient): Promise<Category[]> {
-  const { data, error } = await db
-    .from('dating_map_ledger_categories')
-    .select('key,label,emoji,hidden')
-    .order('sort_order');
+  const { data, error } = await retryOnTimeout(() =>
+    db.from('dating_map_ledger_categories').select('key,label,emoji,hidden').order('sort_order')
+  );
   if (error) throw error;
   // 密碼不對時 RLS 回空陣列而不是錯誤，這裡不擋會變成沒有分類的空選單
   if (!data?.length) throw new Error('讀不到分類，請確認 DATING_MAP_PASSPHRASE');
@@ -173,11 +183,13 @@ async function fetchCategories(db: SupabaseClient): Promise<Category[]> {
 async function fetchLedger(db: SupabaseClient): Promise<LedgerRow[]> {
   const rows: LedgerRow[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await db
-      .from('dating_map_ledger')
-      .select('kind,amount,method,checked,spent_on,category')
-      .order('id')
-      .range(from, from + PAGE - 1);
+    const { data, error } = await retryOnTimeout(() =>
+      db
+        .from('dating_map_ledger')
+        .select('kind,amount,method,checked,spent_on,category')
+        .order('id')
+        .range(from, from + PAGE - 1)
+    );
     if (error) throw error;
     rows.push(...((data ?? []) as LedgerRow[]));
     if (!data || data.length < PAGE) return rows;
