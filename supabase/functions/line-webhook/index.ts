@@ -111,12 +111,16 @@ function passphrase(): string {
   return value;
 }
 
+/**
+ * 破關地圖的資料庫在獨立專案 adventure-map；這支函式仍部署在 my-case-tracker（LINE 的 webhook 網址與 secrets 都在那），
+ * 所以不用自動提供的 SUPABASE_URL，改連這裡寫的網址。publishable key 本來就公開在網頁上。
+ */
+const DB_URL = 'https://ugjqncbaaeghujjpkvnv.supabase.co';
+const DB_KEY = 'sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-';
+
 /** 跟前端同一組權限：anon key＋密碼 header；操作者帶進 header，改帳紀錄才記得到人 */
 function dbFor(actor: string): SupabaseClient {
-  const url = Deno.env.get('SUPABASE_URL');
-  const key = Deno.env.get('SUPABASE_ANON_KEY');
-  if (!url || !key) throw new Error('SUPABASE_URL 或 SUPABASE_ANON_KEY 未設定');
-  return createClient(url, key, {
+  return createClient(DB_URL, DB_KEY, {
     auth: { persistSession: false },
     global: {
       headers: { 'x-dating-map-pass': passphrase(), 'x-dating-map-who': base64Utf8(actor) },

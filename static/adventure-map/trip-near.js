@@ -1,8 +1,8 @@
 // 旅行介紹頁的「附近還有什麼」：行程頁每一站放 <div class="near" data-near="地點id,…"> 或 data-near-latlng="lat,lng"，
 // 這支程式用破關地圖記住的密碼讀 dating_map_places，把附近存過的吃＋咖啡甜點、可以逛的地方填進去（新存的店、誰按了想去都會即時反映）
 (function () {
-  var SUPABASE_URL = 'https://zvomerdcsxvuymnpuvxk.supabase.co';
-  var SUPABASE_KEY = 'sb_publishable_xAprCS1COLD7ePcF08buGw_LHfh6d9q';
+  var SUPABASE_URL = 'https://ugjqncbaaeghujjpkvnv.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-';
   var PASSPHRASE_KEY = 'dating_map_passphrase'; // 與破關地圖 supabase.ts 共用
   var EAT = { food: '🍜', cafe: '☕' };
   var SEE = { museum: '🏛️', walk: '🚶', shop: '🛍️', diy: '🎨', scenery: '🌿' };

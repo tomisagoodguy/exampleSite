@@ -30,8 +30,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "ledger-backups"
 
 # 與 layouts/adventure-map/list.html 相同的 publishable key，設計上可公開
-SUPABASE_URL = "https://zvomerdcsxvuymnpuvxk.supabase.co"
-SUPABASE_KEY = "sb_publishable_xAprCS1COLD7ePcF08buGw_LHfh6d9q"
+SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
+SUPABASE_KEY = "sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-"
 PAGE = 1000
 
 # 表名 → 排序欄位

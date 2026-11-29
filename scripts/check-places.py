@@ -42,8 +42,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_TS = ROOT / "src" / "apps" / "adventure-map" / "data.ts"
 
 # 與 layouts/adventure-map/list.html 相同的 publishable key，設計上可公開
-SUPABASE_URL = "https://zvomerdcsxvuymnpuvxk.supabase.co"
-SUPABASE_KEY = "sb_publishable_xAprCS1COLD7ePcF08buGw_LHfh6d9q"
+SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
+SUPABASE_KEY = "sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-"
 REVERSE_URL = (
     "https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/reverseGeocode"
 )
