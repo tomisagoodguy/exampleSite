@@ -114,8 +114,8 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 > **CRITICAL：破關地圖有自己的 Supabase 專案 `adventure-map`（`ugjqncbaaeghujjpkvnv`）**，2026-11-29 從 `my-case-tracker`（`zvomerdcsxvuymnpuvxk`）搬出：舊專案與 scrivener-flow 的 ETF 程式共用，容量用到 491／500 MB、IO 被耗盡，破關地圖整個停擺。SQL、RPC、資料一律對新專案下。
 > - **例外：LINE 記帳 webhook `line-webhook` 仍部署在舊專案**（LINE 的 webhook 網址與 secrets 都在那，搬了要到 LINE 後台重設），程式裡寫死 `DB_URL` 直連新專案，不用自動提供的 `SUPABASE_URL`。部署這支函式時 `project_id` 要用 `zvomerdcsxvuymnpuvxk`；`static/adventure-map/line-ledger/` 的 `API_URL` 也保持舊專案網址
-> - 舊專案裡的 `dating_map_*` 表已不再使用（停在 2026-11-29 的資料），別拿來查或寫
-> - 新專案有一張搬家暫存表 `tmp_migrate`（RLS 鎖住、外部讀不到），舊專案有停用的 `tmp_migrate_export()`，都可刪
+> - 舊專案裡的 `dating_map_*` 表與函式已於 2026-11-29 刪除
+> - 新專案有一張搬家暫存表 `tmp_migrate`（RLS 鎖住、外部讀不到、已清空），可刪
 
 1. `layouts/adventure-map/list.html` — 在 `<head>` 注入 `window.DATING_MAP_SUPABASE_URL` / `window.DATING_MAP_SUPABASE_KEY`（anon/publishable key，設計上可公開，非機密）
 2. `src/apps/adventure-map/supabase.ts` — 建立 Supabase client，提供 `fetchPlaces` / `proposePlace` / `updatePlace` / `deletePlace` / `toggleLike` / `fetchCategories` / `upsertCategory` / `deleteCategory`，並用 `subscribeToPlaces` / `subscribeToCategories` 做即時同步（Realtime）
