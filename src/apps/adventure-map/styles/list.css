@@ -2775,6 +2775,12 @@ button.adv-ach-place small {
   white-space: nowrap;
 }
 
+/* 用個人卡刷的自己付：已算在個人卡，這裡不計 */
+.adv-ledger-outflow__row.is-uncounted .adv-ledger-outflow__amt {
+  color: var(--adv-muted);
+  text-decoration: line-through;
+}
+
 /* 回顧：一塊一張卡；桌面兩欄 */
 .adv-ledger-review {
   display: grid;

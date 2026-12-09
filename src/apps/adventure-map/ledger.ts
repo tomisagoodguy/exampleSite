@@ -162,8 +162,12 @@ interface MonthOutflow {
   byCategory: { key: PersonalSpendCategory; amount: number }[];
   /** 掏進公帳：當月阿康的入金 */
   deposit: number;
-  /** 掏進公帳：當月阿康自己付的公帳支出（與 contributions 的 self 同定義） */
+  /** 掏進公帳：當月阿康自己付的公帳支出，扣掉用個人卡刷的（那些已算在 personal） */
   self: number;
+  /** 自己付裡用個人卡刷的合計：只算一次，歸在個人卡 */
+  selfOnCard: number;
+  /** 用個人卡刷的自己付（ledger id → 對到的個人卡那筆） */
+  onCard: Map<number, PersonalSpend>;
   shared: number;
   total: number;
   /** 公帳當月兩人總支出（含自己付），對照用 */
@@ -176,7 +180,29 @@ interface MonthOutflow {
 
 const PERSONAL_CARD_LABEL: Record<PersonalSpend['card'], string> = { cathay: '國泰', fubon: '富邦' };
 
-/** 流出＝個人卡＋掏進公帳（入金＋自己付），規則跟 contributions 相同，只限在單月 */
+const dayNo = (d: string) => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
+
+/**
+ * 自己付的公帳支出如果是用個人卡刷的，個人卡那邊也有一筆，流出會算兩次。
+ * 沒有欄位記錄刷哪張卡，所以用「金額相同、日期差一天以內」配對，每筆個人卡最多配一筆
+ */
+function matchSelfOnCard(selfRows: LedgerEntry[], personal: PersonalSpend[]): Map<number, PersonalSpend> {
+  const used = new Set<number>();
+  const out = new Map<number, PersonalSpend>();
+  for (const e of [...selfRows].sort((a, b) => a.spent_on.localeCompare(b.spent_on) || a.id - b.id)) {
+    const day = dayNo(e.spent_on);
+    const hit = personal
+      .filter((p) => !used.has(p.id) && p.amount === e.amount && Math.abs(dayNo(p.spent_on) - day) <= 1)
+      .sort((a, b) => Math.abs(dayNo(a.spent_on) - day) - Math.abs(dayNo(b.spent_on) - day))[0];
+    if (hit) {
+      used.add(hit.id);
+      out.set(e.id, hit);
+    }
+  }
+  return out;
+}
+
+/** 流出＝個人卡＋掏進公帳（入金＋自己付，扣掉用個人卡刷的），只限在單月 */
 function monthOutflow(entries: LedgerEntry[], personal: PersonalSpend[], month: string): MonthOutflow {
   const cards = personal.filter((p) => p.spent_on.startsWith(month));
   const byCat = new Map<PersonalSpendCategory, number>();
@@ -188,13 +214,17 @@ function monthOutflow(entries: LedgerEntry[], personal: PersonalSpend[], month: 
 
   const mine = entries.filter((e) => e.paid_by === PERSONAL_OWNER && e.spent_on.startsWith(month));
   const deposit = sum(mine.filter((e) => e.kind === 'deposit'));
-  const self = sum(mine.filter(isSelfPaid));
+  const selfRows = mine.filter(isSelfPaid);
+  const onCard = matchSelfOnCard(selfRows, personal);
+  const self = sum(selfRows.filter((e) => !onCard.has(e.id)));
   const personalTotal = cards.reduce((s, p) => s + p.amount, 0);
   return {
     personal: personalTotal,
     byCategory,
     deposit,
     self,
+    selfOnCard: sum(selfRows.filter((e) => onCard.has(e.id))),
+    onCard,
     shared: deposit + self,
     total: personalTotal + deposit + self,
     sharedExpenses: sum(expensesIn(entries, month)),
@@ -211,16 +241,21 @@ function outflowDetailHTML(o: MonthOutflow): string {
   const count = o.cardRows.length + o.sharedRows.length;
   if (!count) return '';
   const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-  const row = (when: string, what: string, amount: number) => `
-    <li class="adv-ledger-outflow__row">
+  const row = (when: string, what: string, amount: number, uncounted = false) => `
+    <li class="adv-ledger-outflow__row${uncounted ? ' is-uncounted' : ''}">
       <span class="adv-ledger-outflow__when">${when}</span>
       <span class="adv-ledger-outflow__what">${what}</span>
       <span class="adv-ledger-outflow__amt">${money(amount)}</span>
     </li>`;
+  const cardIsSelf = new Set([...o.onCard.values()].map((p) => p.id));
   const groups = o.byCategory.map((c) => {
     const cfg = PERSONAL_SPEND_CATEGORY[c.key] || PERSONAL_SPEND_CATEGORY.other;
     const rows = o.cardRows.filter((p) => p.category === c.key).map((p) =>
-      row(`${md(p.spent_on)} ${esc(p.auth_time)}`, `${esc(p.merchant)}<small>${PERSONAL_CARD_LABEL[p.card] || esc(p.card)}</small>`, p.amount),
+      row(
+        `${md(p.spent_on)} ${esc(p.auth_time)}`,
+        `${esc(p.merchant)}<small>${PERSONAL_CARD_LABEL[p.card] || esc(p.card)}${cardIsSelf.has(p.id) ? '・公帳自己付' : ''}</small>`,
+        p.amount,
+      ),
     ).join('');
     return `<div class="adv-ledger-outflow__group">${cfg.emoji} ${cfg.label}・${money(c.amount)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`;
   });
@@ -228,8 +263,10 @@ function outflowDetailHTML(o: MonthOutflow): string {
     const rows = o.sharedRows.map((e) => {
       const what = e.kind === 'deposit'
         ? `入金${e.note ? `・${esc(e.note)}` : ''}`
-        : `${ledgerCategory(e.category).emoji} ${esc(e.note || ledgerCategory(e.category).label)}<small>自己付</small>`;
-      return row(md(e.spent_on), what, e.amount);
+        : `${ledgerCategory(e.category).emoji} ${esc(e.note || ledgerCategory(e.category).label)}<small>${
+          o.onCard.has(e.id) ? '自己付・個人卡刷的，已算在個人卡' : '自己付'
+        }</small>`;
+      return row(md(e.spent_on), what, e.amount, o.onCard.has(e.id));
     }).join('');
     groups.push(`<div class="adv-ledger-outflow__group">💰 掏進公帳・${money(o.shared)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`);
   }
@@ -263,6 +300,7 @@ function outflowBoxHTML(entries: LedgerEntry[], personal: PersonalSpend[] | null
       <h4 class="adv-ledger-box__title">💳 ${esc(PERSONAL_OWNER)}這個月流出多少</h4>
       <p class="adv-ledger-big">${money(o.total)}</p>
       <p class="adv-ledger-sub">個人卡 <b>${money(o.personal)}</b>＋掏進公帳 <b>${money(o.shared)}</b>${sharedDetail}</p>
+      ${o.selfOnCard ? `<p class="adv-ledger-sub">自己付另有 ${money(o.selfOnCard)} 是用個人卡刷的，只算在個人卡</p>` : ''}
       ${personal === null ? '<p class="adv-ledger-sub">⚠️ 個人卡消費沒讀到，上面只算了公帳的部分</p>' : ''}
       ${bars ? `<div class="adv-ledger-bars">${bars}</div>` : ''}
       <p class="adv-ledger-sub">公帳這個月兩人共花 ${money(o.sharedExpenses)}</p>
