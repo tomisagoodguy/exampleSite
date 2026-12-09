@@ -24,6 +24,11 @@
     ❓ 公帳有帳單沒有  帳單期間內、還沒勾的刷卡支出（可能下期才入帳，或金額記錯）
 最後核對「公帳刷卡合計 = 本期帳款」。
 
+防呆：
+    ⛔ 抽出的明細合計 ≠ 本期帳款（格式改了、少抓列）→ 不打勾、不補記，exit code 2
+    ⏸️ 漏記的那筆前後 HOLD_DAY_GAP 天內有對不上、還沒勾的公帳刷卡 → 那筆先不補
+       （多半是同一筆消費金額記得不一樣，例如外幣用估計匯率），改好金額再重跑
+
 限制：PDF 的中文字型沒有文字對照，抽得出日期與金額但**抽不出店名**；要店名用 --png，
 圖存在 ledger-backups/statements/（已 gitignore，帳單有個資不能 commit）。
 外幣交易只比台幣金額；公帳記的是估算匯率時會落在 ⚠️／❓，改成帳單實際金額再重跑。
@@ -54,6 +59,7 @@ SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
 SUPABASE_KEY = "sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-"
 ACTOR = "阿康"
 MAX_DAY_GAP = 3
+HOLD_DAY_GAP = 7
 
 ROC = r"\d{3}/\d{2}/\d{2}"
 # 消費日 入帳日 ↵ [行動支付代號] 金額 卡號末四碼 消費地 [外幣欄位…]
@@ -80,6 +86,11 @@ class Statement:
     closing: date
     new_charges: int
     txns: list[BillTxn]
+
+    @property
+    def complete(self) -> bool:
+        """抽出的明細合計等於本期帳款＝沒有漏抓的列。"""
+        return sum(t.amount for t in self.txns) == self.new_charges
 
 
 def read_env(key: str) -> str:
@@ -122,7 +133,7 @@ def parse_statement(path: Path, password: str) -> Statement:
         for a, b, _wallet, amt, card, _country, extra in TXN_RE.findall(text)
     ]
     st = Statement(path.stem, roc(summary.group(1)), num(fields[1]), txns)
-    if sum(t.amount for t in txns) != st.new_charges:
+    if not st.complete:
         print(
             f"⚠️  {st.name}：抽出的消費合計 {sum(t.amount for t in txns):,} ≠ 本期帳款 "
             f"{st.new_charges:,}，可能有沒抓到的列，請用 --png 看原圖"
@@ -269,22 +280,30 @@ def main() -> None:
     txns = [t for s in statements for t in s.txns]
     if not txns:
         sys.exit("帳單裡沒有消費明細")
-    start = min(t.spent_on for t in txns) - timedelta(days=MAX_DAY_GAP)
+    start = min(t.spent_on for t in txns) - timedelta(days=HOLD_DAY_GAP)
     end = max(
-        max(t.spent_on for t in txns) + timedelta(days=MAX_DAY_GAP),
+        max(t.spent_on for t in txns) + timedelta(days=HOLD_DAY_GAP),
         max(s.closing for s in statements),
     )
     ledger = api.card_expenses(start, end)
     matched, missing = match(txns, ledger)
     matched_ids = {r["id"] for _t, r in matched}
     last_closing = max(s.closing for s in statements)
-    extra = [
-        r
-        for r in ledger
-        if r["id"] not in matched_ids
-        and not r["checked"]
-        and date.fromisoformat(r["spent_on"]) <= last_closing
-    ]
+    unmatched = [r for r in ledger if r["id"] not in matched_ids and not r["checked"]]
+    extra = [r for r in unmatched if date.fromisoformat(r["spent_on"]) <= last_closing]
+    # 漏記的那筆附近有對不上的公帳：多半是同一筆、金額記得不一樣，補了會重複
+    held: dict[int, list[dict]] = {}
+    for t in missing:
+        near = [
+            r
+            for r in unmatched
+            if abs((t.spent_on - date.fromisoformat(r["spent_on"])).days)
+            <= HOLD_DAY_GAP
+        ]
+        if near:
+            held[id(t)] = near
+    to_add = [t for t in missing if id(t) not in held]
+    incomplete = [s for s in statements if not s.complete]
 
     print(f"\n✅ 對上 {len(matched)} 筆")
     for t, r in matched:
@@ -296,7 +315,11 @@ def main() -> None:
         f"\n⚠️  帳單有、公帳沒有 {len(missing)} 筆，共 {sum(t.amount for t in missing):,}"
     )
     for t in missing:
-        print(f"   {t.spent_on:%m/%d}  {t.amount:>7,}  {t.statement} {t.extra}")
+        hold = ""
+        if id(t) in held:
+            ids = "、".join(f"#{r['id']} {r['amount']:,}" for r in held[id(t)])
+            hold = f"  ⏸️ 先不補：附近有對不上的公帳 {ids}"
+        print(f"   {t.spent_on:%m/%d}  {t.amount:>7,}  {t.statement} {t.extra}{hold}")
     print(
         f"\n❓ 公帳有、帳單沒有（{last_closing:%m/%d} 結帳前、未核對）{len(extra)} 筆"
     )
@@ -305,31 +328,45 @@ def main() -> None:
             f"   {r['spent_on'][5:].replace('-', '/')}  {r['amount']:>7,}  #{r['id']} {r['note'] or r['category']}"
         )
 
-    if args.apply:
+    added = False
+    if args.apply and incomplete:
+        names = "、".join(s.name for s in incomplete)
+        print(
+            f"\n⛔ {names}：抽出的明細合計 ≠ 本期帳款，帳單可能改了格式或少抓了列。"
+            "這次不打勾、不補記，請用 --png 看原圖"
+        )
+    elif args.apply:
         to_check = [r["id"] for _t, r in matched if not r["checked"]]
         if to_check:
             api.set_checked(to_check)
         print(f"\n✔️  打勾 {len(to_check)} 筆")
-        if args.add_missing and missing:
-            new_ids = [api.add_card_expense(t) for t in missing]
+        if args.add_missing and to_add:
+            new_ids = [api.add_card_expense(t) for t in to_add]
             api.set_checked(new_ids)
+            added = True
             print(
                 f"➕ 補記 {len(new_ids)} 筆：{', '.join(f'#{i}' for i in new_ids)}（分類「其他」，請到網頁改）"
+            )
+        if args.add_missing and held:
+            print(
+                f"⏸️  {len(held)} 筆先不補：附近有金額對不上的公帳，可能是同一筆記了不同金額"
+                "（例如外幣估計匯率）。把公帳那筆改成帳單金額後重跑"
             )
 
     # 驗收：每期帳單的消費，公帳裡都要有對應的刷卡支出
     print()
     missing_ids = {id(t) for t in missing}
+    added_ids = {id(t) for t in to_add} if added else set()
     for s in statements:
         covered = sum(
-            t.amount
-            for t in s.txns
-            if id(t) not in missing_ids or (args.apply and args.add_missing)
+            t.amount for t in s.txns if id(t) not in missing_ids or id(t) in added_ids
         )
         ok = "✅" if covered == s.new_charges else "❌"
         print(
             f"{ok} {s.name}（{s.closing:%Y/%m/%d} 結帳）本期帳款 {s.new_charges:,}，公帳對得上 {covered:,}"
         )
+    if args.apply and incomplete:
+        sys.exit(2)
 
 
 if __name__ == "__main__":
