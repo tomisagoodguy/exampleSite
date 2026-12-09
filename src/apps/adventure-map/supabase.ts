@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { PlaceEntry, PlaceStatus, Region } from '../../shared/types';
+import { PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
@@ -512,6 +512,24 @@ export async function fetchLedger(): Promise<LedgerEntry[]> {
 
     if (error) throw error;
     rows.push(...((data || []) as LedgerEntry[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** 阿康個人卡消費（排程每月寫入，網頁只讀）；跟 fetchLedger 一樣分頁讀完，失敗時 throw 由呼叫端處理 */
+export async function fetchPersonalSpend(): Promise<PersonalSpend[]> {
+  const PAGE = 1000;
+  const rows: PersonalSpend[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('dating_map_personal_spend')
+      .select('id, spent_on, auth_time, card, merchant, category, amount')
+      .order('spent_on', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1);
+
+    if (error) throw error;
+    rows.push(...((data || []) as PersonalSpend[]));
     if (!data || data.length < PAGE) return rows;
   }
 }

@@ -38,3 +38,19 @@ export interface PlaceEntry {
   done_note?: string; // Legacy support
   done_date?: string; // Legacy support
 }
+
+export type PersonalSpendCard = 'cathay' | 'fubon';
+export type PersonalSpendCategory = 'food' | 'transport' | 'daily' | 'clothes' | 'sport' | 'bills' | 'subscription' | 'other';
+
+/** 阿康個人信用卡（國泰、富邦）的一筆消費；只由每月雲端排程寫入，網頁唯讀 */
+export interface PersonalSpend {
+  id: number;
+  spent_on: string;
+  /** 授權時間 HH:MM */
+  auth_time: string;
+  card: PersonalSpendCard;
+  merchant: string;
+  category: PersonalSpendCategory;
+  /** 台幣，刷退為負數 */
+  amount: number;
+}

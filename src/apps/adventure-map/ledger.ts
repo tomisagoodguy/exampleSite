@@ -1,5 +1,6 @@
-import { PlaceEntry } from '../../shared/types';
+import { PersonalSpend, PersonalSpendCategory, PlaceEntry } from '../../shared/types';
 import {
+  PERSONAL_SPEND_CATEGORY,
   LEDGER_BIG_EXPENSE,
   LEDGER_CARD_CLOSING_DAY,
   LEDGER_CATEGORY,
@@ -150,6 +151,81 @@ function contributionHTML(entries: LedgerEntry[], date: string, label: string): 
     }</p>`;
 }
 
+// ───────────────────────── 💳 阿康這個月流出多少 ─────────────────────────
+
+/** 個人卡消費只有阿康有（dating_map_personal_spend 只匯入阿康的國泰、富邦卡） */
+const PERSONAL_OWNER: Identity = '阿康';
+
+interface MonthOutflow {
+  /** 個人卡合計（刷退為負） */
+  personal: number;
+  byCategory: { key: PersonalSpendCategory; amount: number }[];
+  /** 掏進公帳：當月阿康的入金 */
+  deposit: number;
+  /** 掏進公帳：當月阿康自己付的公帳支出（與 contributions 的 self 同定義） */
+  self: number;
+  shared: number;
+  total: number;
+  /** 公帳當月兩人總支出（含自己付），對照用 */
+  sharedExpenses: number;
+  hasPersonal: boolean;
+}
+
+/** 流出＝個人卡＋掏進公帳（入金＋自己付），規則跟 contributions 相同，只限在單月 */
+function monthOutflow(entries: LedgerEntry[], personal: PersonalSpend[], month: string): MonthOutflow {
+  const cards = personal.filter((p) => p.spent_on.startsWith(month));
+  const byCat = new Map<PersonalSpendCategory, number>();
+  for (const p of cards) byCat.set(p.category, (byCat.get(p.category) || 0) + p.amount);
+  const order = Object.keys(PERSONAL_SPEND_CATEGORY);
+  const byCategory = [...byCat]
+    .map(([key, amount]) => ({ key, amount }))
+    .sort((a, b) => b.amount - a.amount || order.indexOf(a.key) - order.indexOf(b.key));
+
+  const mine = entries.filter((e) => e.paid_by === PERSONAL_OWNER && e.spent_on.startsWith(month));
+  const deposit = sum(mine.filter((e) => e.kind === 'deposit'));
+  const self = sum(mine.filter(isSelfPaid));
+  const personalTotal = cards.reduce((s, p) => s + p.amount, 0);
+  return {
+    personal: personalTotal,
+    byCategory,
+    deposit,
+    self,
+    shared: deposit + self,
+    total: personalTotal + deposit + self,
+    sharedExpenses: sum(expensesIn(entries, month)),
+    hasPersonal: cards.length > 0,
+  };
+}
+
+/** personal 為 null＝個人卡讀取失敗：有公帳流出時仍顯示，並標示個人卡沒讀到；兩邊都沒有就不顯示 */
+function outflowBoxHTML(entries: LedgerEntry[], personal: PersonalSpend[] | null, month: string): string {
+  const o = monthOutflow(entries, personal || [], month);
+  if (!o.hasPersonal && !o.shared) return '';
+  const maxCat = Math.max(1, ...o.byCategory.map((c) => c.amount));
+  const bars = o.byCategory.map((c) => {
+    const cfg = PERSONAL_SPEND_CATEGORY[c.key] || PERSONAL_SPEND_CATEGORY.other;
+    const share = o.personal > 0 ? Math.round((c.amount / o.personal) * 100) : 0;
+    return `
+      <div class="adv-ledger-bar" style="--cat-color:${cfg.color}">
+        <span class="adv-ledger-bar__label">${cfg.emoji} ${cfg.label}</span>
+        <span class="adv-ledger-bar__track"><span class="adv-ledger-bar__fill" style="width:${Math.max(0, (c.amount / maxCat) * 100)}%"></span></span>
+        <span class="adv-ledger-bar__amt">${money(c.amount)}<small>${c.amount < 0 ? '刷退' : `${share}%`}</small></span>
+      </div>`;
+  }).join('');
+  const sharedDetail = o.shared
+    ? `（入金 ${money(o.deposit)}${o.self ? `＋自己付 ${money(o.self)}` : ''}）`
+    : '';
+  return `
+    <section class="adv-ledger-box adv-ledger-outflow">
+      <h4 class="adv-ledger-box__title">💳 ${esc(PERSONAL_OWNER)}這個月流出多少</h4>
+      <p class="adv-ledger-big">${money(o.total)}</p>
+      <p class="adv-ledger-sub">個人卡 <b>${money(o.personal)}</b>＋掏進公帳 <b>${money(o.shared)}</b>${sharedDetail}</p>
+      ${personal === null ? '<p class="adv-ledger-sub">⚠️ 個人卡消費沒讀到，上面只算了公帳的部分</p>' : ''}
+      ${bars ? `<div class="adv-ledger-bars">${bars}</div>` : ''}
+      <p class="adv-ledger-sub">公帳這個月兩人共花 ${money(o.sharedExpenses)}</p>
+    </section>`;
+}
+
 /** 原幣金額：¥3,200、US$12.5 */
 function origText(e: Pick<LedgerEntry, 'orig_amount' | 'orig_currency'>): string {
   if (e.orig_amount == null || !e.orig_currency) return '';
@@ -224,6 +300,8 @@ export function renderLedger(
   places: PlaceEntry[],
   trips: Trip[],
   balances: LedgerBalance[],
+  /** 阿康個人卡消費；null＝讀取失敗 */
+  personal: PersonalSpend[] | null,
   state: LedgerState,
   handlers: LedgerHandlers
 ) {
@@ -253,7 +331,7 @@ export function renderLedger(
     ? checkHTML(unchecked, monthEntries.filter((e) => e.kind === 'expense' && e.method === 'card' && e.checked), entries)
       + bankHTML(entries, balances)
     : view === 'review'
-      ? reviewHTML(entries, month, placeById, tripBySlug)
+      ? reviewHTML(entries, personal, month, placeById, tripBySlug)
       : view === 'calendar'
         ? calendarHTML(monthEntries, month, places, placeById, tripBySlug)
         : picking && monthEntries.length
@@ -1354,6 +1432,7 @@ function donutHTML(categories: { key: string; amount: number }[], total: number)
 
 function reviewHTML(
   entries: LedgerEntry[],
+  personal: PersonalSpend[] | null,
   month: string,
   placeById: Map<number, PlaceEntry>,
   tripBySlug: Map<string, Trip>
@@ -1361,8 +1440,11 @@ function reviewHTML(
   const d = reviewData(entries, month, placeById, tripBySlug);
   const forecast = forecastMonth(entries, month);
   const charts = entries.length ? drinkBoxHTML(entries, month) + trendBoxHTML(entries, month, forecast) + balanceBoxHTML(entries, month, forecast) : '';
+  const outflow = outflowBoxHTML(entries, personal, month);
   if (!d.count && !d.deposited) {
-    return `<p class="adv-empty">這個月還沒有紀錄，回顧會在記帳後出現</p>${charts ? `<div class="adv-ledger-review">${charts}</div>${actionsHTML(false)}` : ''}`;
+    // 公帳沒紀錄、但有個人卡消費的月份，💳 卡照樣出現
+    const extra = outflow + charts;
+    return `<p class="adv-empty">這個月還沒有公帳紀錄，回顧會在記帳後出現</p>${extra ? `<div class="adv-ledger-review">${extra}</div>${actionsHTML(false)}` : ''}`;
   }
 
   const maxCat = Math.max(1, ...d.categories.map((c) => c.amount));
@@ -1423,6 +1505,7 @@ function reviewHTML(
     parts.push(box('✨ 特別的日子', `<p class="adv-ledger-sub">特別的日子 ${money(d.special)}・平常約會 ${money(d.total - d.special)}</p>`));
   }
 
+  if (outflow) parts.push(outflow);
   parts.push(box('🤝 誰出了多少', contributionHTML(entries, `${month}-31`, `累計到${monthLabel(month)}底：`)));
 
   parts.push(box('🐷 公帳', `

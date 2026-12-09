@@ -1,4 +1,4 @@
-import { PlaceEntry, Region } from '../../shared/types';
+import { PersonalSpendCategory, PlaceEntry, Region } from '../../shared/types';
 
 export interface CategoryConfig {
   color: string;
@@ -279,6 +279,18 @@ export const LEDGER_CARD_CLOSING_DAY = 6;
 
 /** 🧋 寶寶一週喝幾次飲料以內（週一到週日） */
 export const LEDGER_DRINK_WEEKLY_LIMIT = 2;
+
+/** 阿康個人卡消費分類（dating_map_personal_spend.category 的 CHECK 約束同一組代號）；宣告順序＝同額時的排序 */
+export const PERSONAL_SPEND_CATEGORY: Record<PersonalSpendCategory, { emoji: string; label: string; color: string }> = {
+  food:         { emoji: '🍜', label: '吃',       color: '#E07A5F' },
+  transport:    { emoji: '🚇', label: '交通',     color: '#5B8FC9' },
+  daily:        { emoji: '🛒', label: '日用採買', color: '#6FA36B' },
+  clothes:      { emoji: '👕', label: '衣服',     color: '#E28AAE' },
+  sport:        { emoji: '🏸', label: '運動休閒', color: '#D9A62E' },
+  bills:        { emoji: '🧾', label: '繳費',     color: '#8C6BC8' },
+  subscription: { emoji: '📺', label: '娛樂訂閱', color: '#3FA7B5' },
+  other:        { emoji: '📦', label: '其他',     color: '#8E8A86' },
+};
 
 export function filterPlaces(
   places: PlaceEntry[],

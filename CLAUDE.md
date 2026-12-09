@@ -244,6 +244,11 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **🧋 寶寶的飲料**（寶寶想戒糖，約定一週 2 次，上限是 `data.ts` `LEDGER_DRINK_WEEKLY_LIMIT`）：支出的 `is_drink` 標記，一筆算一次，退款（負數）不算；週一到週日算一週，由 `ledger.ts` `drinkWeeks` 跨全部流水計算。目前飲料幾乎都是寶寶喝的，所以新增時選到 `cafe` 自動勾選，手動動過就不再跟分類，修改舊帳不自動變動；**不要直接用 `cafe` 分類計次**，裡面有甜點。流水頂端（只有當月）是杯子進度，回顧有 8 週長條圖與上限線。超過只用珊瑚色呈現，不跳提醒、不寫責備文字；沒有糖度資料，不估含糖量
 - **備份**：`uv run scripts/backup-ledger.py [--out <資料夾>]` 把四張公帳表存成 JSON＋CSV 到 `ledger-backups/`（gitignore；repo 公開，備份絕不能 commit）
 - **核對中信帳單**：中信卡每一筆都是公帳。Gmail「中國信託信用卡電子帳單」附件下載後跑 `uv run scripts/reconcile-ctbc.py <pdf…> [--png] [--apply [--add-missing]]`（`.env` 要 `CTBC_PDF_PASSWORD`）；PDF 抽不出中文店名，要店名用 `--png` 看圖（存在 `ledger-backups/statements/`）。中信結帳日是每月 6 號左右
+- **💳 阿康個人卡（`dating_map_personal_spend`）**：阿康國泰、富邦卡的每一筆消費（**不是公帳，中信卡不寫進來**），欄位 `spent_on`、`auth_time`（`HH:MM`）、`card`（`cathay`／`fubon`）、`merchant`、`category`（`food` 吃／`transport` 交通／`daily` 日用採買／`clothes` 衣服／`sport` 運動休閒／`bills` 繳費／`subscription` 娛樂訂閱／`other` 其他，CHECK 約束；中文與顏色在 `data.ts` `PERSONAL_SPEND_CATEGORY`）、`amount`（刷退為負）。唯一鍵 `(card, spent_on, auth_time, amount)`，所以 `auth_time` 一定要用通知信上的真實時間，否則重跑會重複
+  - **只由雲端排程寫入**：`trig_01JMQUx7oXVam1qtuQcC4n81`（每月 1 號 09:00，連接器 Gmail＋Supabase）讀上個月的國泰「消費彙整通知」、富邦「即時消費通知」，用 `ON CONFLICT DO NOTHING` 一次 INSERT，同時更新 claude.ai 月報網頁（兩邊互不影響）。RLS 只有帶密碼的 SELECT，沒有 RPC、網頁不能寫；補資料用 SQL 照同一個唯一鍵 `ON CONFLICT DO NOTHING`
+  - 獨立一張表而不是公帳流水的新 `kind`／`method`：公帳的餘額、核對、預算、飲料、CSV、改帳紀錄全假設每列是共同的錢，混進去每個計算都要加排除
+  - 前端 `fetchPersonalSpend`（分頁讀完，失敗時 `index.ts` 存成 `null`，💳 卡標示「個人卡沒讀到」、公帳其他照常）；`dating_map_sync` 收到這張表只重讀它
+  - **回顧「💳 阿康這個月流出多少」**（`ledger.ts` `monthOutflow`／`outflowBoxHTML`，排在 🤝 誰出了多少之前）：總流出＝個人卡合計＋掏進公帳（當月阿康的入金＋阿康未勾的自己付，與 `contributions` 同定義、限單月），另列個人卡分類橫條與「公帳這個月兩人共花」（當月全部支出，含自己付）。**公帳支出不對半分給阿康**，只算實際掏出的錢；個人卡與阿康流出都沒有的月份不顯示，公帳沒紀錄、只有個人卡的月份也會顯示
 - 清單框（`.adv-ledger-checklist`）**不能加 `overflow: hidden`**：會變成 sticky 的參考框，底部勾選列就浮在清單中間蓋住項目
 - **記一筆表單**（`ledger.ts` `openExpenseModal`，`.adv-lf`）：Enter 記下來、Shift+Enter 記下來再開一張（沿用日期／誰付／付款方式／旅行，對帳單補記用）、Esc 取消；各組是 `role="radiogroup"`，Tab 在組間移動、方向鍵在組內選；金額可寫 `60+55`。鍵盤監聽掛在 `document` 捕獲階段，任何關閉路徑都要走 `finish()` 才會拿掉；`isComposing` 的 Enter（注音選字）不送出。底部按鈕列 `.adv-lf-foot` 是 sticky，手機不用捲到底
   - 可橫捲的容器（「最近記過」）Chrome 會把它當成 Tab 停點，要 `tabindex="-1"`；手機全螢幕 modal 是 flex 直排，可捲動的子元素會被壓扁，`.adv-lf > *` 要 `flex-shrink: 0`
@@ -433,5 +438,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-11-04（公帳加入 🧋 寶寶的飲料統計）
+- **最後更新**：2026-12-09（公帳回顧加入 💳 阿康個人卡流出）
 - **已知問題**：無

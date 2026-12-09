@@ -43,7 +43,7 @@ import {
   navQuery,
   vibrate,
 } from './ui';
-import { PlaceEntry } from '../../shared/types';
+import { PersonalSpend, PlaceEntry } from '../../shared/types';
 import { geocodePlace, lookupArea } from './geocode';
 import { openTripMap, TripStop } from './tripmap';
 import { renderLedger, endLedgerPick, openExpenseModal, openLedgerCategoryModal, openLedgerHistoryModal, LedgerState, currentMonth, localDate } from './ledger';
@@ -86,6 +86,7 @@ import {
   setReadPassphrase,
   verifyPassphrase,
   fetchLedger,
+  fetchPersonalSpend,
   saveExpense,
   deleteExpense,
   setExpenseChecked,
@@ -127,6 +128,8 @@ class DatingMapApp {
   private trips: Trip[] = [];
   private ledger: LedgerEntry[] = [];
   private ledgerBalances: LedgerBalance[] = [];
+  /** 阿康個人卡消費；null＝讀取失敗（公帳其他部分照常顯示） */
+  private personalSpend: PersonalSpend[] | null = [];
   private ledgerState: LedgerState = { month: currentMonth(), view: 'list' };
   private currentCat: string = 'all';
   private currentAttr: AttrFilter = { region: 'all', rainOnly: false };
@@ -153,7 +156,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories()]);
+    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend()]);
 
     this.renderAll();
     this.setupFab();
@@ -446,6 +449,12 @@ class DatingMapApp {
         this.renderAll();
         return;
       }
+      // 排程匯入個人卡消費：只重讀那張表
+      if (table === 'dating_map_personal_spend') {
+        await this.loadPersonalSpend();
+        this.renderAll();
+        return;
+      }
       this.scheduleRealtimeRefresh();
     });
   }
@@ -568,7 +577,7 @@ class DatingMapApp {
         onDelete: (t) => this.deleteTrip(t),
       }
     );
-    renderLedger(this.ledger, this.allPlaces, this.trips, this.ledgerBalances, this.ledgerState, {
+    renderLedger(this.ledger, this.allPlaces, this.trips, this.ledgerBalances, this.personalSpend, this.ledgerState, {
       onAdd: (preset) => this.addExpense(preset),
       onEdit: (e) => this.editExpense(e),
       onSetChecked: (ids, checked) => this.setExpenseChecked(ids, checked),
@@ -590,6 +599,16 @@ class DatingMapApp {
     if (balances.status === 'rejected') console.error('讀取餘額核對點失敗', balances.reason);
     this.ledger = ledger.status === 'fulfilled' ? ledger.value : [];
     this.ledgerBalances = balances.status === 'fulfilled' ? balances.value : [];
+  }
+
+  /** 讀不到就記成 null，回顧的 💳 卡片會標示讀取失敗，公帳其他部分照常 */
+  private async loadPersonalSpend() {
+    try {
+      this.personalSpend = await fetchPersonalSpend();
+    } catch (err) {
+      console.error('讀取個人卡消費失敗', err);
+      this.personalSpend = null;
+    }
   }
 
   private async saveBalance(input: { checked_on: string; bank: number; card_owed: number; note: string | null }) {
@@ -1424,7 +1443,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories()]);
+    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend()]);
     this.renderAll();
   }
 }
