@@ -169,7 +169,12 @@ interface MonthOutflow {
   /** 公帳當月兩人總支出（含自己付），對照用 */
   sharedExpenses: number;
   hasPersonal: boolean;
+  /** 逐筆明細：個人卡消費、掏進公帳（入金＋自己付），依日期新到舊 */
+  cardRows: PersonalSpend[];
+  sharedRows: LedgerEntry[];
 }
+
+const PERSONAL_CARD_LABEL: Record<PersonalSpend['card'], string> = { cathay: '國泰', fubon: '富邦' };
 
 /** 流出＝個人卡＋掏進公帳（入金＋自己付），規則跟 contributions 相同，只限在單月 */
 function monthOutflow(entries: LedgerEntry[], personal: PersonalSpend[], month: string): MonthOutflow {
@@ -194,7 +199,45 @@ function monthOutflow(entries: LedgerEntry[], personal: PersonalSpend[], month: 
     total: personalTotal + deposit + self,
     sharedExpenses: sum(expensesIn(entries, month)),
     hasPersonal: cards.length > 0,
+    cardRows: [...cards].sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.auth_time.localeCompare(a.auth_time)),
+    sharedRows: mine
+      .filter((e) => e.kind === 'deposit' || isSelfPaid(e))
+      .sort((a, b) => b.spent_on.localeCompare(a.spent_on) || b.id - a.id),
   };
+}
+
+/** 個人卡依分類分組、組內新到舊；掏進公帳另列一組 */
+function outflowDetailHTML(o: MonthOutflow): string {
+  const count = o.cardRows.length + o.sharedRows.length;
+  if (!count) return '';
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const row = (when: string, what: string, amount: number) => `
+    <li class="adv-ledger-outflow__row">
+      <span class="adv-ledger-outflow__when">${when}</span>
+      <span class="adv-ledger-outflow__what">${what}</span>
+      <span class="adv-ledger-outflow__amt">${money(amount)}</span>
+    </li>`;
+  const groups = o.byCategory.map((c) => {
+    const cfg = PERSONAL_SPEND_CATEGORY[c.key] || PERSONAL_SPEND_CATEGORY.other;
+    const rows = o.cardRows.filter((p) => p.category === c.key).map((p) =>
+      row(`${md(p.spent_on)} ${esc(p.auth_time)}`, `${esc(p.merchant)}<small>${PERSONAL_CARD_LABEL[p.card] || esc(p.card)}</small>`, p.amount),
+    ).join('');
+    return `<div class="adv-ledger-outflow__group">${cfg.emoji} ${cfg.label}・${money(c.amount)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`;
+  });
+  if (o.sharedRows.length) {
+    const rows = o.sharedRows.map((e) => {
+      const what = e.kind === 'deposit'
+        ? `入金${e.note ? `・${esc(e.note)}` : ''}`
+        : `${ledgerCategory(e.category).emoji} ${esc(e.note || ledgerCategory(e.category).label)}<small>自己付</small>`;
+      return row(md(e.spent_on), what, e.amount);
+    }).join('');
+    groups.push(`<div class="adv-ledger-outflow__group">💰 掏進公帳・${money(o.shared)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`);
+  }
+  return `
+    <details class="adv-ledger-done adv-ledger-outflow__detail">
+      <summary>📋 逐筆明細（${count} 筆）</summary>
+      ${groups.join('')}
+    </details>`;
 }
 
 /** personal 為 null＝個人卡讀取失敗：有公帳流出時仍顯示，並標示個人卡沒讀到；兩邊都沒有就不顯示 */
@@ -223,6 +266,7 @@ function outflowBoxHTML(entries: LedgerEntry[], personal: PersonalSpend[] | null
       ${personal === null ? '<p class="adv-ledger-sub">⚠️ 個人卡消費沒讀到，上面只算了公帳的部分</p>' : ''}
       ${bars ? `<div class="adv-ledger-bars">${bars}</div>` : ''}
       <p class="adv-ledger-sub">公帳這個月兩人共花 ${money(o.sharedExpenses)}</p>
+      ${outflowDetailHTML(o)}
     </section>`;
 }
 

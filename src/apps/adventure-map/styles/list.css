@@ -2731,6 +2731,50 @@ button.adv-ach-place small {
   cursor: pointer;
 }
 
+/* 💳 阿康流出：逐筆明細 */
+.adv-ledger-outflow__group {
+  margin: 10px 0 4px;
+  font-size: 0.86rem;
+  color: var(--adv-muted);
+}
+
+.adv-ledger-outflow__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-ledger-outflow__row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--adv-ink) 18%, transparent);
+  font-size: 0.88rem;
+}
+
+.adv-ledger-outflow__when {
+  color: var(--adv-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adv-ledger-outflow__what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.adv-ledger-outflow__what small {
+  margin-left: 6px;
+  color: var(--adv-muted);
+}
+
+.adv-ledger-outflow__amt {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 /* 回顧：一塊一張卡；桌面兩欄 */
 .adv-ledger-review {
   display: grid;
