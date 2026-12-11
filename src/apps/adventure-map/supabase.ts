@@ -83,14 +83,21 @@ export function clearStoredPassphrase() {
   }
 }
 
+/** 已超過 PostgREST 單次上限 1000 筆，不分頁會漏掉最新加入的地點 */
 export async function fetchPlaces(): Promise<PlaceEntry[]> {
-  const { data, error } = await supabase
-    .from('dating_map_places')
-    .select('*')
-    .order('id', { ascending: true });
+  const PAGE = 1000;
+  const rows: PlaceEntry[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('dating_map_places')
+      .select('*')
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
 
-  if (error) throw error;
-  return (data || []) as PlaceEntry[];
+    if (error) throw error;
+    rows.push(...((data || []) as PlaceEntry[]));
+    if (!data || data.length < PAGE) return rows;
+  }
 }
 
 /** 懶人包的一站；place_id 指向單一座標的地點，null 代表「約在捷運站」這類沒有固定地點的步驟 */

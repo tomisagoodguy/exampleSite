@@ -186,7 +186,24 @@ function metaLine(place: PlaceEntry): string {
   return parts.join(' · ');
 }
 
-function ideaRow(place: PlaceEntry): string {
+/** 說明文字：網址改成可點的連結，只顯示網域，避免長網址撐開版面 */
+function noteHTML(note: string): string {
+  return note
+    .split(/(https?:\/\/[^\s、，。）]+)/)
+    .map((part, i) => {
+      if (i % 2 === 0) return esc(part).replace(/\n/g, '<br>');
+      const host = part.replace(/^https?:\/\/(www\.)?/, '').split(/[/?#]/)[0];
+      return `<a class="adv-note-link" href="${esc(part)}" target="_blank" rel="noopener">${esc(host)}</a>`;
+    })
+    .join('');
+}
+
+/** 有座標、地址或捷運站才查得到；「活動點子」這類沒有地點的不放導航 */
+function canNavigate(place: PlaceEntry): boolean {
+  return (place.lat != null && place.lng != null) || Boolean(place.address || place.mrt_station);
+}
+
+function ideaRow(place: PlaceEntry, addedText = ''): string {
   const config = CATEGORY_CONFIG[place.category];
   const hasNote = Boolean(place.note);
   return `
@@ -196,11 +213,13 @@ function ideaRow(place: PlaceEntry): string {
         <div class="adv-row-main" ${hasNote ? `data-action="expand" data-id="${place.id}"` : ''}>
           <span class="adv-row-name">${place.name}</span>
           ${metaLine(place) ? `<span class="adv-row-meta">${metaLine(place)}</span>` : ''}
+          ${addedText ? `<span class="adv-row-added">${addedText}</span>` : ''}
         </div>
+        ${canNavigate(place) ? `<a class="adv-row-nav" href="https://www.google.com/maps?q=${navQuery(place)}" target="_blank" rel="noopener" title="用 Google 地圖導航" aria-label="用 Google 地圖導航到 ${esc(place.name)}">🗺️</a>` : ''}
         <button class="adv-row-btn" data-action="go" data-id="${place.id}">🙋 想去</button>
         <button class="adv-row-delete" data-action="delete" data-id="${place.id}" title="刪除">🗑</button>
       </div>
-      ${hasNote ? `<div class="adv-row-detail" id="adv-row-detail-${place.id}" hidden>${place.note}</div>` : ''}
+      ${hasNote ? `<div class="adv-row-detail" hidden>${noteHTML(place.note as string)}</div>` : ''}
     </div>
   `;
 }
@@ -222,7 +241,7 @@ function proposedCard(place: PlaceEntry): string {
       <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
       <div class="adv-card-name">${place.name}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
-      ${place.note ? `<p class="adv-card-note">${place.note}</p>` : ''}
+      ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${place.proposed_by ? `<div class="adv-card-by">${place.proposed_by} 提案</div>` : ''}
       <div class="adv-like-row">
         ${likeButtons}
@@ -257,7 +276,7 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       </div>
       <div class="adv-card-name">${place.name}${isDone ? ' 🏁' : ''}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
-      ${place.note ? `<p class="adv-card-note">${place.note.replace(/\n/g, '<br>')}</p>` : ''}
+      ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${photoStripHTML([place.id])}
       <div class="adv-card-actions adv-card-actions--collapsible" id="adv-more-actions-${place.id}">
         ${place.lat != null && place.lng != null
@@ -295,7 +314,7 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'reschedule') actions.onReschedule(place);
       else if (action === 'share') actions.onShare(place);
       else if (action === 'expand') {
-        const detail = document.getElementById(`adv-row-detail-${place.id}`);
+        const detail = el.closest('.adv-row-wrap')?.querySelector<HTMLElement>('.adv-row-detail');
         if (detail) detail.hidden = !detail.hidden;
       }
       else if (action === 'toggle-actions') {
@@ -478,7 +497,7 @@ function renderIdeaGroups(mount: HTMLElement, ideas: PlaceEntry[], actions: Card
     const body = el.querySelector<HTMLElement>('.adv-idea-group-body');
     const fill = () => {
       if (!body || body.childElementCount) return;
-      body.innerHTML = group.places.map(ideaRow).join('');
+      body.innerHTML = group.places.map(p => ideaRow(p)).join('');
       bindActions(body, group.places, actions);
     };
     if (el.open) fill();
@@ -554,8 +573,44 @@ function renderIdeaTiers(ideas: PlaceEntry[], rerender: () => void): PlaceEntry[
   return ideaMapOn ? mapped : ideas.filter(p => ideaTier(p) === ideaTierSel);
 }
 
+/** 每週雲端排程自動新增的地點，note 結尾固定有這個標記 */
+const AUTO_FOUND_MARK = '🤖 自動找到';
+/** 專區只放最新幾筆，更早的仍在下面各區域裡 */
+const AUTO_FOUND_MAX = 6;
+let autoFoundOpen = true;
+
+function renderAutoFound(ideas: PlaceEntry[], actions: CardActions) {
+  const mount = document.getElementById('adv-idea-recent');
+  if (!mount) return;
+  const found = ideas
+    .filter(p => p.note?.includes(AUTO_FOUND_MARK))
+    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? '') || b.id - a.id)
+    .slice(0, AUTO_FOUND_MAX);
+  mount.hidden = !found.length;
+  if (!found.length) {
+    mount.innerHTML = '';
+    return;
+  }
+  const added = (p: PlaceEntry) => {
+    const d = new Date(p.created_at ?? '');
+    return isNaN(d.getTime()) ? '' : `${d.getMonth() + 1}/${d.getDate()} 加入`;
+  };
+  mount.innerHTML = `
+    <details class="adv-idea-recent" ${autoFoundOpen ? 'open' : ''}>
+      <summary class="adv-idea-group-head">
+        <span class="adv-idea-group-name">🤖 最近幫你找到的</span>
+        <span class="adv-idea-group-count">${found.length}</span>
+      </summary>
+      <div class="adv-idea-group-body">${found.map(p => ideaRow(p, added(p))).join('')}</div>
+    </details>`;
+  const details = mount.querySelector('details') as HTMLDetailsElement;
+  details.addEventListener('toggle', () => { autoFoundOpen = details.open; });
+  bindActions(mount, found, actions);
+}
+
 export function renderSections(allPlaces: PlaceEntry[], actions: CardActions) {
   const allIdeas = allPlaces.filter(p => p.status === 'idea');
+  renderAutoFound(allIdeas, actions);
   const ideas = renderIdeaTiers(allIdeas, () => renderSections(allPlaces, actions));
   const proposed = allPlaces.filter(p => p.status === 'proposed');
   const itinerary = allPlaces.filter(p => p.status === 'confirmed' || p.status === 'done');
@@ -1465,7 +1520,7 @@ export function openNextTripModal(allPlaces: PlaceEntry[]): void {
       <div class="adv-next-trip-name">${next.name}</div>
       <div class="adv-next-trip-date">${next.visit_date ? dayLabel(next.visit_date) : '📌 還沒排日期'}</div>
       ${metaLine(next) ? `<div class="adv-card-meta">${metaLine(next)}</div>` : ''}
-      ${next.note ? `<p class="adv-card-note">${next.note.replace(/\n/g, '<br>')}</p>` : ''}
+      ${next.note ? `<p class="adv-card-note">${noteHTML(next.note)}</p>` : ''}
       <a class="adv-card-btn adv-card-btn--primary" href="https://www.google.com/maps?q=${navQuery(next)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;">🗺️ 導航</a>
     </div>
     ${rest.length ? `

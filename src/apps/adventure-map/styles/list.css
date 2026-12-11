@@ -202,6 +202,34 @@
   white-space: nowrap;
 }
 
+.adv-row-added {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  color: var(--adv-green);
+  white-space: nowrap;
+}
+
+.adv-row-nav {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+
+.adv-row-nav:hover {
+  background: var(--adv-chip);
+}
+
+.adv-note-link {
+  color: var(--adv-coral-deep);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
 .adv-row-btn {
   flex-shrink: 0;
   padding: 1px 12px;
@@ -245,6 +273,34 @@
 }
 
 /* 願望清單區域分組（<details>）：標題列收合，展開後才有地點列 */
+.adv-idea-recent {
+  margin-bottom: 12px;
+  background: var(--adv-card);
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  overflow: hidden;
+}
+
+.adv-idea-recent[open] > .adv-idea-group-head {
+  background: var(--adv-washi);
+  border-bottom: 2px solid var(--adv-ink);
+}
+
+/* 手機寬度放不下一行：店名在上、地址在下，店名才不會被地址擠掉 */
+@media (max-width: 599px) {
+  .adv-row-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .adv-row-name,
+  .adv-row-meta {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .adv-idea-group + .adv-idea-group {
   border-top: 2px solid var(--adv-ink);
 }
@@ -275,7 +331,8 @@
   transition: transform 0.15s ease;
 }
 
-.adv-idea-group[open] > .adv-idea-group-head::before {
+.adv-idea-group[open] > .adv-idea-group-head::before,
+.adv-idea-recent[open] > .adv-idea-group-head::before {
   transform: rotate(90deg);
 }
 
@@ -1909,6 +1966,11 @@ button.adv-ach-place small {
   .adv-identity-badge,
   .adv-pk-trigger,
   .adv-intro__close {
+    min-height: 40px;
+  }
+
+  .adv-row-nav {
+    min-width: 40px;
     min-height: 40px;
   }
 

@@ -55,12 +55,21 @@
       (EAT[p.category] || SEE[p.category]) + ' ' + esc(p.name) + ' <small>' + distText(x.m) + (likes.length ? ' · ❤️ ' + esc(likes.join('、')) : '') + '</small></a>';
   }
 
-  var url = SUPABASE_URL + '/rest/v1/dating_map_places?select=id,name,category,lat,lng,address,note,liked_by&lat=not.is.null&lng=not.is.null';
-  fetch(url, { headers: { apikey: SUPABASE_KEY, 'x-dating-map-pass': pw } })
-    .then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.json();
-    })
+  var url = SUPABASE_URL + '/rest/v1/dating_map_places?select=id,name,category,lat,lng,address,note,liked_by&lat=not.is.null&lng=not.is.null&order=id';
+  // 單次最多回 1000 筆，地點已超過，要分頁讀完
+  var PAGE = 1000;
+  function readFrom(offset, rows) {
+    return fetch(url + '&limit=' + PAGE + '&offset=' + offset, { headers: { apikey: SUPABASE_KEY, 'x-dating-map-pass': pw } })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (page) {
+        var all = rows.concat(page);
+        return page.length < PAGE ? all : readFrom(offset + PAGE, all);
+      });
+  }
+  readFrom(0, [])
     .then(function (places) {
       var byId = {};
       places.forEach(function (p) { byId[p.id] = p; });

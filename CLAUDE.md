@@ -173,6 +173,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 - 只准 INSERT `dating_map_places`，座標過 `scripts/check-places.py` 才寫；自動新增的 `note` 結尾有「🤖 自動找到」
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
+- 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
 - LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…"}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字。目前只傳阿康。**LINE 那則就是完整推薦**（站序、交通、花費、備案、新地點地址），不叫人去看 Gmail 或網頁；唯一的網址是每站與新地點下一行的 `https://maps.google.com/?q=lat,lng`（座標取自資料庫）
 
 **旅行成就**（「🏆 成就」分頁，清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)，MIT）：
@@ -447,6 +448,7 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ### 破關地圖常見錯誤
 
+- **地點已超過 1000 筆，讀 `dating_map_places` 一定要分頁**（PostgREST 單次上限 1000，超過不報錯，直接漏掉最新的）：曾讓 134 筆新地點在網頁上看不到。`fetchPlaces`、`trip-near.js` 都已分頁，新寫的查詢照做
 - **大量匯入資料後要用真實數量看 UI**：願望清單曾因 `.adv-row-list { overflow: hidden }` 蓋掉 `.adv-card-list` 的捲動，300+ 筆時桌面版被裁掉；資料寫入成功 ≠ 畫面可用
 - **用 Playwright 測 UI 前先看篩選列**：「☔ 雨天可去」、地區、分類篩選若被開著，行程／清單可能被濾成空的（例如唯一一筆定案地點非室內就消失），別誤判成功能壞掉
 - **分頁狀態在 `#adv-app-root[data-active-tab]`**（`index.ts` `setupTabBar`，手機底部 `#adv-tabbar` 與桌面 `#adv-deskbar` 共用）：桌面「規劃看板」＝左邊寬的願望清單＋右欄 `.adv-plan-col`（提案在上、行程在下，sticky、整欄一起捲；願望清單跟整頁捲，**畫面上只留右欄一個內捲**），上方流程條 `#adv-flow`（願望 → 提案 → 行程，點了把那段捲進來；數量只顯示在這裡，桌面版區塊標題的數量藏起來）。桌面 Hero 壓成一列、分頁按鈕與搜尋框同一列（`.adv-topbar`）；提案卡只露出按讚＋定案，其他操作收在右上「⋯」（與行程卡共用 `adv-more-actions-<id>`）；手機分頁列前三個也依這個順序。懶人包、成就、旅行、公帳各自獨立一頁。前三頁只吃搜尋，不吃分類／地區／雨天篩選，CSS 會在這三頁藏起 `#adv-filter-mount` / `#adv-attr-mount` / `#adv-region-mount`；公帳連搜尋框和「新增提案」都藏起來。手機底部列分兩層：下層 `.adv-mode`「🎒 玩／💰 記帳」兩顆大按鈕（玩回到上次的子分頁），上層在玩時是六個子分頁 `.adv-tab`、在公帳時換成「＋ 記一筆」（`#adv-tabbar-ledger-new`）；桌面主題列也用 `.adv-deskbar__sep` 把記帳隔開。玩的子分頁再加要先確認 390px 寬放得下（`.adv-tab` 已 `white-space: nowrap`）。新增分頁時要決定它屬於哪一組、吃不吃這些篩選，並同步 `map.css`；開場分頁由 `defaultTab()` 選第一個有內容的

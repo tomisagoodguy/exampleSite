@@ -15,8 +15,9 @@ const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)')
 
 /** 在資料更新、重畫之前呼叫：記下卡片位置並複製一份當作飛行中的替身 */
 export function captureCard(placeId: number): CardSnapshot | null {
-  const el = document.querySelector<HTMLElement>(`[data-place="${placeId}"]`);
-  if (!el || !el.getClientRects().length || reduceMotion()) return null;
+  // 同一個地點可能同時在「最近幫你找到的」與所屬區域出現，取看得到的那個
+  const el = Array.from(document.querySelectorAll<HTMLElement>(`[data-place="${placeId}"]`)).find((n) => n.getClientRects().length);
+  if (!el || reduceMotion()) return null;
   const ghost = el.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('data-place');
   ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));

@@ -27,6 +27,7 @@ export interface PlaceEntry {
   sort_order?: number;
   liked_by?: string[];
   added?: string;
+  created_at?: string;
   rating?: number;
   seasons?: string[];
   region?: Region | null;
