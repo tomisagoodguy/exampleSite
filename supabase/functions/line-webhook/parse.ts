@@ -3,6 +3,7 @@ import type { FoodKind, PriceTier } from './food.ts';
 import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
+import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -29,7 +30,10 @@ export type Parsed =
   | { type: 'food_ask' }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
   | { type: 'outing'; step: OutingStep }
-  | { type: 'events'; step: EventStep };
+  | { type: 'outing_menu' }
+  | { type: 'events'; step: EventStep }
+  | { type: 'wish_list' }
+  | { type: 'wish'; a: WishAction; q: string };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -46,8 +50,10 @@ const COMMANDS: Record<string, Parsed> = {
   復原: { type: 'undo' },
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
-  去哪玩: go('any'),
+  去哪玩: { type: 'outing_menu' },
   明天去哪玩: go('any'),
+  明天隨便挑: go('any'),
+  隨便挑: go('any'),
   週末去哪玩: go('any', 'wknd'),
   這週末去哪玩: go('any', 'wknd'),
   這週去哪玩: go('any', 'wknd'),
@@ -95,6 +101,10 @@ const COMMANDS: Record<string, Parsed> = {
   演唱會: ev('music'),
   室內活動: ev('all', { in: 1 }),
   免費活動: ev('all', { fr: 1 }),
+  想做清單: { type: 'wish_list' },
+  想去清單: { type: 'wish_list' },
+  一起想做清單: { type: 'wish_list' },
+  清單: { type: 'wish_list' },
 };
 
 const METHOD_WORDS = new Map(
@@ -186,10 +196,37 @@ function parseFoodWithPrice(trimmed: string): Parsed | null {
   return null;
 }
 
+/** 「想去 XX」「去過 XX」「不想去 XX」；先比不想去，免得被想去吃掉 */
+const WISH_PATTERNS: [RegExp, WishAction][] = [
+  [/^(?:不想去了?|不去了|取消想去|不想做了?)\s*(.+)$/, 'drop'],
+  [/^(?:想去|想做|想一起去|想一起做)\s*(.+)$/, 'add'],
+  [/^(?:去過了?|打卡)\s*(.+)$/, 'done'],
+];
+
+/** 「想去哪」「去過了嗎」這類問句不是地名，交給後面照舊處理；一個字的也不算 */
+const NOT_A_NAME = /^(哪|什麼|甚麼|啥|嗎|了|過|沒)/;
+
+export function parseWish(trimmed: string): Parsed | null {
+  for (const [re, a] of WISH_PATTERNS) {
+    const m = re.exec(trimmed);
+    if (!m) continue;
+    const q = m[1].trim().replace(/^[「『"]|[」』"]$/g, '').trim();
+    const len = Array.from(q).length;
+    if (len < 2 || len > WISH_NAME_MAX || NOT_A_NAME.test(q)) return null;
+    // 「想去 淡水 300」這種結尾是金額的留給記帳
+    if (/\s[\d,+]+$/.test(q)) return null;
+    return { type: 'wish', a, q };
+  }
+  return null;
+}
+
 /** 不是指令也不是記帳格式就回 null，bot 不回應 */
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 在記帳之前比，「想去101」才不會被當成 101 元
+  const wish = parseWish(trimmed);
+  if (wish) return wish;
   const pricedFood = parseFoodWithPrice(trimmed);
   if (pricedFood) return pricedFood;
 
