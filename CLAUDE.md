@@ -188,7 +188,13 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
   - 私訊底部的圖文選單（記一筆／去哪玩／找吃的／帳本／餘額／復原）在 LINE Official Account Manager 手動設定，不在 repo；改指令文字時選單也要一起改
 - **營業時間**：`line-webhook/hours.ts` 回覆前即時查 Google Places（secret `GOOGLE_MAPS_API_KEY`，存在舊專案），歇業或公休就換一條。名稱＋距離都對得上才採用，對不上寫沒查到。每月上限 800 次由 RPC `dating_map_take_maps_quota` 計（表 `dating_map_maps_usage`，免費額度 1,000）；**Google 專案另外設了每天 100 次**（台灣時間下午 4 點重置，夏令時間 3 點），一次推薦約用 3–10 次，拿真金鑰連續測試會把當天的用光，測試請用假回應。沒金鑰或額度用完照常推薦，但會寫明沒確認
 - 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
-- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…","picks":[{"guide":48,"date":"YYYY-MM-DD","why":"80 字內，可省略"}],"dryRun":true}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字，目前只傳阿康。`picks`（1–5 個，沒有就整欄省略）在文字後面接可左右滑的卡片；`dryRun` 不送出，只請 LINE 驗格式並回報哪幾站沒開。**LINE 那則自己就要讀得完整**，不叫人去看 Gmail 或網頁：站序、營業時間、地圖在卡片，交通與花費在「📖 詳細」，文字只寫結論、天氣、非懶人包的推薦與新地點
+- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…","picks":[{"guide":48,"date":"YYYY-MM-DD","why":"80 字內，可省略"}],"includeEvents":true,"dryRun":true}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字，目前只傳阿康。`picks`（1–5 個，沒有就整欄省略）在文字後面接可左右滑的卡片；`includeEvents: true` 會另附一則本週末精選與即將結束的活動 Carousel；`dryRun` 不送出，只請 LINE 驗格式並回報哪幾站沒開與附帶活動。**LINE 那則自己就要讀得完整**，不叫人去看 Gmail 或網頁：站序、營業時間、地圖在卡片，交通與花費在「📖 詳細」，文字只寫結論、天氣、非懶人包的推薦與新地點
+
+**🎪 最近雙北活動**（`line-webhook/events.ts`、`src/apps/adventure-map/events.ts`，規格在 `openspec/changes/line-events-radar/`）：雙北／北北基近期展覽快閃（`exhibition`）、文創市集（`market`）、花季限定（`season`）、演出講座（`music`）統一存於 `adventure-map` 的 `dating_map_events`（RLS 驗密碼，批次寫入走 `dating_map_upsert_events`，手動編輯刪除走 `dating_map_save_event`／`dating_map_delete_event`，SQL 在 `supabase/sql/dating_map_events.sql`）。
+- **混合資料來源**：
+  - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動並自動清理過期 7 天以上的舊資料。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge、觀光署舊 JSON 404，因此改以文化部全國藝文 Open Data 為主）
+  - 熱門市集／快閃／花季：每週排程可呼叫 `dating_map_upsert_events('curated', [...])` 寫入（`featured=true` 自動排最前），或在破關地圖網頁願望清單頂部「🎪 最近雙北活動」手動新增／一鍵收進願望清單
+- **LINE 指令與卡片**：打 `最近活動`／`有什麼活動`／`活動`／`週末活動`／`展覽`／`看展`／`快閃店`／`市集`／`週末市集`／`花季`／`音樂祭`／`演出`／`講座`／`室內活動`／`免費活動`，或從 Quick Reply／LIFF「🗺️ 去哪玩」分頁觸發，回覆最多 5 張繪本風 Flex Carousel（含倒數結束徽章、詳情、地圖與直接連動既有「🍴 找吃的」），底部附 Quick Reply 切換分類／這週末／室內／免費／分頁
 
 **📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/changes/line-reminder-helper/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。
 
@@ -489,5 +495,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-12-11（LINE 推薦改成卡片、挑類型與找吃的；LINE 個人提醒）
+- **最後更新**：2026-12-11（雙北近期活動雷達：文化部 Open Data 每日自動同步、LINE 活動卡片與找吃的連動、每週推播 `includeEvents` 與破關地圖網頁同步）
 - **已知問題**：每週去哪玩的雲端環境還連不上 `sldo.gov.taipei`（士林官邸）與 `www.bella.tw`，這兩處的活動與店家無法核對
