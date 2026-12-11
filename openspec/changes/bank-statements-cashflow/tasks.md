@@ -18,5 +18,5 @@
 
 ## 5. 排程與文件
 
-- [ ] 5.1 Monthly statement import：依「新排程而不是併入中信排程」用 RemoteTrigger 建立排程（每月 10 號 10:00 Asia/Taipei、Gmail＋Supabase 連接器、掛 repo、環境 `env_01UVVFpBz6P17KCNGYzMtVQ4`），prompt 規定：近 45 天標籤對帳單、不開元大、只 INSERT 兩張表與 SELECT 核對、驗算失敗的帳戶不寫、寄報告到阿康 Gmail（各帳戶結果、新增筆數、收入、支出、待確認、淨值、缺的機構）、檔案放 /tmp 不 commit。驗證：RemoteTrigger `get` 看到 prompt、兩個連接器與 next_run_at；手動 `run` 一次，執行紀錄顯示已匯入的期別全部略過、沒有新增列，並收到報告信 [after: 3.1]
-- [ ] 5.2 CLAUDE.md 公帳章節補上兩張表的用途與欄位、只由排程寫入、分類規則、確認 unknown 的 SQL 做法、🏦 卡的計算、排程 ID 與 `FUBON_SEC_PDF_PASSWORD`。驗證：重讀該段落，內容與 design 一致 [after: 4.2, 5.1]
+- [x] 5.1 Monthly statement import：依「新排程而不是併入中信排程」用 RemoteTrigger 建立排程（每月 10 號 10:00 Asia/Taipei、Gmail＋Supabase 連接器、掛 repo、環境 `env_01UVVFpBz6P17KCNGYzMtVQ4`），prompt 規定：近 45 天標籤對帳單、不開元大、只 INSERT 兩張表與 SELECT 核對、驗算失敗的帳戶不寫、寄報告到阿康 Gmail（各帳戶結果、新增筆數、收入、支出、待確認、淨值、缺的機構）、檔案放 /tmp 不 commit。驗證：RemoteTrigger `get` 看到 prompt、兩個連接器與 next_run_at；手動 `run` 一次，執行紀錄顯示已匯入的期別全部略過、沒有新增列，並收到報告信 [after: 3.1]
+- [x] 5.2 CLAUDE.md 公帳章節補上兩張表的用途與欄位、只由排程寫入、分類規則、確認 unknown 的 SQL 做法、🏦 卡的計算、排程 ID 與 `FUBON_SEC_PDF_PASSWORD`。驗證：重讀該段落，內容與 design 一致 [after: 4.2, 5.1]

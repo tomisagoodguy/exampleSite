@@ -68,7 +68,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > `hugo server` 開著時跑 `yarn build`，livereload 會重新整理頁面，Playwright 先前抓到的 DOM 元素全部失效；rebuild 後要重新 navigate 再測。
 >
-> `hugo server` 是 Fast Render 模式：改了 `layouts/` 或 `yarn build` 換掉 bundle 後，**已開過的頁面不會重新產生**（curl 拿到的還是舊 HTML）。`touch` 該頁的內容檔（破關地圖是 `content/adventure-map/_index.md`）再看，或起 server 時加 `--disableFastRender`。`hugo server` 開著時 `yarn build` 偶爾會因檔案被鎖而失敗，再跑一次即可；但失敗過一次後 `hugo server` 常會卡在 sync，bundle 一直回 500（頁面像舊版或空白），要重開 server。
+> `hugo server` 是 Fast Render 模式：改了 `layouts/` 或 `yarn build` 換掉 bundle 後，**已開過的頁面不會重新產生**（curl 拿到的還是舊 HTML）。`touch` 該頁的內容檔（破關地圖是 `content/adventure-map/_index.md`）再看，或起 server 時加 `--disableFastRender`。`hugo server` 開著時 `yarn build` 偶爾會因檔案被鎖而失敗，再跑一次即可；但失敗過一次後 `hugo server` 常會卡在 sync，bundle 一直回 500（頁面像舊版或空白），要重開 server。**失敗時 `static/assets/` 可能已被刪掉、新檔沒搬進來**（bundle 仍引用 `island3d-*.js`，推上去立體小島會 404）：commit 前先 `git status` 確認 `static/assets/` 沒有 ` D`，有就關掉 `hugo server` 再 build 一次。
 >
 > 換 port 一定要同時給 `--baseURL`：`list.html` 用 `absURL` 載 bundle，會指向 `localhost:1313`，跨 port 被 CORS 擋下，地圖整頁空白、沒有任何卡片。
 >
@@ -249,6 +249,14 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
   - 獨立一張表而不是公帳流水的新 `kind`／`method`：公帳的餘額、核對、預算、飲料、CSV、改帳紀錄全假設每列是共同的錢，混進去每個計算都要加排除
   - 前端 `fetchPersonalSpend`（分頁讀完，失敗時 `index.ts` 存成 `null`，💳 卡標示「個人卡沒讀到」、公帳其他照常）；`dating_map_sync` 收到這張表只重讀它
   - **回顧「💳 阿康這個月流出多少」**（`ledger.ts` `monthOutflow`／`outflowBoxHTML`，排在 🤝 誰出了多少之前）：總流出＝個人卡合計＋掏進公帳（當月阿康的入金＋阿康未勾的自己付，與 `contributions` 同定義、限單月），另列個人卡分類橫條與「公帳這個月兩人共花」（當月全部支出，含自己付）。**公帳支出不對半分給阿康**，只算實際掏出的錢；個人卡與阿康流出都沒有的月份不顯示，公帳沒紀錄、只有個人卡的月份也會顯示
+- **🏦 阿康的錢（銀行對帳單，`dating_map_bank_tx`／`dating_map_bank_balances`）**：兆豐（薪轉）、台北富邦、樂天、將來、玉山、中信存款、富邦證券的月對帳單。`dating_map_bank_tx` 一列一筆存款交易（`amount` 存入正、支出負；唯一鍵 `institution, account, statement_month, seq`，`seq`＝對帳單列序）；`dating_map_bank_balances` 一列是某帳戶某月底的 `deposit`／`securities`／`loan`（貸款存正數）
+  - **只由雲端排程寫入**：`trig_01W1LTsqjJM1i4VnHAf8urDw`（每月 10 號 10:00，Gmail＋Supabase，掛 repo），寄報告到阿康 Gmail。RLS 只有帶密碼的 SELECT、沒有 RPC。流程：`scripts/bank-statements.py extract` 解密 → Claude 整理成 JSON → `check` 驗算「期初＋存入−支出＝期末」，不過的帳戶不寫 → 執行產生的 INSERT。格式與分類規則以腳本檔頭為準
+  - **`account` 字串要沿用資料庫現有的，一字不差**，改名會被當成新帳戶而重複寫入、淨值多算一次
+  - 密碼：`CTBC_PDF_PASSWORD`（身分證字號，各家共用）、`FUBON_SEC_PDF_PASSWORD`（身分證字號＋生日月日），本機 `.env` 與雲端環境都要設
+  - `flow` 只有 `income`／`expense` 算收支；`transfer`＝自己帳戶互轉（連加儲值、LINE Bank／國泰轉入）與繳卡費，避免跟個人卡、公帳重複；`unknown`＝待確認，不算收支。阿康說明後用 SQL 改：`update dating_map_bank_tx set flow='income', kind='other_income' where id=…`（合法 `kind` 見 `data.ts` `BANK_TX_KIND`）
+  - 回顧卡片 `ledger.ts` `bankBoxHTML`（💳 之後）：淨值＝存款＋證券−貸款，某帳戶當月沒對帳單就沿用最近一期並標「沿用 N 月」。CSS class 用 `adv-ledger-money`，`adv-ledger-bank` 是核對頁「對銀行餘額」的
+  - 不處理：元大證券（別人的帳戶，**不要打開**）；LINE Bank、國泰綜合對帳單沒附件
+  - **repo 公開**：真實金額、帳號、對方名稱不能寫進程式註解、`openspec/` 或 commit 訊息，舉例一律用虛構數字；PDF、圖、JSON、SQL 放 repo 外面
 - 清單框（`.adv-ledger-checklist`）**不能加 `overflow: hidden`**：會變成 sticky 的參考框，底部勾選列就浮在清單中間蓋住項目
 - **記一筆表單**（`ledger.ts` `openExpenseModal`，`.adv-lf`）：Enter 記下來、Shift+Enter 記下來再開一張（沿用日期／誰付／付款方式／旅行，對帳單補記用）、Esc 取消；各組是 `role="radiogroup"`，Tab 在組間移動、方向鍵在組內選；金額可寫 `60+55`。鍵盤監聽掛在 `document` 捕獲階段，任何關閉路徑都要走 `finish()` 才會拿掉；`isComposing` 的 Enter（注音選字）不送出。底部按鈕列 `.adv-lf-foot` 是 sticky，手機不用捲到底
   - 可橫捲的容器（「最近記過」）Chrome 會把它當成 Tab 停點，要 `tabindex="-1"`；手機全螢幕 modal 是 flex 直排，可捲動的子元素會被壓扁，`.adv-lf > *` 要 `flex-shrink: 0`
@@ -438,5 +446,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-12-09（公帳回顧加入 💳 阿康個人卡流出）
+- **最後更新**：2026-12-11（公帳回顧加入 🏦 阿康的錢：銀行對帳單現金流＋淨值）
 - **已知問題**：無
