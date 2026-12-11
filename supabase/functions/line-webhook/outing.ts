@@ -38,7 +38,7 @@ export async function outingMessage(db: SupabaseClient, step: OutingStep, now: D
         const trip = await suggestMulti(db, { shown: step.x, when: step.w }, now);
         return trip
           ? multiTripMessage(trip, step.x, step.w)
-          : { type: 'text', text: '目前還沒有多日行程懶人包，可以先傳「去哪玩」看一日行程' };
+          : { type: 'text', text: '目前還沒有多日行程懶人包，可以先傳「明天隨便挑」看一日行程' };
       }
       return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w }, now), step.x, step.w);
     case 'type':

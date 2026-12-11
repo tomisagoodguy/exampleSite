@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { foodMenu, type Message, type OutingStep } from './cards.ts';
+import { foodMenu, goMenu, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -463,6 +463,7 @@ async function onText(
 
   const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
