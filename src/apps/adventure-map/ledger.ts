@@ -1,5 +1,6 @@
 import { BankBalance, BankData, BankTx, BankTxKind, PersonalSpend, PersonalSpendCategory, PlaceEntry } from '../../shared/types';
 import {
+  BANK_ESTIMATED,
   BANK_INSTITUTION,
   BANK_NOT_INCLUDED,
   BANK_TX_KIND,
@@ -427,6 +428,7 @@ function bankBoxHTML(bank: BankData | null, month: string): string {
         <ul class="adv-ledger-top">${unknown.map((t) => `<li><span>${md(t.tx_date)} ${esc(BANK_INSTITUTION[t.institution] || t.institution)} ${esc(t.summary.replace(/\s|\u3000/g, ''))}${t.memo ? `・${esc(t.memo)}` : ''}</span><b>${money(t.amount)}</b></li>`).join('')}</ul>` : ''}
       ${nwHTML}
       <p class="adv-ledger-sub">不含 ${BANK_NOT_INCLUDED.join('、')}；自己帳戶互轉、繳卡費不算收支</p>
+      <p class="adv-ledger-sub">${BANK_ESTIMATED.join('、')}沒有對帳單時是估算</p>
     </section>`;
 }
 

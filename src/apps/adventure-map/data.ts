@@ -321,6 +321,9 @@ export const BANK_TX_KIND: Record<BankTxKind, { emoji: string; label: string }> 
 /** 對帳單抓不到、淨值沒算進去的帳戶（🏦 卡片註記用） */
 export const BANK_NOT_INCLUDED = ['LINE Bank', '國泰', '連加錢包'];
 
+/** 不一定有對帳單、可能由庫存×收盤價／帳務通知／還款表推算的餘額（🏦 卡片註記用） */
+export const BANK_ESTIMATED = ['玉山證券', '玉山存款', '中信信貸'];
+
 export function filterPlaces(
   places: PlaceEntry[],
   category: string,

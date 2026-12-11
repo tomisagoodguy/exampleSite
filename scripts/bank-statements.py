@@ -6,8 +6,9 @@
 
     uv run scripts/bank-statements.py extract <對帳單.pdf> --bank <機構> [--png <資料夾>]
     uv run scripts/bank-statements.py check <整理好的.json> --out <寫入.sql>
+    uv run scripts/bank-statements.py price --date <YYYY-MM-DD> <股票代號…>
 
-分工：腳本不讀對帳單的版面，也不連任何網路。Claude 讀 `extract` 印出的文字
+分工：腳本不讀對帳單的版面；extract、check 不連網路，只有 price 會查證交所／櫃買中心收盤價。Claude 讀 `extract` 印出的文字
 （中信存款帳戶中文抽不出來，要看 --png 的圖）整理成下面的 JSON，`check` 驗算
 「期初＋存入−支出＝期末」，對得上的帳戶才寫進 SQL，再由 Claude 用 Supabase 連接器
 執行（只有 INSERT … ON CONFLICT DO NOTHING，重跑不會重複）。
@@ -41,8 +42,20 @@ JSON 格式：
     "institution": "rakuten", "account": "信貸 *5678",
     "kind": "loan",                     # deposit 存款／securities 證券市值／loan 貸款（存正數）
     "as_of": "2026-11-30", "balance": 150000
+  }],
+  "holdings": [{                        # 選填：沒有證券對帳單時，用庫存×收盤價估市值（寫成 securities 餘額）
+    "institution": "esun", "account": "證券", "as_of": "2026-11-30",
+    "positions": [{"code": "0050", "shares": 1000, "close": 20.5}],
+    "unsettled": -5000                  # 月底已成交未交割的淨收付，買進為負；沒有填 0
+  }],
+  "loans": [{                           # 選填：沒有餘額通知的貸款，照本息平均攤還推算剩餘本金
+    "institution": "ctbc", "account": "信貸", "as_of": "2026-11-30",
+    "principal": 120000, "annual_rate": 12, "months": 12, "first_payment": "2026-02-15"
   }]
 }
+
+holdings 的庫存已含未交割的股票、錢卻還在存款裡，所以要加 unsettled 才不會重複算。
+price 每檔印一行 JSON（code、date、close），取該月不晚於指定日的最後一個收盤價；有代號查不到就 exit 1。
 
 自動分類（摘要先去掉空白與全形空白）：
     薪資→income/salary  利息→income/interest  回饋→income/cashback
@@ -61,12 +74,17 @@ JSON 格式：
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import os
 import re
 import sys
+import time
+import urllib.parse
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -196,7 +214,9 @@ def parse_statement(raw: dict) -> Statement:
     )
     try:
         if st.institution not in TX_INSTITUTIONS:
-            raise ValueError(f"機構代號 {st.institution!r} 不在 {', '.join(TX_INSTITUTIONS)}")
+            raise ValueError(
+                f"機構代號 {st.institution!r} 不在 {', '.join(TX_INSTITUTIONS)}"
+            )
         if not st.account:
             raise ValueError("account 是空的")
         if not re.fullmatch(r"\d{4}-\d{2}", st.month):
@@ -242,8 +262,14 @@ def verify(st: Statement) -> None:
     first_gap = ""
     for tx in st.txs:
         running += tx.amount
-        if not first_gap and tx.balance_after is not None and tx.balance_after != running:
-            first_gap = f"第 {tx.seq} 筆後餘額算出 {running:,}，對帳單印 {tx.balance_after:,}"
+        if (
+            not first_gap
+            and tx.balance_after is not None
+            and tx.balance_after != running
+        ):
+            first_gap = (
+                f"第 {tx.seq} 筆後餘額算出 {running:,}，對帳單印 {tx.balance_after:,}"
+            )
     if first_gap:
         st.errors.append(first_gap)
     deposits = sum(t.amount for t in st.txs if t.amount > 0)
@@ -319,7 +345,61 @@ def parse_balance(raw: dict) -> Balance:
     balance = as_int(raw.get("balance"), "balance")
     if kind == "loan" and balance < 0:
         raise ValueError("貸款餘額要存正數")
-    return Balance(inst, account, kind, date.fromisoformat(str(raw.get("as_of"))), balance)
+    return Balance(
+        inst, account, kind, date.fromisoformat(str(raw.get("as_of"))), balance
+    )
+
+
+def round_ntd(value: Decimal) -> int:
+    return int(value.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def parse_holding(raw: dict) -> Balance:
+    """庫存股數×收盤價，加上未交割款，得到一筆 securities 餘額。"""
+    positions = raw.get("positions") or []
+    if not positions:
+        raise ValueError("positions 是空的")
+    total = as_int(raw.get("unsettled", 0), "unsettled")
+    for pos in positions:
+        code = str(pos.get("code", "")).strip()
+        shares = as_int(pos.get("shares"), f"{code} shares")
+        close = Decimal(str(pos.get("close")))
+        if not code or shares <= 0 or not close.is_finite() or close <= 0:
+            raise ValueError(f"{code or '（沒有代號）'} 的股數與收盤價都要大於 0")
+        total += round_ntd(shares * close)
+    return parse_balance({**raw, "kind": "securities", "balance": total})
+
+
+def payments_due(first: date, as_of: date) -> int:
+    """到 as_of 為止已到期的期數；繳款日超過當月天數就算月底。"""
+    months = (as_of.year - first.year) * 12 + as_of.month - first.month
+    if months < 0:
+        return 0
+    due_day = min(first.day, calendar.monthrange(as_of.year, as_of.month)[1])
+    return months + (1 if as_of.day >= due_day else 0)
+
+
+def parse_loan(raw: dict) -> Balance:
+    """本息平均攤還，算 as_of 當天的剩餘本金。"""
+    principal = as_int(raw.get("principal"), "principal")
+    months = as_int(raw.get("months"), "months")
+    rate = Decimal(str(raw.get("annual_rate"))) / 1200
+    if principal <= 0 or months <= 0 or rate < 0:
+        raise ValueError("principal、months 要大於 0，annual_rate 不能是負的")
+    paid = min(
+        payments_due(
+            date.fromisoformat(str(raw.get("first_payment"))),
+            date.fromisoformat(str(raw.get("as_of"))),
+        ),
+        months,
+    )
+    if rate == 0:
+        left = Decimal(principal) * (months - paid) / months
+    else:
+        growth = (1 + rate) ** paid
+        payment = principal * rate / (1 - (1 + rate) ** -months)
+        left = principal * growth - payment * (growth - 1) / rate
+    return parse_balance({**raw, "kind": "loan", "balance": max(0, round_ntd(left))})
 
 
 def q(value: object) -> str:
@@ -364,7 +444,8 @@ def build_sql(statements: list[Statement], balances: list[Balance]) -> str:
             "select 'dating_map_bank_tx' as table_name, count(*) as inserted from ins;"
         )
     brows = [
-        f"({q(b.institution)}, {q(b.account)}, {q(b.kind)}, {q(b.as_of.isoformat())}, {b.balance})" for b in balances
+        f"({q(b.institution)}, {q(b.account)}, {q(b.kind)}, {q(b.as_of.isoformat())}, {b.balance})"
+        for b in balances
     ]
     if brows:
         parts.append(
@@ -392,11 +473,16 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     balances: list[Balance] = []
     bad_balances: list[str] = []
-    for i, raw in enumerate(data.get("balances") or [], start=1):
-        try:
-            balances.append(parse_balance(raw))
-        except (ValueError, TypeError) as e:
-            bad_balances.append(f"⛔ 餘額第 {i} 筆：{e}")
+    for key, label, parse in (
+        ("balances", "餘額", parse_balance),
+        ("holdings", "庫存", parse_holding),
+        ("loans", "貸款", parse_loan),
+    ):
+        for i, raw in enumerate(data.get(key) or [], start=1):
+            try:
+                balances.append(parse(raw))
+            except (ValueError, TypeError, ArithmeticError) as e:
+                bad_balances.append(f"⛔ {label}第 {i} 筆：{e}")
 
     print("## 各帳戶驗算")
     for st in statements:
@@ -406,18 +492,24 @@ def cmd_check(args: argparse.Namespace) -> int:
         totals: dict[str, int] = {}
         for tx in st.txs:
             totals[tx.flow] = totals.get(tx.flow, 0) + tx.amount
-        detail = "、".join(f"{k} {v:+,}" for k, v in sorted(totals.items())) or "沒有交易"
+        detail = (
+            "、".join(f"{k} {v:+,}" for k, v in sorted(totals.items())) or "沒有交易"
+        )
         print(f"✅ {st.name}：{len(st.txs)} 筆，期末 {st.closing:,}（{detail}）")
 
     if ok:
         income = sum(t.amount for st in ok for t in st.txs if t.flow == "income")
         expense = -sum(t.amount for st in ok for t in st.txs if t.flow == "expense")
-        print(f"\n## 合計（只算 ✅ 的帳戶）\n收入 {income:,}；刷卡以外的支出 {expense:,}")
+        print(
+            f"\n## 合計（只算 ✅ 的帳戶）\n收入 {income:,}；刷卡以外的支出 {expense:,}"
+        )
         unknown = [(st, t) for st in ok for t in st.txs if t.flow == "unknown"]
         if unknown:
             print(f"\n## ❓ 待確認 {len(unknown)} 筆（不算收入也不算支出）")
             for st, t in unknown:
-                print(f"- {t.tx_date} {LABEL[st.institution]} {t.summary} {t.memo} {t.amount:+,}")
+                print(
+                    f"- {t.tx_date} {LABEL[st.institution]} {t.summary} {t.memo} {t.amount:+,}"
+                )
 
     print("\n## 月底餘額")
     for b in balances:
@@ -426,10 +518,68 @@ def cmd_check(args: argparse.Namespace) -> int:
         print(line)
 
     Path(args.out).write_text(build_sql(ok, balances), encoding="utf-8")
-    print(f"\nSQL 已寫到 {args.out}（{sum(len(st.txs) for st in ok)} 筆交易、{len(balances)} 筆餘額）")
+    print(
+        f"\nSQL 已寫到 {args.out}（{sum(len(st.txs) for st in ok)} 筆交易、{len(balances)} 筆餘額）"
+    )
     if statements and not ok:
         print("⛔ 所有帳戶都沒通過驗算", file=sys.stderr)
         return 2
+    return 0
+
+
+def fetch_json(url: str, params: dict[str, str]) -> dict:
+    req = urllib.request.Request(
+        f"{url}?{urllib.parse.urlencode(params)}", headers={"User-Agent": "Mozilla/5.0"}
+    )
+    with urllib.request.urlopen(req, timeout=20) as res:
+        return json.load(res)
+
+
+def closing_price(code: str, on: date) -> tuple[date, str] | None:
+    """該月不晚於 on 的最後一個收盤價；證交所查無再查櫃買中心。"""
+    month = on.replace(day=1)
+    twse = fetch_json(
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY",
+        {"date": f"{month:%Y%m%d}", "stockNo": code, "response": "json"},
+    )
+    rows = twse.get("data") or []
+    if not rows:
+        tpex = fetch_json(
+            "https://www.tpex.org.tw/www/zh-tw/afterTrading/tradingStock",
+            {"code": code, "date": f"{month:%Y/%m/%d}", "response": "json"},
+        )
+        rows = (tpex.get("tables") or [{}])[0].get("data") or []
+    found: tuple[date, str] | None = None
+    for row in rows:
+        y, m, d = (int(x) for x in re.findall(r"\d+", row[0])[:3])
+        day, close = date(y + 1911, m, d), row[6].replace(",", "")
+        if day <= on and re.fullmatch(r"\d+(\.\d+)?", close):  # 沒成交的日子是 "--"
+            found = (day, close)
+    return found
+
+
+def cmd_price(args: argparse.Namespace) -> int:
+    on = date.fromisoformat(args.date)
+    missing: list[str] = []
+    for i, code in enumerate(args.codes):
+        if i:
+            time.sleep(3)  # 證交所限制查詢頻率
+        try:
+            hit = closing_price(code, on)
+        except (OSError, ValueError) as e:
+            print(f"{code} 查詢失敗：{e}", file=sys.stderr)
+            hit = None
+        if hit:
+            print(
+                json.dumps(
+                    {"code": code, "date": hit[0].isoformat(), "close": float(hit[1])}
+                )
+            )
+        else:
+            missing.append(code)
+    if missing:
+        print(f"⛔ 查不到收盤價：{'、'.join(missing)}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -445,8 +595,15 @@ def main() -> int:
     ck = sub.add_parser("check", help="驗算整理好的 JSON 並產生寫入 SQL")
     ck.add_argument("json")
     ck.add_argument("--out", required=True)
+    pr = sub.add_parser("price", help="查股票收盤價")
+    pr.add_argument("codes", nargs="+")
+    pr.add_argument(
+        "--date", required=True, help="YYYY-MM-DD，取該月不晚於這天的最後收盤價"
+    )
     args = parser.parse_args()
-    return cmd_extract(args) if args.cmd == "extract" else cmd_check(args)
+    return {"extract": cmd_extract, "check": cmd_check, "price": cmd_price}[args.cmd](
+        args
+    )
 
 
 if __name__ == "__main__":

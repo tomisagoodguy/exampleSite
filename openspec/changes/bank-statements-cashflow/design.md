@@ -83,6 +83,30 @@ Gmail 標籤「🧾 帳單對帳單」每月收到各家對帳單。2026-12-09 �
 
 新增獨立排程「銀行對帳單整理」，每月 10 號 10:00（Asia/Taipei），各家寄送日在 1–8 號之間（2026-12：富邦證券 1 號、樂天 5 號、兆豐 7 號、富邦／將來 8 號）。每次處理標籤中近 45 天的對帳單；已寫入的由唯一鍵略過。不併入中信排程：中信是公帳核對、會改公帳；銀行整理只寫兩張新表，失敗互不影響。腳本不連網路（只產生 SQL），寫入由 Claude 經 Supabase 連接器執行，所以環境不需開放 Supabase 網域。
 
+### 證券市值由庫存乘收盤價推算
+
+玉山證券月對帳單 2026-07 起沒有寄到，但每次成交的「交易明細通知」信附完整庫存股數。`check` 的 JSON 新增 `holdings`：`positions`（代號、股數、收盤價）與 `unsettled`（月底已成交未交割的淨收付，買進為負）。市值＝各檔股數×收盤價四捨五入後加總，再加 `unsettled`：庫存已含未交割的股票，錢卻還在存款裡，不扣會重複計算。存成 `esun`／`證券`／`securities`，現有 CHECK 約束已允許，不改資料表。有月對帳單的月份以對帳單總額為準。出借中的股票不在庫存表上：某檔比前一封信少、期間又沒有賣出紀錄時，沿用前一封的股數並在報告註明。
+
+### 收盤價由 price 子指令查
+
+`price --date <月底> <代號…>` 查證交所 `STOCK_DAY`，查無再查櫃買中心 `tradingStock`，取該月最後一個不晚於指定日的收盤價，只送出股票代號。查不到就 exit 1 並點名代號，不用別的日期或成交價代替。`extract` 與 `check` 仍不連網路。
+
+### 貸款餘額依還款表推算
+
+`check` 的 JSON 新增 `loans`：本金、年利率、期數、首期繳款日、`as_of`。以本息平均攤還公式算 `as_of` 當天已繳期數後的剩餘本金；已繳期數＝繳款日不晚於 `as_of` 的期數，繳款日大於當月天數時算月底。銀行按日計息，實際餘額會有小差距，卡片註明是估算。貸款條件是個資，只寫在排程 prompt，不進 repo。
+
+### 玉山存款由每日帳務通知推算
+
+玉山銀行綜合對帳單不是每月寄。月底餘額＝資料庫最近一筆餘額＋期間每日帳務通知的轉入−轉出，報告註明是估算；有對帳單時以對帳單為準。
+
+### 公帳帳戶不算阿康的淨值
+
+Supersedes「補入中信存款帳戶餘額」中的台幣活存：使用者 2026-12-11 說明那是和寶寶的公帳。刪除已匯入的台幣活存餘額，排程不再匯入；中信外幣活存照舊。
+
+### 家裡伙食費用固定金額辨識
+
+伙食費每月從薪轉戶以「電支轉／連加儲值」轉出固定金額，摘要和一般儲值相同，規則分不出來。由排程 prompt 指定金額，用既有的 `flow`／`kind` 覆寫成 `expense`／`other_expense`，每月最多一筆；金額不寫進腳本。
+
 ### 回顧卡片「🏦 阿康的錢」
 
 `reviewHTML` 在 💳 卡之後插入，當月有任何銀行交易或可算出淨值時才顯示：
@@ -91,7 +115,8 @@ Gmail 標籤「🧾 帳單對帳單」每月收到各家對帳單。2026-12-09 �
 - ❓ 待確認 N 筆（逐筆列日期、機構、備註、金額），沒有就不顯示
 - 月底淨值、比上月增減、存款／證券／貸款三項、沿用標記
 - 近 12 個月淨值折線（沿用 `balanceBoxHTML` 的 SVG 畫法與 `CHART_*` 常數，有 2 個月以上才畫）
-- 一行註明「不含 LINE Bank、國泰、連加錢包」
+- 一行註明「不含 LINE Bank、國泰、連加錢包、中信公帳」
+- 一行註明玉山證券、玉山存款與中信信貸可能是估算
 
 ## Implementation Contract
 
@@ -99,7 +124,7 @@ Gmail 標籤「🧾 帳單對帳單」每月收到各家對帳單。2026-12-09 �
   - `dating_map_bank_tx(id identity pk, institution text check in ('mega','fubon','rakuten','nextbank','esun','ctbc'), account text not null, statement_month date not null（該期第一天）, seq int not null, tx_date date not null, tx_time text null（HH:MM）, summary text not null, memo text not null default '', amount bigint not null（存入正、支出負）, balance_after bigint null, flow text check in ('income','expense','transfer','unknown'), kind text check in ('salary','interest','cashback','bills','fee','own','card_payment','loan','unknown','other_income','other_expense'), created_at timestamptz default now(), unique(institution, account, statement_month, seq))`
   - `dating_map_bank_balances(id identity pk, institution text check in 上列＋'fubon_sec', account text not null, kind text check in ('deposit','securities','loan'), as_of date not null, balance bigint not null（貸款存正數）, created_at, unique(institution, account, as_of))`
   - 兩表 RLS 開啟、唯一 policy 為 SELECT `using ((select dating_map_request_authorized()))`、各有 `dating_map_touch_sync` INSERT／UPDATE／DELETE statement trigger
-- **腳本** `uv run scripts/bank-statements.py extract <pdf> --bank <id> [--png <dir>]`：以 `CTBC_PDF_PASSWORD`（`fubon_sec` 用 `FUBON_SEC_PDF_PASSWORD`）解密，文字印到 stdout，`--png` 存各頁圖；密碼錯誤 exit 1 並印出哪個變數。`uv run scripts/bank-statements.py check <json> --out <sql>`：JSON 格式為 `{"statements":[{"institution","account","statement_month":"YYYY-MM","opening","closing","tx":[{"date","time","summary","memo","amount","balance_after","flow?","kind?"}]}],"balances":[{"institution","account","kind","as_of","balance"}]}`；輸出每帳戶結果（✅／⛔）、各 flow 合計、`unknown` 清單，SQL 為兩條 `INSERT … ON CONFLICT DO NOTHING`。腳本不讀寫任何網路資源。
+- **腳本** `uv run scripts/bank-statements.py extract <pdf> --bank <id> [--png <dir>]`：以 `CTBC_PDF_PASSWORD`（`fubon_sec` 用 `FUBON_SEC_PDF_PASSWORD`）解密，文字印到 stdout，`--png` 存各頁圖；密碼錯誤 exit 1 並印出哪個變數。`uv run scripts/bank-statements.py check <json> --out <sql>`：JSON 格式為 `{"statements":[{"institution","account","statement_month":"YYYY-MM","opening","closing","tx":[{"date","time","summary","memo","amount","balance_after","flow?","kind?"}]}],"balances":[{"institution","account","kind","as_of","balance"}]}`；輸出每帳戶結果（✅／⛔）、各 flow 合計、`unknown` 清單，SQL 為兩條 `INSERT … ON CONFLICT DO NOTHING`。`extract` 與 `check` 不讀寫任何網路資源。`check` 另接受 `"holdings":[{"institution","account","as_of","positions":[{"code","shares","close"}],"unsettled"}]` 與 `"loans":[{"institution","account","as_of","principal","annual_rate","months","first_payment"}]`，算出的餘額併入 balances 一起寫。`uv run scripts/bank-statements.py price --date <YYYY-MM-DD> <代號…>` 每檔印一行 JSON（code、date、close）。
 - **前端**：`fetchBankTx()`、`fetchBankBalances()` 分頁讀完、失敗 throw；`index.ts` 讀不到時存 `null`，🏦 卡顯示「銀行資料沒讀到」，公帳其他照常；`dating_map_sync` 收到兩表名時只重讀它們。
 - **排程**：Gmail＋Supabase 連接器、掛 repo；只 INSERT 這兩張表與 SELECT 核對，`unknown` 的 UPDATE 不由排程做；不開元大那封；寄報告到阿康 Gmail（各帳戶驗算結果、收入、支出、待確認、淨值、缺哪幾家）；PDF 與圖放 /tmp，不 commit。
 - **驗收**：2026-11 兆豐驗算 ✅（期初 1,000、期末 49,900）；回顧 2026-11 看得到 🏦 卡；`yarn build` 與 tsc 無錯。
@@ -125,4 +150,4 @@ Gmail 標籤「🧾 帳單對帳單」每月收到各家對帳單。2026-12-09 �
 
 ## Open Questions
 
-- 富邦證券月底市值在 PDF 哪個欄位：等 `FUBON_SEC_PDF_PASSWORD` 設好後第一次匯入時確認
+- 已解決：富邦證券月對帳單只有交易與分戶帳現金，沒有庫存市值；只記分戶帳期末餘額（`deposit`）

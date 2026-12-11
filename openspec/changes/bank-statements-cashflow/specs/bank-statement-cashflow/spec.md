@@ -25,7 +25,7 @@ The database SHALL have a table `dating_map_bank_tx` with one row per deposit-ac
 
 ### Requirement: Statement decryption and text extraction
 
-The command `uv run scripts/bank-statements.py extract <pdf> --bank <institution>` SHALL decrypt the statement with the password from `CTBC_PDF_PASSWORD`, or from `FUBON_SEC_PDF_PASSWORD` when the institution is `fubon_sec`, and print the text of every page. With `--png <dir>` it SHALL also save one PNG per page into that directory. When the variable is missing or the password does not open the file, it SHALL exit with code 1 and name the variable, without printing its value. The script SHALL NOT make any network request.
+The command `uv run scripts/bank-statements.py extract <pdf> --bank <institution>` SHALL decrypt the statement with the password from `CTBC_PDF_PASSWORD`, or from `FUBON_SEC_PDF_PASSWORD` when the institution is `fubon_sec`, and print the text of every page. With `--png <dir>` it SHALL also save one PNG per page into that directory. When the variable is missing or the password does not open the file, it SHALL exit with code 1 and name the variable, without printing its value. The `extract` and `check` commands SHALL NOT make any network request.
 
 #### Scenario: Opening the 兆豐 statement
 
@@ -62,6 +62,43 @@ The command `uv run scripts/bank-statements.py check <json> --out <sql>` SHALL, 
 - **WHEN** a row has memo `中國信託 8220123 1151123`
 - **THEN** the SQL stores memo `中國信託 *0123 *1123`
 
+### Requirement: Securities value from holdings
+
+The `check` command SHALL accept `holdings` entries, each with an institution, account, `as_of` date, a list of positions (stock code, shares, closing price) and an `unsettled` amount (net cash still to be paid or received for trades already executed, purchases negative). It SHALL write one `securities` balance equal to the sum of shares times closing price, each position rounded to whole NTD, plus `unsettled`. An entry with no positions, a non-positive share count or a non-positive price SHALL be rejected and reported with ⛔, without affecting other entries.
+
+#### Scenario: Month end with an unsettled purchase
+
+- **WHEN** holdings of 1,000 shares at 20.50 and 200 shares at 101.25 with `unsettled` −5,000 are checked
+- **THEN** the securities balance is 20,500 + 20,250 − 5,000 = 35,750
+
+#### Scenario: Missing closing price
+
+- **WHEN** a position has closing price 0
+- **THEN** that holdings entry is reported with ⛔ and is absent from the SQL
+
+### Requirement: Closing price lookup
+
+The command `uv run scripts/bank-statements.py price --date <date> <codes…>` SHALL print, for each stock code, the last closing price on or before that date within the same month, taken from the Taiwan Stock Exchange or, when not listed there, the Taipei Exchange. It SHALL send nothing but stock codes and dates. When any code has no price it SHALL name the code and exit with code 1.
+
+#### Scenario: Month end falls on a weekend
+
+- **WHEN** `price --date 2026-10-31 0050` runs
+- **THEN** it prints the closing price of 2026-10-30
+
+#### Scenario: Unknown code
+
+- **WHEN** a code exists on neither exchange
+- **THEN** the command names that code and exits with code 1
+
+### Requirement: Loan balance from the repayment schedule
+
+The `check` command SHALL accept `loans` entries with principal, annual rate in percent, number of monthly payments, first payment date and `as_of`, and SHALL write one `loan` balance equal to the principal remaining under level monthly repayment after every payment due on or before `as_of`. Before the first payment date the balance SHALL be the full principal; after the last it SHALL be 0.
+
+#### Scenario: Before and after the first payment
+
+- **WHEN** a loan of 120,000 at 12% over 12 months with first payment 2026-02-15 is checked as of 2026-01-31 and as of 2026-02-28
+- **THEN** the balances are 120,000 and 110,538
+
 ### Requirement: Cash flow classification
 
 Each transaction SHALL be classified as follows, unless the JSON row gives an explicit `flow` and `kind` from the allowed values: summary containing 薪資 → `income`/`salary`; 利息 → `income`/`interest`; 回饋 → `income`/`cashback`; 繳稅費 or 繳費 → `expense`/`bills`; 手續費 → `expense`/`fee`; 信用卡 → `transfer`/`card_payment`; summary 電支轉 or memo containing 連加 → `transfer`/`own`; a deposit whose counterparty bank code is `824` or `013` → `transfer`/`own`; a row matched by a row of the opposite sign and same absolute amount within 3 days in another statement of the same check run → `transfer`/`own`; every other row → `unknown`/`unknown`. Rows with `flow` `transfer` or `unknown` SHALL NOT count toward income or expense.
@@ -83,6 +120,11 @@ Each transaction SHALL be classified as follows, unless the JSON row gives an ex
 | 樂天 存款利息 +12 | income / interest |
 | 樂天 跨存回饋 +5 | income / cashback |
 
+#### Scenario: Fixed household money counts as spending
+
+- **WHEN** the JSON row for the monthly household transfer 電支轉 −3,000 carries `flow` `expense` and `kind` `other_expense`
+- **THEN** it counts toward non-card spending, while other 電支轉 rows stay `transfer`/`own`
+
 #### Scenario: Transfer out to LINE Bank stays unknown
 
 - **WHEN** a withdrawal goes to bank code `824`
@@ -90,12 +132,17 @@ Each transaction SHALL be classified as follows, unless the JSON row gives an ex
 
 ### Requirement: Monthly statement import
 
-A cloud scheduled task SHALL run on the 10th of every month at 10:00 Asia/Taipei. It SHALL read the statements from the last 45 days in the Gmail label 🧾 帳單對帳單 for 兆豐, 台北富邦, 樂天, 將來, 玉山, 中信 bank accounts (not the CTBC card) and 富邦證券, run `extract` and `check`, and execute the generated SQL through the Supabase connector. It SHALL NOT open the 元大證券 statement addressed to another person, and SHALL NOT run UPDATE, DELETE or DDL statements. It SHALL email 阿康 a report listing each account's check result, rows inserted, income, non-card spending, unknown rows, month-end net worth and the institutions with no statement (always including LINE Bank and 國泰). Statement files and page images SHALL stay outside the repository and SHALL NOT be committed.
+A cloud scheduled task SHALL run on the 10th of every month at 10:00 Asia/Taipei. It SHALL read the statements from the last 45 days in the Gmail label 🧾 帳單對帳單 for 兆豐, 台北富邦, 樂天, 將來, 玉山, 中信 bank accounts (not the CTBC card) and 富邦證券, run `extract` and `check`, and execute the generated SQL through the Supabase connector. It SHALL NOT open the 元大證券 statement addressed to another person, and SHALL NOT run UPDATE, DELETE or DDL statements. It SHALL email 阿康 a report listing each account's check result, rows inserted, income, non-card spending, unknown rows, month-end net worth and the institutions with no statement (always including LINE Bank and 國泰). It SHALL record the 玉山 securities value from the monthly statement when one arrived, otherwise from the latest trade notice holdings and month-end closing prices; the 玉山 deposit balance from a statement when one arrived, otherwise from the last stored balance plus the daily account notices; and the 中信 loan balance from its repayment schedule, and SHALL mark these as estimates in the report. It SHALL NOT import the 中信 NTD deposit account, which is the couple's shared account. Statement files and page images SHALL stay outside the repository and SHALL NOT be committed.
 
 #### Scenario: Statements already imported
 
 - **WHEN** the task runs and every statement in the window is already in the tables
 - **THEN** it inserts no rows and the report says every account was already imported
+
+#### Scenario: No 玉山 statement this month
+
+- **WHEN** no 玉山 statement arrived but trade notices did
+- **THEN** a `securities` balance for `esun` is inserted from the holdings and closing prices, and the report says it is an estimate
 
 #### Scenario: One bank changes its layout
 
@@ -113,7 +160,7 @@ The statements received from 2026-08 to 2026-11 SHALL be imported once by hand t
 
 ### Requirement: Bank money box in the ledger review
 
-The ledger monthly review SHALL show a box titled 🏦 阿康的錢 for the selected month when that month has bank transactions or a computable net worth. The box SHALL show: income total with a per-kind breakdown; non-card spending total (rows with `flow` `expense`) with a per-kind breakdown; the `unknown` rows of that month listed with date, institution, memo and amount, shown only when there are any; month-end net worth equal to deposits plus securities minus loans, using for each account its latest balance with `as_of` on or before the month end and naming accounts whose balance comes from an earlier month; the change against the previous month's net worth; a net worth line for up to the last 12 months when at least 2 months have a net worth; and a note that LINE Bank, 國泰 and the 連加 wallet are not included. When the bank tables cannot be read, the box SHALL say the bank data could not be loaded while the rest of the review still shows. The box SHALL refresh when `dating_map_sync` reports either bank table.
+The ledger monthly review SHALL show a box titled 🏦 阿康的錢 for the selected month when that month has bank transactions or a computable net worth. The box SHALL show: income total with a per-kind breakdown; non-card spending total (rows with `flow` `expense`) with a per-kind breakdown; the `unknown` rows of that month listed with date, institution, memo and amount, shown only when there are any; month-end net worth equal to deposits plus securities minus loans, using for each account its latest balance with `as_of` on or before the month end and naming accounts whose balance comes from an earlier month; the change against the previous month's net worth; a net worth line for up to the last 12 months when at least 2 months have a net worth; a note that LINE Bank, 國泰, the 連加 wallet and the shared 中信 account are not included, and a note that the 玉山 balances and the 中信 loan may be estimates. When the bank tables cannot be read, the box SHALL say the bank data could not be loaded while the rest of the review still shows. The box SHALL refresh when `dating_map_sync` reports either bank table.
 
 #### Scenario: November 2026 review
 
