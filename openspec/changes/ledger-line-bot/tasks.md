@@ -40,6 +40,10 @@
 - [x] 7.3 依「表單入金只記自己的」在 `static/adventure-map/line-ledger/index.html` 加入 💸 支出／💰 入金切換，實作 Requirement: Form records the member's own deposit 的畫面：入金藏起分類、飲料與付款方式，送出條件只看金額與日期，支出與入金各用一個 `liff:` id。驗證：Playwright 假 `liff` 物件與 `/liff` 回應，測 390px 與桌面 ≥900px、白天與夜晚截圖，以及送出內容、兩種類 id 不同、失敗重送沿用同一 id、支出流程不受影響 [after: 7.2]
 - [ ] 7.4 部署函式、push 表單頁後，在手機 LINE 記一筆測試入金，再傳 `餘額` 與 `復原`。驗證：SQL 核對 `kind`、`method`、`paid_by` 與餘額變化，測試帳由 `復原` 清掉 [after: 7.3]
 
+## 8. 出遊推薦推播
+
+- [x] 8.1 依「每週出遊推薦走獨立的推播路由」實作 Requirement: Push route sends only to whitelisted members。驗證：deno check 通過；部署後實測無密碼與錯密碼 403、陌生人與空字 400、傳給阿康 200，webhook 壞簽章與 `/liff` 無 origin 仍是 403
+
 ## 5. 文件
 
 - [ ] 5.1 更新 CLAUDE.md 公帳段落：LINE 記帳指令、表單入金、函式位置、secrets、換密碼要同步、餘額規則有兩份要一起改。驗證：內容審閱，並確認 repo 內沒有任何 token（Grep `LINE_CHANNEL` 只出現變數名稱） [after: 4.2, 6.5, 6.6, 6.7, 6.8, 6.9, 7.4]

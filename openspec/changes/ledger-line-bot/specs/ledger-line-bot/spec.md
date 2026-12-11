@@ -183,6 +183,25 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 - **WHEN** a member sends `餘額`
 - **THEN** the balance reply also has the 📝 記一筆 button
 
+### Requirement: Push route sends only to whitelisted members
+
+`POST line-webhook/push` SHALL accept `{"to":["<name>"],"text":"..."}` only when the `x-dating-map-pass` header equals the website passphrase. Every name in `to` SHALL exist in `LINE_USER_MAP`; otherwise nothing SHALL be sent. The response SHALL report the result for each member.
+
+#### Scenario: Wrong passphrase
+
+- **WHEN** the header is missing or wrong
+- **THEN** the response is 403 and no message is sent
+
+#### Scenario: Unknown recipient
+
+- **WHEN** `to` contains a name outside `LINE_USER_MAP`
+- **THEN** the response is 400 and no message is sent
+
+#### Scenario: Valid push
+
+- **WHEN** the passphrase is correct and `to` is `["阿康"]`
+- **THEN** only 阿康 receives the text and the response is 200 with `ok` true
+
 ### Requirement: Rich menu gives a permanent entry
 
 The one-on-one chat with the bot SHALL show a rich menu with four areas: 記一筆 opening `https://liff.line.me/<LINE_LIFF_ID>`, 帳本 opening the same link with `?view=book`, and 餘額, 復原 each sending that exact text. Recording from this chat SHALL NOT notify the other member and SHALL NOT use push messages.

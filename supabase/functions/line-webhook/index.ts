@@ -65,6 +65,8 @@ const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
 const FORM_ORIGIN = 'https://tomisagoodguy.github.io';
 const PAGE = 1000;
+/** LINE 單則文字上限 5000 字，留一點餘裕 */
+const PUSH_TEXT_MAX = 4500;
 const FAILURE_TEXT = '⚠️ 沒有成功，請再試一次或到網頁操作';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -560,8 +562,66 @@ async function handleForm(req: Request): Promise<Response> {
   }
 }
 
+const jsonResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** 先雜湊再比，長度與內容都不會從回應時間看出來 */
+async function isPassphrase(given: string): Promise<boolean> {
+  const digest = async (text: string) =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+  const [a, b] = await Promise.all([digest(given), digest(passphrase())]);
+  return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
+}
+
+/** 雲端排程用的推播：密碼同網頁，收件人只能是 LINE_USER_MAP 裡的名字，不接受任意 userId */
+async function handlePush(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 推播所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isPassphrase(req.headers.get('x-dating-map-pass') ?? ''))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+
+  let body: { to?: unknown; text?: unknown };
+  try {
+    body = (await req.json()) as { to?: unknown; text?: unknown };
+  } catch {
+    return jsonResponse({ error: 'invalid' }, 400);
+  }
+  const text = typeof body?.text === 'string' ? body.text.trim() : '';
+  const names = Array.isArray(body?.to) ? [...new Set(body.to as unknown[])] : [];
+  const members = Object.entries(loadUsers());
+  const targets = members.filter(([, name]) => names.includes(name));
+  if (!text || text.length > PUSH_TEXT_MAX || !names.length || targets.length !== names.length) {
+    return jsonResponse({ error: 'invalid' }, 400);
+  }
+
+  const results = await Promise.all(
+    targets.map(async ([userId, name]) => {
+      try {
+        const res = await fetch('https://api.line.me/v2/bot/message/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ to: userId, messages: [{ type: 'text', text }] }),
+        });
+        if (!res.ok) console.error('[line-webhook] push 失敗', res.status, await res.text());
+        return { name, ok: res.ok, status: res.status };
+      } catch (err) {
+        console.error('[line-webhook] push 失敗', err instanceof Error ? err.message : 'unknown');
+        return { name, ok: false, status: 0 };
+      }
+    })
+  );
+  return jsonResponse({ results }, results.every((r) => r.ok) ? 200 : 502);
+}
+
 Deno.serve(async (req) => {
-  if (new URL(req.url).pathname.endsWith('/liff')) return handleForm(req);
+  const { pathname } = new URL(req.url);
+  if (pathname.endsWith('/liff')) return handleForm(req);
+  if (pathname.endsWith('/push')) return handlePush(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');
