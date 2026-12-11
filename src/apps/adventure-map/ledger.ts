@@ -1,5 +1,8 @@
-import { PersonalSpend, PersonalSpendCategory, PlaceEntry } from '../../shared/types';
+import { BankBalance, BankData, BankTx, BankTxKind, PersonalSpend, PersonalSpendCategory, PlaceEntry } from '../../shared/types';
 import {
+  BANK_INSTITUTION,
+  BANK_NOT_INCLUDED,
+  BANK_TX_KIND,
   PERSONAL_SPEND_CATEGORY,
   LEDGER_BIG_EXPENSE,
   LEDGER_CARD_CLOSING_DAY,
@@ -308,6 +311,125 @@ function outflowBoxHTML(entries: LedgerEntry[], personal: PersonalSpend[] | null
     </section>`;
 }
 
+// ───────────────────────── 🏦 阿康的錢（銀行對帳單） ─────────────────────────
+
+interface NetWorth {
+  total: number;
+  deposit: number;
+  securities: number;
+  loan: number;
+  /** 這個月沒有對帳單、沿用較早餘額的機構與月份（例如 玉山 7 月） */
+  carried: { name: string; month: number }[];
+}
+
+/** 每個帳戶取月底以前最近一筆餘額；完全沒有餘額就回 null */
+function netWorthAt(balances: BankBalance[], month: string): NetWorth | null {
+  const end = `${month}-31`;
+  const latest = new Map<string, BankBalance>();
+  for (const b of balances) {
+    if (b.as_of > end) continue;
+    const key = `${b.institution}|${b.account}`;
+    const cur = latest.get(key);
+    if (!cur || b.as_of > cur.as_of) latest.set(key, b);
+  }
+  if (!latest.size) return null;
+  const nw: NetWorth = { total: 0, deposit: 0, securities: 0, loan: 0, carried: [] };
+  const carried = new Map<string, number>();
+  for (const b of latest.values()) {
+    nw[b.kind] += b.balance;
+    if (!b.as_of.startsWith(month)) {
+      const name = BANK_INSTITUTION[b.institution] || b.institution;
+      carried.set(name, Math.min(carried.get(name) ?? 12, Number(b.as_of.slice(5, 7))));
+    }
+  }
+  nw.total = nw.deposit + nw.securities - nw.loan;
+  nw.carried = [...carried].map(([name, m]) => ({ name, month: m }));
+  return nw;
+}
+
+/** 依 kind 加總（金額取絕對值），大到小 */
+function bankKindTotals(rows: BankTx[]): { kind: BankTxKind; amount: number }[] {
+  const by = new Map<BankTxKind, number>();
+  for (const t of rows) by.set(t.kind, (by.get(t.kind) || 0) + Math.abs(t.amount));
+  return [...by].map(([kind, amount]) => ({ kind, amount })).sort((a, b) => b.amount - a.amount);
+}
+
+/** 近 12 個月（從第一筆餘額那個月起）月底淨值折線；少於 2 個月不畫 */
+function netWorthChartHTML(balances: BankBalance[], month: string): string {
+  const first = balances.reduce((m, b) => (b.as_of.slice(0, 7) < m ? b.as_of.slice(0, 7) : m), month);
+  const months: string[] = [];
+  for (let m = month, i = 0; i < 12 && m >= first; m = shiftMonth(m, -1), i++) months.unshift(m);
+  const values = months.map((m) => netWorthAt(balances, m)?.total ?? 0);
+  if (months.length < 2) return '';
+  const min = Math.min(0, ...values);
+  const max = Math.max(1, ...values);
+  const plotH = CHART_H - CHART_TOP - CHART_BOTTOM;
+  const y = (v: number) => CHART_TOP + ((max - v) / (max - min || 1)) * plotH;
+  const slot = CHART_W / months.length;
+  const x = (i: number) => slot * i + slot / 2;
+  const last = months.length - 1;
+  return `
+    <svg class="adv-trend" viewBox="0 0 ${CHART_W} ${CHART_H}" role="img" aria-label="近 ${months.length} 個月月底淨值折線圖">
+      ${min < 0 ? `<line class="adv-trend__target" x1="0" x2="${CHART_W}" y1="${y(0)}" y2="${y(0)}" />` : ''}
+      <polyline class="adv-trend__line" points="${values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}" />
+      ${months.map((m, i) => `
+        <g class="adv-trend__col ${m === month ? 'is-current' : ''}" data-ledger-goto="${m}">
+          <title>${monthLabel(m)}月底淨值：${money(values[i])}</title>
+          <rect class="adv-trend__hit" x="${slot * i}" y="0" width="${slot}" height="${CHART_H}" />
+          <circle class="adv-trend__dot" cx="${x(i)}" cy="${y(values[i])}" r="${m === month ? 5 : 3.5}" />
+          ${i === last || m === month ? `<text x="${x(i) - 7}" y="${y(values[i]) - 7}" text-anchor="end">${moneyShort(values[i])}</text>` : ''}
+          <text class="adv-trend__month" x="${x(i)}" y="${CHART_H - 4}" text-anchor="middle">${Number(m.slice(5))}月</text>
+        </g>`).join('')}
+    </svg>`;
+}
+
+/** bank 為 null＝讀取失敗；這個月沒有交易也算不出淨值就不顯示 */
+function bankBoxHTML(bank: BankData | null, month: string): string {
+  const title = `<h4 class="adv-ledger-box__title">🏦 ${esc(PERSONAL_OWNER)}的錢</h4>`;
+  if (!bank) {
+    return `<section class="adv-ledger-box adv-ledger-money">${title}<p class="adv-ledger-sub">⚠️ 銀行資料沒讀到，其他回顧照常</p></section>`;
+  }
+  const txs = bank.tx.filter((t) => t.tx_date.startsWith(month));
+  const nw = netWorthAt(bank.balances, month);
+  if (!txs.length && !nw) return '';
+
+  const income = txs.filter((t) => t.flow === 'income');
+  const expense = txs.filter((t) => t.flow === 'expense');
+  const unknown = txs.filter((t) => t.flow === 'unknown').sort((a, b) => a.tx_date.localeCompare(b.tx_date) || a.id - b.id);
+  const total = (rows: BankTx[]) => Math.abs(rows.reduce((s, t) => s + t.amount, 0));
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const kindList = (rows: BankTx[]) => `<ul class="adv-ledger-top">${bankKindTotals(rows)
+    .map((k) => `<li><span>${BANK_TX_KIND[k.kind].emoji} ${BANK_TX_KIND[k.kind].label}</span><b>${money(k.amount)}</b></li>`)
+    .join('')}</ul>`;
+
+  const prev = netWorthAt(bank.balances, shiftMonth(month, -1));
+  const diff = nw && prev ? nw.total - prev.total : null;
+  const nwHTML = nw
+    ? `
+      <p class="adv-ledger-sub">月底淨值</p>
+      <p class="adv-ledger-big">${money(nw.total)}</p>
+      <p class="adv-ledger-sub">${diff === null ? '上個月沒有資料可比' : `比上個月 <b>${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}</b>`}</p>
+      <p class="adv-ledger-sub">存款 ${money(nw.deposit)}${nw.securities ? `＋證券 ${money(nw.securities)}` : ''}${nw.loan ? `−貸款 ${money(nw.loan)}` : ''}</p>
+      ${nw.carried.length ? `<p class="adv-ledger-sub">這個月沒有對帳單，沿用舊餘額：${nw.carried.map((c) => `${esc(c.name)}沿用 ${c.month} 月`).join('、')}</p>` : ''}
+      ${netWorthChartHTML(bank.balances, month)}`
+    : '';
+
+  return `
+    <section class="adv-ledger-box adv-ledger-money">
+      ${title}
+      ${txs.length ? `
+        <p class="adv-ledger-sub">💰 收入 <b>${money(total(income))}</b></p>
+        ${income.length ? kindList(income) : ''}
+        <p class="adv-ledger-sub">🧾 刷卡以外的支出 <b>${money(total(expense))}</b></p>
+        ${expense.length ? kindList(expense) : ''}` : ''}
+      ${unknown.length ? `
+        <p class="adv-ledger-sub">❓ 待確認 ${unknown.length} 筆（不算收入也不算支出，確認後告訴 Claude）</p>
+        <ul class="adv-ledger-top">${unknown.map((t) => `<li><span>${md(t.tx_date)} ${esc(BANK_INSTITUTION[t.institution] || t.institution)} ${esc(t.summary.replace(/\s|\u3000/g, ''))}${t.memo ? `・${esc(t.memo)}` : ''}</span><b>${money(t.amount)}</b></li>`).join('')}</ul>` : ''}
+      ${nwHTML}
+      <p class="adv-ledger-sub">不含 ${BANK_NOT_INCLUDED.join('、')}；自己帳戶互轉、繳卡費不算收支</p>
+    </section>`;
+}
+
 /** 原幣金額：¥3,200、US$12.5 */
 function origText(e: Pick<LedgerEntry, 'orig_amount' | 'orig_currency'>): string {
   if (e.orig_amount == null || !e.orig_currency) return '';
@@ -384,6 +506,8 @@ export function renderLedger(
   balances: LedgerBalance[],
   /** 阿康個人卡消費；null＝讀取失敗 */
   personal: PersonalSpend[] | null,
+  /** 銀行對帳單整理的交易與餘額；null＝讀取失敗 */
+  bank: BankData | null,
   state: LedgerState,
   handlers: LedgerHandlers
 ) {
@@ -413,7 +537,7 @@ export function renderLedger(
     ? checkHTML(unchecked, monthEntries.filter((e) => e.kind === 'expense' && e.method === 'card' && e.checked), entries)
       + bankHTML(entries, balances)
     : view === 'review'
-      ? reviewHTML(entries, personal, month, placeById, tripBySlug)
+      ? reviewHTML(entries, personal, bank, month, placeById, tripBySlug)
       : view === 'calendar'
         ? calendarHTML(monthEntries, month, places, placeById, tripBySlug)
         : picking && monthEntries.length
@@ -1515,6 +1639,7 @@ function donutHTML(categories: { key: string; amount: number }[], total: number)
 function reviewHTML(
   entries: LedgerEntry[],
   personal: PersonalSpend[] | null,
+  bank: BankData | null,
   month: string,
   placeById: Map<number, PlaceEntry>,
   tripBySlug: Map<string, Trip>
@@ -1522,9 +1647,9 @@ function reviewHTML(
   const d = reviewData(entries, month, placeById, tripBySlug);
   const forecast = forecastMonth(entries, month);
   const charts = entries.length ? drinkBoxHTML(entries, month) + trendBoxHTML(entries, month, forecast) + balanceBoxHTML(entries, month, forecast) : '';
-  const outflow = outflowBoxHTML(entries, personal, month);
+  const outflow = outflowBoxHTML(entries, personal, month) + bankBoxHTML(bank, month);
   if (!d.count && !d.deposited) {
-    // 公帳沒紀錄、但有個人卡消費的月份，💳 卡照樣出現
+    // 公帳沒紀錄、但有個人卡消費或銀行資料的月份，💳／🏦 卡照樣出現
     const extra = outflow + charts;
     return `<p class="adv-empty">這個月還沒有公帳紀錄，回顧會在記帳後出現</p>${extra ? `<div class="adv-ledger-review">${extra}</div>${actionsHTML(false)}` : ''}`;
   }

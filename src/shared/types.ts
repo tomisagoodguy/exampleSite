@@ -54,3 +54,42 @@ export interface PersonalSpend {
   /** 台幣，刷退為負數 */
   amount: number;
 }
+
+export type BankInstitution = 'mega' | 'fubon' | 'rakuten' | 'nextbank' | 'esun' | 'ctbc' | 'fubon_sec';
+export type BankFlow = 'income' | 'expense' | 'transfer' | 'unknown';
+export type BankTxKind =
+  | 'salary' | 'interest' | 'cashback' | 'other_income'
+  | 'bills' | 'fee' | 'other_expense'
+  | 'own' | 'card_payment' | 'loan'
+  | 'unknown';
+
+/** 阿康存款帳戶的一筆交易（銀行對帳單整理而來，只由每月雲端排程寫入） */
+export interface BankTx {
+  id: number;
+  institution: BankInstitution;
+  /** 帳戶標籤，帳號最多留末四碼 */
+  account: string;
+  tx_date: string;
+  summary: string;
+  memo: string;
+  /** 台幣，存入正、支出負 */
+  amount: number;
+  /** income／expense 才算收支；transfer＝自己帳戶互轉、繳卡費；unknown＝待阿康確認 */
+  flow: BankFlow;
+  kind: BankTxKind;
+}
+
+/** 某帳戶某天（多為月底）的餘額；貸款存正數 */
+export interface BankBalance {
+  institution: BankInstitution;
+  account: string;
+  kind: 'deposit' | 'securities' | 'loan';
+  as_of: string;
+  balance: number;
+}
+
+/** 銀行資料整包傳給公帳回顧；null＝讀取失敗 */
+export interface BankData {
+  tx: BankTx[];
+  balances: BankBalance[];
+}

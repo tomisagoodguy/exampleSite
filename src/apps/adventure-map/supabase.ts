@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
+import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
@@ -530,6 +530,42 @@ export async function fetchPersonalSpend(): Promise<PersonalSpend[]> {
 
     if (error) throw error;
     rows.push(...((data || []) as PersonalSpend[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** 阿康存款帳戶交易（銀行對帳單，排程每月寫入，網頁只讀）；分頁讀完，失敗時 throw */
+export async function fetchBankTx(): Promise<BankTx[]> {
+  const PAGE = 1000;
+  const rows: BankTx[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('dating_map_bank_tx')
+      .select('id, institution, account, tx_date, summary, memo, amount, flow, kind')
+      .order('tx_date', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1);
+
+    if (error) throw error;
+    rows.push(...((data || []) as BankTx[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** 各帳戶月底餘額（存款、證券市值、貸款）；分頁讀完，失敗時 throw */
+export async function fetchBankBalances(): Promise<BankBalance[]> {
+  const PAGE = 1000;
+  const rows: BankBalance[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('dating_map_bank_balances')
+      .select('institution, account, kind, as_of, balance')
+      .order('as_of', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, from + PAGE - 1);
+
+    if (error) throw error;
+    rows.push(...((data || []) as BankBalance[]));
     if (!data || data.length < PAGE) return rows;
   }
 }

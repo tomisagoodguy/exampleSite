@@ -1,4 +1,4 @@
-import { PersonalSpendCategory, PlaceEntry, Region } from '../../shared/types';
+import { BankInstitution, BankTxKind, PersonalSpendCategory, PlaceEntry, Region } from '../../shared/types';
 
 export interface CategoryConfig {
   color: string;
@@ -291,6 +291,35 @@ export const PERSONAL_SPEND_CATEGORY: Record<PersonalSpendCategory, { emoji: str
   subscription: { emoji: '📺', label: '娛樂訂閱', color: '#3FA7B5' },
   other:        { emoji: '📦', label: '其他',     color: '#8E8A86' },
 };
+
+/** 銀行對帳單的機構名稱（🏦 阿康的錢） */
+export const BANK_INSTITUTION: Record<BankInstitution, string> = {
+  mega: '兆豐',
+  fubon: '台北富邦',
+  rakuten: '樂天',
+  nextbank: '將來',
+  esun: '玉山',
+  ctbc: '中信存款',
+  fubon_sec: '富邦證券',
+};
+
+/** 銀行交易細分；只有 income／expense 的 kind 會出現在收支明細 */
+export const BANK_TX_KIND: Record<BankTxKind, { emoji: string; label: string }> = {
+  salary:        { emoji: '💼', label: '薪資' },
+  interest:      { emoji: '🌱', label: '利息' },
+  cashback:      { emoji: '🎁', label: '回饋' },
+  other_income:  { emoji: '➕', label: '其他收入' },
+  bills:         { emoji: '🧾', label: '繳費' },
+  fee:           { emoji: '🏧', label: '手續費' },
+  other_expense: { emoji: '➖', label: '其他支出' },
+  own:           { emoji: '🔁', label: '自己帳戶互轉' },
+  card_payment:  { emoji: '💳', label: '繳卡費' },
+  loan:          { emoji: '🏦', label: '貸款' },
+  unknown:       { emoji: '❓', label: '待確認' },
+};
+
+/** 對帳單抓不到、淨值沒算進去的帳戶（🏦 卡片註記用） */
+export const BANK_NOT_INCLUDED = ['LINE Bank', '國泰', '連加錢包'];
 
 export function filterPlaces(
   places: PlaceEntry[],
