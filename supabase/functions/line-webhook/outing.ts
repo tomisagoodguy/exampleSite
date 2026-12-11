@@ -1,7 +1,7 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { detailText, foodMenu, foodMessage, planMessage, plansMessage, typeMenu, type Message, type OutingStep } from './cards.ts';
-import { FOOD, findFood } from './food.ts';
+import { FOOD, findFood, inTaiwan } from './food.ts';
 import { fetchGuide, planFor, suggest, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
 const PICKS_MAX = 5;
@@ -11,8 +11,6 @@ const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) >
 const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(isId);
 const isKm = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v));
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const isTaiwan = (v: unknown) =>
-  Array.isArray(v) && v.length === 2 && v[0] > 20 && v[0] < 27 && v[1] > 117 && v[1] < 123;
 
 export function isOutingStep(data: unknown): data is OutingStep {
   if (!data || typeof data !== 'object') return false;
@@ -22,7 +20,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
   if (d.s === 'info') return isId(d.g);
   if (d.s === 'eat' || d.s === 'food') {
     return (
-      Object.hasOwn(FOOD, String(d.c)) && isTaiwan(d.p) && typeof d.n === 'string' &&
+      Object.hasOwn(FOOD, String(d.c)) && inTaiwan(d.p) && typeof d.n === 'string' &&
       (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0
     );
   }

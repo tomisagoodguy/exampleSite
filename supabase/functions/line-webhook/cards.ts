@@ -203,7 +203,11 @@ export function foodMenu({ p, n, d }: Pick<FoodStep, 'p' | 'n' | 'd'>): Message 
     type: 'flex',
     altText: '想吃什麼？',
     contents: bubble(
-      [text('🍴 想吃什麼？', { weight: 'bold', size: 'lg' }), text(`找「${n}」附近的店`, { color: C.soft, margin: 'sm' })],
+      [
+        text('🍴 想吃什麼？', { weight: 'bold', size: 'lg' }),
+        text(`找「${n}」附近的店`, { color: C.soft, margin: 'sm' }),
+        text('人在別的地方？用手機點下方「📍 傳送位置」', { size: 'xs', color: C.soft, margin: 'sm' }),
+      ],
       (Object.keys(FOOD) as FoodKind[]).map((c) => button(FOOD[c].label, { s: 'food', c, p, n, ...(d ? { d } : {}), o: 0 }, C.sky)),
       'mega'
     ),

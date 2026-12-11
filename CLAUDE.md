@@ -182,6 +182,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
 - **「換一個」**：LINE 打 `去哪玩`／`換一個`／`室內的`／`近一點`／`遠一點`／`動態的`／`靜態的`（整句相符才算），或按卡片按鈕，由 `line-webhook/suggest.ts` 即時從懶人包挑一條（看週末天氣，並查每站那天有沒有開），`cards.ts` 排成 LINE 卡片（Flex），`outing.ts` 串流程。動態＝山、步道、`diy`；靜態＝逛展、咖啡、散步。不推薦的路線用 `NOT_CASUAL` 關鍵字排除（申請入山、攀岩、拉繩、溯溪），新寫懶人包時這類字眼要寫進摘要或站點說明
 - **「找吃的」**：卡片 🍴 按鈕找行程最後一站附近，打 `找吃的`／`咖啡廳`／`火鍋`／`中式`／`西式`／`日式`／`燒肉`／`甜點` 找士林站附近（`food.ts`）。Google 即時找、一次 3 家，`dating_map_places` 存過的排前面標 ⭐；只推薦，不寫進願望清單
+  - **傳位置找身邊**：在 LINE 傳位置訊息（或按找吃的回覆下方 Quick Reply「📍 傳送位置」，只有手機有）就回「想吃什麼？」選單，改找那個點附近；名稱用位置的店名／地標，通稱「位置資訊」就用地址。台灣以外回一句請換位置。私訊與群組都會回（`index.ts` `onLocation`、`parse.ts` `parseLocation`）
 - **入口跟「記一筆」放在一起**：記一筆頁面（`static/adventure-map/line-ledger/`）上方有「💰 記帳／🗺️ 去哪玩／🍴 找吃的」三個分頁，選一種就用 `liff.sendMessages` 把指令文字傳進聊天室，由 bot 回卡片；文字回覆下方另有「🗺️ 去哪玩」「🍴 找吃的」兩顆 Quick Reply（`index.ts` `withEntryButtons`，卡片與選單不加）。頁面 `IDEAS` 的 `text` 要與 `parse.ts` 的 `COMMANDS` 一字不差，否則 bot 不會回應
   - 私訊底部的圖文選單（記一筆／去哪玩／找吃的／帳本／餘額／復原）在 LINE Official Account Manager 手動設定，不在 repo；改指令文字時選單也要一起改
 - **營業時間**：`line-webhook/hours.ts` 回覆前即時查 Google Places（secret `GOOGLE_MAPS_API_KEY`，存在舊專案），歇業或公休就換一條。名稱＋距離都對得上才採用，對不上寫沒查到。每月上限 800 次由 RPC `dating_map_take_maps_quota` 計（表 `dating_map_maps_usage`，免費額度 1,000）；**Google 專案另外設了每天 100 次**（台灣時間下午 4 點重置，夏令時間 3 點），一次推薦約用 3–10 次，拿真金鑰連續測試會把當天的用光，測試請用假回應。沒金鑰或額度用完照常推薦，但會寫明沒確認

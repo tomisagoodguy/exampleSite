@@ -1,5 +1,5 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
-import { foodNearHome, type FoodKind } from './food.ts';
+import { foodNearHome, inTaiwan, type FoodKind } from './food.ts';
 import type { OutingStep } from './cards.ts';
 import type { SuggestKind } from './suggest.ts';
 
@@ -139,4 +139,38 @@ export function parseText(text: string, today: string): Parsed | null {
 
   const note = Array.from(noteTokens.join(' ')).slice(0, NOTE_MAX).join('');
   return { type: 'draft', draft: { note, amount, date: date ?? today, method } };
+}
+
+/** LINE 的位置訊息；分享目前位置時 title 常是「位置資訊」這種通稱，或乾脆沒有 */
+export interface SharedLocation {
+  latitude: number;
+  longitude: number;
+  title?: string;
+  address?: string;
+}
+
+const PLACE_NAME_MAX = 20;
+const GENERIC_TITLES = new Set(['位置資訊', '位置訊息', '位置', '目前位置', '我的位置', 'Location', 'location', '位置情報']);
+
+const clipName = (s: string) =>
+  Array.from(s).length > PLACE_NAME_MAX ? `${Array.from(s).slice(0, PLACE_NAME_MAX - 1).join('')}…` : s;
+
+/** 卡片上寫「找『○○』附近的店」用的名字：店名或地標優先，沒有就用地址去掉郵遞區號與國名 */
+export function placeName({ title, address }: Pick<SharedLocation, 'title' | 'address'>): string {
+  const name = title?.trim();
+  if (name && !GENERIC_TITLES.has(name)) return clipName(name);
+  const street = (address ?? '')
+    .trim()
+    .replace(/^\d{3,6}\s*/, '')
+    .replace(/^(台灣|臺灣)\s*/, '')
+    .replace(/^\d{3,6}\s*/, '');
+  return street ? clipName(street) : '你傳的位置';
+}
+
+/** 傳位置＝在那附近找吃的，先回「想吃什麼？」讓人挑；台灣以外回 null */
+export function parseLocation(location: SharedLocation): OutingStep | null {
+  if (!Number.isFinite(location.latitude) || !Number.isFinite(location.longitude)) return null;
+  const p: [number, number] = [Number(location.latitude.toFixed(5)), Number(location.longitude.toFixed(5))];
+  if (!inTaiwan(p)) return null;
+  return { s: 'eat', c: 'cafe', p, n: placeName(location), o: 0 };
 }

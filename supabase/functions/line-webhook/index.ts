@@ -1,6 +1,6 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
+import { METHOD_LABEL, parseLocation, parseText, todayInTaipei, type Draft, type Method, type SharedLocation } from './parse.ts';
 import type { Message, OutingStep } from './cards.ts';
 import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
@@ -11,7 +11,7 @@ interface LineEvent {
   type: string;
   replyToken?: string;
   source?: { type?: string; userId?: string };
-  message?: { type: string; id: string; text?: string };
+  message?: { type: string; id: string; text?: string } & Partial<SharedLocation>;
   postback?: { data: string };
 }
 
@@ -20,7 +20,8 @@ interface QuickReplyItem {
   action:
     | { type: 'postback'; label: string; data: string; displayText: string }
     | { type: 'message'; label: string; text: string }
-    | { type: 'uri'; label: string; uri: string };
+    | { type: 'uri'; label: string; uri: string }
+    | { type: 'location'; label: string };
 }
 
 interface Category {
@@ -139,6 +140,9 @@ const IDEA_BUTTONS: QuickReplyItem[] = [
   { type: 'action', action: { type: 'message', label: '🗺️ 去哪玩', text: '去哪玩' } },
   { type: 'action', action: { type: 'message', label: '🍴 找吃的', text: '找吃的' } },
 ];
+
+/** 手機才有：按了直接開 LINE 的選位置畫面，傳出來的位置由 onLocation 接 */
+const LOCATION_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'location', label: '📍 傳送位置' } };
 
 /** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
 function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyItem[] {
@@ -353,6 +357,26 @@ async function replyMonth(db: SupabaseClient, replyToken: string, today: string)
   await reply(replyToken, monthSummary(rows, categories, today));
 }
 
+/** 找吃的相關的回覆都附「傳送位置」，人不在士林或行程終點時改找身邊 */
+async function replyOuting(db: SupabaseClient, replyToken: string, step: OutingStep): Promise<void> {
+  const items = step.s === 'eat' || step.s === 'food' ? [LOCATION_BUTTON] : [];
+  await replyMessage(replyToken, await outingMessage(db, step), items);
+}
+
+async function onLocation(replyToken: string, actor: string, location: Partial<SharedLocation>): Promise<void> {
+  const step = parseLocation({
+    latitude: Number(location.latitude),
+    longitude: Number(location.longitude),
+    title: location.title,
+    address: location.address,
+  });
+  if (!step) {
+    await reply(replyToken, '📍 只找得到台灣的店，換個位置再傳一次', [LOCATION_BUTTON]);
+    return;
+  }
+  await replyOuting(dbFor(actor), replyToken, step);
+}
+
 async function onText(
   replyToken: string,
   actor: string,
@@ -364,7 +388,7 @@ async function onText(
   if (!parsed) return;
 
   const db = dbFor(actor);
-  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step));
+  if (parsed.type === 'outing') await replyOuting(db, replyToken, parsed.step);
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
@@ -384,7 +408,7 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
   const data = JSON.parse(raw) as Postback | OutingStep;
   if (isOutingStep(data)) {
-    await replyMessage(replyToken, await outingMessage(dbFor(actor), data));
+    await replyOuting(dbFor(actor), replyToken, data);
     return;
   }
   if (data.w !== actor) return;
@@ -456,6 +480,7 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
     const key = reminderKey(actor, event.source?.type);
     if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
     if (text && event.message) await onText(replyToken, actor, event.message.id, text);
+    if (event.type === 'message' && event.message?.type === 'location') await onLocation(replyToken, actor, event.message);
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
     console.error('[line-webhook] 處理失敗', err instanceof Error ? err.message : JSON.stringify(err));

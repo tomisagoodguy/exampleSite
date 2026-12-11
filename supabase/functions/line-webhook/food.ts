@@ -27,6 +27,10 @@ export interface FoodStep {
 
 export const foodNearHome = (c: FoodKind): FoodStep => ({ s: 'food', c, p: [ORIGIN.lat, ORIGIN.lng], n: '士林站', o: 0 });
 
+/** Google 只查得到台灣附近的店；按鈕帶來的座標與 LINE 傳來的位置都先過這關 */
+export const inTaiwan = (v: unknown): v is [number, number] =>
+  Array.isArray(v) && v.length === 2 && v[0] > 20 && v[0] < 27 && v[1] > 117 && v[1] < 123;
+
 interface FoodPlace extends GooglePlace {
   id: string;
   rating?: number;
