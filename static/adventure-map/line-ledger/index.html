@@ -105,7 +105,21 @@
   #tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   #tabs .chip[aria-checked="true"] { background: var(--adv-coral); }
   #ideas .chip { min-height: 56px; }
-  .hint { margin: 0 2px 12px; color: var(--adv-muted); font-size: 14px; line-height: 1.6; }
+  #eat-loc { margin-bottom: 10px; }
+  #eat-loc .chip { min-height: 44px; }
+  .hint-row { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; }
+  .hint { margin: 0; flex: 1; color: var(--adv-muted); font-size: 14px; line-height: 1.6; }
+  .loc-retry {
+    flex: none;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 2px solid var(--adv-line);
+    border-radius: 12px;
+    background: var(--adv-chip);
+    color: var(--adv-ink);
+    font: inherit;
+    font-size: 13px;
+  }
   .drink { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; color: var(--adv-ink); font-size: 15px; }
   .drink input { width: 24px; min-height: 24px; height: 24px; accent-color: var(--adv-coral); }
   footer {
@@ -142,7 +156,13 @@
   <div id="tabs" role="radiogroup" aria-label="要做什麼" hidden></div>
 
   <section id="ideas" hidden>
-    <p class="hint" id="idea-hint"></p>
+    <div id="eat-loc" hidden>
+      <div class="chips" id="loc-modes" role="radiogroup" aria-label="找吃的地點"></div>
+    </div>
+    <div class="hint-row">
+      <p class="hint" id="idea-hint"></p>
+      <button id="loc-retry" type="button" class="loc-retry" hidden>🔄 重新定位</button>
+    </div>
     <div class="chips" id="idea-list"></div>
   </section>
 
@@ -212,13 +232,19 @@
     { key: 'go', label: '🗺️ 去哪玩' },
     { key: 'eat', label: '🍴 找吃的' },
   ];
+  const SHILIN = { lat: 25.0936, lng: 121.5262, label: '士林站' };
+  const LOC_MODES = [
+    { key: 'gps', label: '📍 目前位置' },
+    { key: 'shilin', label: '🏠 士林站' },
+  ];
   /** 選了就把 text 傳進聊天室，由 bot 回卡片；text 要跟 line-webhook/parse.ts 的 COMMANDS 一致 */
   const IDEAS = {
     go: {
       title: '🗺️ 去哪玩',
-      hint: '幫你挑一條適合這個週末天氣的行程',
+      hint: '預設挑一條適合明天天氣與營業時間的行程，也可切看這週末',
       options: [
-        { label: '🎲 隨便挑', text: '去哪玩' },
+        { label: '🎲 明天隨便挑', text: '去哪玩' },
+        { label: '🗓️ 這週末去哪玩', text: '週末去哪玩' },
         { label: '☔ 室內的', text: '室內的' },
         { label: '🚇 近一點', text: '近一點' },
         { label: '🧳 遠一點', text: '遠一點' },
@@ -228,7 +254,7 @@
     },
     eat: {
       title: '🍴 找吃的',
-      hint: '找士林站附近現在還有開的店，一次 3 家',
+      hint: '找你目前位置附近現在還有開的店，一次 3 家',
       options: [
         { label: '☕ 咖啡廳', text: '咖啡廳' },
         { label: '🍲 火鍋', text: '火鍋' },
@@ -242,7 +268,21 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const state = { tab: 'ledger', kind: 'expense', name: '', category: null, method: null, idToken: '', requestIds: {}, saving: false, drinkTouched: false };
+  const state = {
+    tab: 'ledger',
+    kind: 'expense',
+    name: '',
+    category: null,
+    method: null,
+    idToken: '',
+    requestIds: {},
+    saving: false,
+    drinkTouched: false,
+    locMode: 'gps',
+    geo: null,
+    geoState: 'idle',
+    geoPromise: null,
+  };
 
   function setStatus(text, kind) {
     const el = $('status');
@@ -324,10 +364,14 @@
     refresh();
   }
 
+  function canSendToChat() {
+    const type = liff.getContext()?.type;
+    return liff.isInClient() && ['utou', 'group', 'room'].includes(type);
+  }
+
   /** 開在聊天室時把文字發進去並關閉；發不出去回 false */
   async function sendToChat(text) {
-    const type = liff.getContext()?.type;
-    if (!liff.isInClient() || !['utou', 'group', 'room'].includes(type)) return false;
+    if (!canSendToChat()) return false;
     try {
       await liff.sendMessages([{ type: 'text', text }]);
     } catch (err) {
@@ -338,9 +382,100 @@
     return true;
   }
 
+  function updateEatHint() {
+    if (state.tab !== 'eat') return;
+    const retry = $('loc-retry');
+    if (state.locMode === 'shilin') {
+      $('idea-hint').textContent = '找士林站附近現在還有開的店，一次 3 家';
+      retry.hidden = true;
+      return;
+    }
+    if (state.geoState === 'loading') {
+      $('idea-hint').textContent = '📍 正在取得目前位置…';
+      retry.hidden = true;
+    } else if (state.geoState === 'ok') {
+      $('idea-hint').textContent = '📍 已取得目前位置，找附近現在還有開的店（一次 3 家）';
+      retry.hidden = false;
+    } else if (state.geoState === 'error') {
+      $('idea-hint').textContent = '📍 抓不到手機定位：點食物會在聊天室請你分享位置，或改選 🏠 士林站';
+      retry.hidden = false;
+    } else {
+      $('idea-hint').textContent = IDEAS.eat.hint;
+      retry.hidden = true;
+    }
+  }
+
+  function requestGeo(fresh = false) {
+    if (state.geoPromise) return state.geoPromise;
+    if (!navigator.geolocation) {
+      state.geo = null;
+      state.geoState = 'error';
+      updateEatHint();
+      return Promise.resolve(null);
+    }
+    state.geoState = 'loading';
+    updateEatHint();
+    const pending = new Promise((resolve) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.geo = {
+            lat: Number(pos.coords.latitude.toFixed(5)),
+            lng: Number(pos.coords.longitude.toFixed(5)),
+          };
+          state.geoState = 'ok';
+          updateEatHint();
+          resolve(state.geo);
+        },
+        () => {
+          state.geo = null;
+          state.geoState = 'error';
+          updateEatHint();
+          resolve(null);
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: fresh ? 0 : 60000 }
+      );
+    }).finally(() => {
+      if (state.geoPromise === pending) state.geoPromise = null;
+    });
+    state.geoPromise = pending;
+    return pending;
+  }
+
+  function onLocModeChange() {
+    if (state.locMode === 'gps' && state.geoState === 'idle') {
+      requestGeo();
+      return;
+    }
+    updateEatHint();
+  }
+
   async function askIdea(text) {
     if (state.saving) return;
+    if (!canSendToChat()) {
+      setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${text}」`, 'error');
+      return;
+    }
     state.saving = true;
+    if (state.tab === 'eat') {
+      let target = null;
+      if (state.locMode === 'shilin') {
+        target = SHILIN;
+      } else {
+        if (state.geoState === 'loading' && state.geoPromise) {
+          setStatus('取得位置中…');
+          await state.geoPromise;
+        }
+        if (state.geo) target = { lat: state.geo.lat, lng: state.geo.lng, label: '目前位置' };
+      }
+      if (target) {
+        setStatus('設定位置中…');
+        try {
+          await api({ action: 'location', ...target });
+        } catch (err) {
+          console.error('設定位置失敗', err);
+        }
+      }
+    }
     setStatus('傳送中…');
     if (await sendToChat(text)) return;
     state.saving = false;
@@ -350,13 +485,21 @@
   /** 切分頁不清空填到一半的帳 */
   function showTab() {
     const idea = IDEAS[state.tab];
+    const isEat = state.tab === 'eat';
     $('title').textContent = idea ? idea.title : '📝 記一筆';
     $('form').hidden = Boolean(idea);
     $('bar').hidden = Boolean(idea);
     $('ideas').hidden = !idea;
+    $('eat-loc').hidden = !isEat;
+    $('loc-retry').hidden = true;
     setStatus('');
     if (!idea) return;
-    $('idea-hint').textContent = idea.hint;
+    if (isEat) {
+      if (state.locMode === 'gps' && state.geoState === 'idle') requestGeo();
+      else updateEatHint();
+    } else {
+      $('idea-hint').textContent = idea.hint;
+    }
     $('idea-list').replaceChildren(...idea.options.map(({ label, text }) => {
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -442,9 +585,15 @@
     state.name = data.name;
     $('date').value = todayInTaipei();
     renderChoices($('tabs'), TABS, 'tab', showTab);
+    renderChoices($('loc-modes'), LOC_MODES, 'locMode', onLocModeChange);
     renderChoices($('kinds'), KINDS, 'kind');
     renderChoices($('categories'), data.categories.map((c) => ({ key: c.key, label: `${c.emoji} ${c.label}` })), 'category');
     renderChoices($('methods'), METHODS, 'method');
+
+    $('loc-retry').addEventListener('click', () => {
+      state.geo = null;
+      requestGeo(true);
+    });
 
     $('amount').addEventListener('input', refresh);
     $('date').addEventListener('input', refresh);

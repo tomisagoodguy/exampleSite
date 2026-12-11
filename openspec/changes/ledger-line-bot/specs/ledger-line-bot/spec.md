@@ -199,10 +199,22 @@ Text replies with at most one other button SHALL also carry 🗺️ 去哪玩 an
 
 The form page SHALL show the tabs 💰 記帳, 🗺️ 去哪玩 and 🍴 找吃的, opening on 記帳. Choosing an option in the other two tabs SHALL send its command text to the chat as the member and close the page, so the bot replies with a card. Switching tabs SHALL keep an unfinished entry. When the page cannot send to a chat, it SHALL stay open and tell the member which text to type.
 
-#### Scenario: Ask for hotpot
+On the 🍴 找吃的 tab, the page SHALL let the member choose between 📍 目前位置 (default) and 🏠 士林站, requesting browser geolocation only after that tab is opened. When coordinates are available (either from geolocation or 🏠 士林站), choosing a food type SHALL first store those coordinates via `POST line-webhook/liff` (`action: "location"`) before sending the food command text so the bot replies for that location. If geolocation fails or is denied, tapping a food type SHALL still send the command text so the chat flow asks for a LINE location share.
 
-- **WHEN** a member opens the page from the chat and taps 🍴 找吃的 then 🍲 火鍋
-- **THEN** `火鍋` is sent to the chat, the page closes, and the bot replies with nearby places
+#### Scenario: Ask for hotpot with current location
+
+- **WHEN** a member opens the page from the chat, taps 🍴 找吃的, browser geolocation resolves, and the member taps 🍲 火鍋
+- **THEN** the coordinates are saved via `/liff`, `火鍋` is sent to the chat, the page closes, and the bot replies with nearby places around that location
+
+#### Scenario: Ask for hotpot near Shilin fallback
+
+- **WHEN** a member opens 🍴 找吃的, switches to 🏠 士林站, and taps 🍲 火鍋
+- **THEN** Shilin station coordinates are saved via `/liff`, `火鍋` is sent to the chat, and the bot replies with places near Shilin station
+
+#### Scenario: Geolocation unavailable
+
+- **WHEN** geolocation is denied on 🍴 找吃的 and the member taps 🍲 火鍋
+- **THEN** `火鍋` is sent to the chat without saving invalid coordinates and the chat flow prompts to share a location or use Shilin station
 
 #### Scenario: Unfinished entry is kept
 
@@ -245,7 +257,7 @@ The form page SHALL show the tabs 💰 記帳, 🗺️ 去哪玩 and 🍴 找吃
 
 ### Requirement: Member can ask for another outing suggestion
 
-The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `室內的`, `近一點`, `遠一點`, `動態的` or `靜態的`, or taps the matching card button. The reply SHALL be a card with the weekend weather at the destination, every stop with a map link when it has coordinates, and the buttons 🔄 換一個, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. It SHALL NOT write to the database except for the monthly lookup counter. Cards sent by a push SHALL carry the same buttons.
+The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `明天去哪玩`, `週末去哪玩`, `這週末去哪玩`, `這週去哪玩`, `換一個`, `要室內的`, `室內的`, `週末室內的`, `近一點`, `遠一點`, `動態的` or `靜態的`, or taps the matching card button. By default, suggestions SHALL target tomorrow (Asia/Taipei) for weather forecasts, opening hours, backups and nearby food; weekend commands, push cards, or toggling to weekend in 🎯 挑類型 SHALL target the upcoming weekend dates instead, and subsequent 🔄 換一個 / 🎯 挑類型 taps SHALL preserve the current date mode. The reply SHALL be a card with the target day's weather at the destination, every stop with a map link when it has coordinates, and the buttons 🔄 換一個, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. It SHALL NOT write to the database except for the monthly lookup counter. Cards sent by a push SHALL carry the same buttons.
 
 #### Scenario: Tap for another one
 
@@ -318,12 +330,44 @@ Before replying, the bot SHALL look up every located stop on Google Maps for the
 
 ### Requirement: Member can find a place to eat nearby
 
-The bot SHALL reply with up to three open places from Google Maps when a member taps a food type on a card or sends exactly `咖啡廳`, `火鍋`, `中式`, `西式`, `日式`, `燒肉` or `甜點`. From a card it SHALL search around the last stop for the card's date; from text it SHALL search around Shilin station for today. Places already saved in the website SHALL come first and be marked. The bot SHALL NOT add any place to the website.
+The bot SHALL reply with up to three open places from Google Maps when a member taps a food type on a card, sends a LINE location message after naming a food type, or sends `咖啡廳`, `火鍋`, `中式`, `西式`, `日式`, `燒肉` or `甜點`. From an outing card it SHALL search around the last stop for the card's date. For ad-hoc food requests it SHALL use the member's shared location rather than hardcoding Shilin station:
+
+- Sending `找吃的` SHALL prompt to share a location with a LINE native `location` quick reply (`📍 分享目前位置`) and a `🏠 士林站附近` fallback button; if the member shared a location within the last 30 minutes, it SHALL also offer a button to keep searching around that location.
+- Sending any LINE `location` message from a whitelisted member SHALL save that member's location (valid for 30 minutes) and either immediately search if the member had a pending food type from the last 5 minutes, or reply with the food type menu card centered on that location. Coordinates outside Taiwan SHALL be accepted.
+- Sending a food type text directly (`火鍋`, etc.) SHALL search around the member's location saved within the last 30 minutes if available; otherwise it SHALL record the pending food type (valid for 5 minutes) and prompt with `📍 分享目前位置` and `🏠 士林站附近` (which searches Shilin station and clears the pending food type).
+- Food menu and food result cards SHALL carry a `📍 換個位置` native location quick reply so the member can relocate at any time.
+
+Places already saved in the website SHALL come first and be marked. The bot SHALL NOT add any place to the website.
 
 #### Scenario: From a card
 
 - **WHEN** a member taps 🍴 找吃的 and then 🍲 火鍋 on a card for Saturday
 - **THEN** the reply lists up to three places near the last stop with rating, distance, Saturday hours and a map link
+
+#### Scenario: Ask for food then share location
+
+- **WHEN** a member sends `找吃的`, taps 📍 分享目前位置 to send a LINE location message, and then taps 🍲 火鍋
+- **THEN** the bot replies with the food menu around the shared coordinates and then lists up to three open hotpot places around those coordinates
+
+#### Scenario: Send food type without a recent location
+
+- **WHEN** a member with no location saved in the last 30 minutes sends `火鍋` and then sends a LINE location message within 5 minutes
+- **THEN** the first reply asks for a location with 📍 分享目前位置 and 🏠 士林站附近, and the location message is answered directly with open hotpot places near the shared coordinates
+
+#### Scenario: Send food type with a recent location
+
+- **WHEN** a member shared a location 10 minutes ago and sends `甜點`
+- **THEN** the bot immediately replies with open dessert places near that saved location
+
+#### Scenario: Fallback to Shilin station
+
+- **WHEN** a member is prompted for a location after sending `火鍋` and taps 🏠 士林站附近
+- **THEN** the bot replies with open hotpot places near Shilin station and clears the pending food type
+
+#### Scenario: Location from outside Taiwan
+
+- **WHEN** a whitelisted member sends a LINE location message in Tokyo (e.g. 35.6812, 139.7671)
+- **THEN** the bot accepts the coordinates and replies with the food menu centered on that location
 
 #### Scenario: Next three
 

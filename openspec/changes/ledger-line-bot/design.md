@@ -119,11 +119,12 @@ Supersedes：原本「不用主動推播」。每週四的雲端排程要把推�
 
 ### 換一個推薦由函式從懶人包即時挑
 
-推播後使用者不喜歡就按卡片上的 🔄 換一個，或從 🎯 挑類型選 ☔ 室內的、🚇 近一點、🧳 遠一點、🏃 動態的、🛋 靜態的，也可以打同樣的字、`去哪玩`。邏輯獨立在 `suggest.ts`，不經過記帳流程，只讀資料庫。
+推播後使用者不喜歡就按卡片上的 🔄 換一個，或從 🎯 挑類型選 ☔ 室內的、🚇 近一點、🧳 遠一點、🏃 動態的、🛋 靜態的，也可以打同樣的字、`去哪玩`、`明天去哪玩`、`週末去哪玩`（或 `這週末去哪玩`）。邏輯獨立在 `suggest.ts`，不經過記帳流程，只讀資料庫。
 
-- 看過的懶人包 id 與目前距離放在 postback，跟記帳草稿一樣不存資料庫；最多記 30 筆，data 遠低於 LINE 的 300 字上限。代價是用打字的沒有紀錄，可能抽到看過的。
+- 預設看明天（隔天）的白天天氣與營業時間；打 `週末去哪玩`、從每週推播卡片接續按「換一個」、或在「🎯 挑類型」按「🗓️ 改看這週末／📅 改看明天」則可切換。
+- 看過的懶人包 id、目前距離與日期模式（`w`，預設明天省略、週末寫 `wknd`）放在 postback，跟記帳草稿一樣不存資料庫；最多記 30 筆，data 遠低於 LINE 的 300 字上限。代價是用打字的沒有紀錄，可能抽到看過的。
 - 排除離島、多日行程、不當季，以及要申請入山、攀岩、拉繩、溯溪的路線：隨手一按不該推薦需要準備或雨後危險的行程。
-- 隨機抽 8 條查週末白天天氣，門檻與每週排程相同；分數接近的從中隨機，避免每次同一條。天氣查不到時只給室內為主的並寫明。
+- 隨機抽 8 條查目標日（明天或這週末）白天天氣，門檻與每週排程相同；分數接近的從中隨機，避免每次同一條。天氣查不到時只給室內為主的並寫明。
 - 按鈕不限誰按，推薦與帳無關。
 
 ### 營業狀態回覆前即時查 Google 地圖
@@ -148,10 +149,17 @@ Supersedes：原本推薦是純文字加 Quick Reply。手機上網址佔掉大�
 - 每週推播用 `picks` 指定懶人包與日期，由函式排成同一種卡片。`dryRun` 讓排程先知道哪一站沒開，換掉再送。
 - 卡片被 LINE 拒收時改回一句失敗訊息，不會沒有回應。
 
-### 找吃的即時查 Google，不寫進資料庫
+### 找吃的即時查 Google，以 LINE 當下定位為中心
 
-願望清單裡士林附近的餐廳很少，只靠存過的地點不夠用，所以即時用 Places Text Search 找。
+願望清單裡附近的餐廳有限，只靠存過的地點不夠用，所以即時用 Places Text Search 找。出遊卡片上的「🍴 找吃的」以行程最後一站與行程日期為準；日常找吃的改看使用者當下定位，不再寫死士林站。
 
+- **取得定位**：LINE Bot 不能背景靜默讀 GPS，所以用原生的 `location` Quick Reply（點一下開地圖按分享）與直接接收 LINE 位置訊息（`message.type === 'location'`）。座標不限台灣，出國也能用；非台灣座標不強制 `regionCode: 'TW'`。
+- **定位暫存（`dating_map_line_food_state`）**：依操作者存最近一次定位（30 分鐘有效）與待找類型（5 分鐘有效），開 RLS 不建 policy，只透過驗密碼的 `SECURITY DEFINER` RPC（`dating_map_line_set_location`、`dating_map_line_get_location`、`dating_map_line_set_pending_food`）存取。
+  - 打 `找吃的`（或按圖文選單）回覆問定位，附 `📍 分享目前位置`（原生 location action）、`🏠 士林站附近`，以及 30 分鐘內若有定位則附 `📍 繼續找「地名」`。
+  - 直接傳 LINE 位置訊息時存下定位；若 5 分鐘內剛打過食物類型（如 `火鍋`）就直接回覆該類餐廳卡片，否則回覆「🍴 想吃什麼？」選單卡片。
+  - 直接打食物類型（如 `火鍋`）時，30 分鐘內有定位就直接查該定位附近；沒有就記下待找類型並回問定位（附 `📍 分享目前位置` 與 `🏠 士林站附近`），分享位置後不用重選類型。
+  - 找吃的選單與結果卡片一律附 `📍 換個位置` Quick Reply，隨時可重新定位。
+- **LIFF「🍴 找吃的」分頁**：只在切到該分頁時才呼叫瀏覽器 `navigator.geolocation`（開記帳不跳定位權限），可切換 `📍 目前位置`／`🏠 士林站`。選食物時先呼叫 `/liff` `action: "location"` 存入座標，再送出類型文字觸發 webhook 直接回該定位附近的餐廳；定位失敗時仍可點食物退回聊天室分享位置。
 - 先找 1.5 公里內，不到 3 家才放大到 5 公里；排除歇業、當天公休、45 分鐘內打烊與評論少於 20 則的。
 - 評分依評論數往平均修正，免得只有幾則評論的滿分店排第一。存過的排最前面並標 ⭐。
 - 附上 Google 的店家類型：小地方沒有火鍋店時會找到別種餐廳，要看得出來。
@@ -205,6 +213,24 @@ dating_map_line_save_deposit(p_passphrase text, p_message_id text, p_spent_on da
   p_amount integer, p_actor text, p_note text)
   returns table(entry_id bigint, created boolean)
   -- kind = 'deposit'、method = 'account'、category = null、paid_by、created_by = p_actor
+
+dating_map_line_food_state (
+  actor text primary key,
+  lat double precision,
+  lng double precision,
+  label text,
+  loc_at timestamptz,
+  pending_kind text,
+  pending_at timestamptz
+)
+-- 開啟 RLS 且不建 policy，只有 SECURITY DEFINER RPC（驗 x-dating-map-pass）能存取
+
+dating_map_line_set_location(p_actor text, p_lat double precision, p_lng double precision, p_label text)
+  returns table(pending_kind text)
+dating_map_line_get_location(p_actor text)
+  returns table(lat double precision, lng double precision, label text)
+dating_map_line_set_pending_food(p_actor text, p_kind text)
+  returns void
 ```
 
 postback `data`：`{"s":"cat"|"pay"|"no"|"undo","m":"<訊息 id>","w":"<姓名>","a":120,"n":"午餐","d":"2026-11-04","c":"food","p":"card"}`，其中 `c`、`p` 在選定前省略，`no` 只需要 `s`、`w`，`undo` 只需要 `s`、`m`、`w`。
@@ -222,6 +248,8 @@ POST {"action":"save","idToken":"...","requestId":"liff:<uuid>","date":"2026-11-
 POST {"action":"deposit","idToken":"...","requestId":"liff:<uuid>","date":"2026-11-04","amount":5000,"note":""}
 → {"created":true,"summary":"✅ 入金 $5,000
 💰 入金・阿康・11/4"}
+POST {"action":"location","idToken":"...","lat":25.0418,"lng":121.5435,"label":"目前位置"}
+→ {"ok":true}
 ```
 
 **失敗處理：**

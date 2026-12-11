@@ -1,7 +1,7 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
-import { foodNearHome, type FoodKind } from './food.ts';
+import type { FoodKind } from './food.ts';
 import type { OutingStep } from './cards.ts';
-import type { SuggestKind } from './suggest.ts';
+import type { SuggestKind, SuggestWhen } from './suggest.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -25,13 +25,15 @@ export type Parsed =
   | { type: 'undo' }
   | { type: 'month' }
   | { type: 'balance' }
+  | { type: 'food_ask' }
+  | { type: 'food_kind'; kind: FoodKind }
   | { type: 'outing'; step: OutingStep };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
 
-const go = (k: SuggestKind): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [] } });
-const food = (c: FoodKind): Parsed => ({ type: 'outing', step: foodNearHome(c) });
+const go = (k: SuggestKind, w?: SuggestWhen): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [], ...(w ? { w } : {}) } });
+const food = (kind: FoodKind): Parsed => ({ type: 'food_kind', kind });
 
 const COMMANDS: Record<string, Parsed> = {
   記帳: { type: 'form' },
@@ -39,14 +41,19 @@ const COMMANDS: Record<string, Parsed> = {
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
   去哪玩: go('any'),
+  明天去哪玩: go('any'),
+  週末去哪玩: go('any', 'wknd'),
+  這週末去哪玩: go('any', 'wknd'),
+  這週去哪玩: go('any', 'wknd'),
   換一個: go('any'),
   要室內的: go('in'),
   室內的: go('in'),
+  週末室內的: go('in', 'wknd'),
   近一點: go('near'),
   遠一點: go('far'),
   動態的: go('act'),
   靜態的: go('calm'),
-  找吃的: { type: 'outing', step: { ...foodNearHome('cafe'), s: 'eat' } },
+  找吃的: { type: 'food_ask' },
   咖啡廳: food('cafe'),
   火鍋: food('hotpot'),
   中式: food('chinese'),

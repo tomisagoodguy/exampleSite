@@ -1,5 +1,6 @@
 {
   "markdown-path-corrector.rules": {
     "/": "static/"
-  }
+  },
+  "python.terminal.useEnvFile": true
 }

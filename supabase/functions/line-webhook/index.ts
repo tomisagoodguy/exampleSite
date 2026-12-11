@@ -1,17 +1,39 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import type { Message, OutingStep } from './cards.ts';
+import { foodMenu, type Message, type OutingStep } from './cards.ts';
+import {
+  FOOD,
+  foodAt,
+  foodNearHome,
+  getSavedLocation,
+  isValidCoord,
+  locationLabel,
+  roundCoord,
+  setPendingFood,
+  setSavedLocation,
+  type FoodKind,
+} from './food.ts';
 import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
+interface LineMessage {
+  type: string;
+  id: string;
+  text?: string;
+  title?: string;
+  address?: string;
+  latitude?: number;
+  longitude?: number;
+}
+
 interface LineEvent {
   type: string;
   replyToken?: string;
   source?: { type?: string; userId?: string };
-  message?: { type: string; id: string; text?: string };
+  message?: LineMessage;
   postback?: { data: string };
 }
 
@@ -20,7 +42,8 @@ interface QuickReplyItem {
   action:
     | { type: 'postback'; label: string; data: string; displayText: string }
     | { type: 'message'; label: string; text: string }
-    | { type: 'uri'; label: string; uri: string };
+    | { type: 'uri'; label: string; uri: string }
+    | { type: 'location'; label: string };
 }
 
 interface Category {
@@ -175,13 +198,19 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep): QuickReplyItem {
-  const short = Array.from(label).slice(0, LABEL_MAX).join('');
+function button(label: string, data: Postback | ReminderStep | OutingStep): QuickReplyItem {
+  const chars = Array.from(label);
+  const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
     type: 'action',
     action: { type: 'postback', label: short, data: JSON.stringify(data), displayText: short },
   };
 }
+
+const locationButton = (label = '📍 分享目前位置'): QuickReplyItem => ({
+  type: 'action',
+  action: { type: 'location', label },
+});
 
 /**
  * 同一個 Supabase 專案還跑著別的重查詢，尖峰時連幾十筆的小表都會撞到 anon 的 3 秒 statement timeout（57014）。
@@ -353,6 +382,60 @@ async function replyMonth(db: SupabaseClient, replyToken: string, today: string)
   await reply(replyToken, monthSummary(rows, categories, today));
 }
 
+/** 點「找吃的」時請使用者分享 LINE 當下定位；30 分鐘內有定位則順便提供沿用選項 */
+async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1), s: 'eat' });
+  if (recent) {
+    const keep = button(`📍 找${recent.label}`, { ...foodAt('cafe', [recent.lat, recent.lng], recent.label, 1), s: 'eat' });
+    await reply(
+      replyToken,
+      `📍 要找哪裡附近的吃的？\n點下面分享目前位置，或繼續找${recent.label === '目前位置' ? '剛剛的位置' : `「${recent.label}」`}附近`,
+      [locationButton('📍 更新目前位置'), keep, home]
+    );
+    return;
+  }
+  await reply(replyToken, '📍 你現在在哪？\n點下面分享目前位置，我幫你找附近現在有開的店', [
+    locationButton('📍 分享目前位置'),
+    home,
+  ]);
+}
+
+/** 直接打食物類型（或從 LIFF 送出）：30 分鐘內有定位直接找，否則記下待找類型並問定位 */
+async function handleFoodKind(
+  db: SupabaseClient,
+  replyToken: string,
+  actor: string,
+  kind: FoodKind
+): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  if (recent) {
+    const message = await outingMessage(db, foodAt(kind, [recent.lat, recent.lng], recent.label));
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
+    return;
+  }
+  await setPendingFood(db, actor, kind);
+  await reply(
+    replyToken,
+    `📍 要找哪裡附近的「${FOOD[kind].label}」？\n點下面分享目前位置就馬上幫你找`,
+    [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome(kind, 1))]
+  );
+}
+
+/** 收到 LINE 位置訊息：存成 30 分鐘有效定位；有 5 分鐘內待找類型就直接出餐廳，否則出類型選單 */
+async function onLocation(replyToken: string, actor: string, msg: LineMessage): Promise<void> {
+  if (!isValidCoord(msg.latitude, msg.longitude)) return;
+  const lat = roundCoord(msg.latitude!);
+  const lng = roundCoord(msg.longitude!);
+  const label = locationLabel(msg.title, msg.address);
+  const db = dbFor(actor);
+  const { pending } = await setSavedLocation(db, actor, { lat, lng, label });
+  const message = pending
+    ? await outingMessage(db, foodAt(pending, [lat, lng], label))
+    : foodMenu({ p: [lat, lng], n: label });
+  await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
+}
+
 async function onText(
   replyToken: string,
   actor: string,
@@ -365,6 +448,8 @@ async function onText(
 
   const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step));
+  if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
+  if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind);
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
@@ -384,7 +469,11 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
   const data = JSON.parse(raw) as Postback | OutingStep;
   if (isOutingStep(data)) {
-    await replyMessage(replyToken, await outingMessage(dbFor(actor), data));
+    const db = dbFor(actor);
+    const isFood = data.s === 'eat' || data.s === 'food';
+    if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
+    const message = await outingMessage(db, data);
+    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置')] : undefined);
     return;
   }
   if (data.w !== actor) return;
@@ -456,6 +545,9 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
     const key = reminderKey(actor, event.source?.type);
     if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
     if (text && event.message) await onText(replyToken, actor, event.message.id, text);
+    if (event.type === 'message' && event.message?.type === 'location') {
+      await onLocation(replyToken, actor, event.message);
+    }
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
     console.error('[line-webhook] 處理失敗', err instanceof Error ? err.message : JSON.stringify(err));
@@ -511,6 +603,9 @@ interface FormRequest {
   method?: unknown;
   note?: unknown;
   isDrink?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+  label?: unknown;
 }
 
 async function saveFromForm(db: SupabaseClient, actor: string, form: FormRequest): Promise<Response> {
@@ -577,6 +672,23 @@ async function saveDepositFromForm(db: SupabaseClient, actor: string, form: Form
   });
 }
 
+/** 記一筆頁面的「找吃的」分頁先送目前座標，接著送出食物文字指令就能直接以該定位找店 */
+async function saveLocationFromForm(db: SupabaseClient, actor: string, form: FormRequest): Promise<Response> {
+  const { lat, lng, label } = form;
+  if (
+    !isValidCoord(lat, lng) ||
+    (label !== undefined && (typeof label !== 'string' || Array.from(label.trim()).length > 40))
+  ) {
+    return formResponse({ error: 'invalid' }, 400);
+  }
+  const { ok } = await setSavedLocation(db, actor, {
+    lat: lat as number,
+    lng: lng as number,
+    label: typeof label === 'string' && label.trim() ? label.trim() : '目前位置',
+  });
+  return ok ? formResponse({ ok: true }) : formResponse({ error: 'failed' }, 500);
+}
+
 /** 記帳表單的 API：身分靠 LIFF ID token，頁面不經手網頁密碼 */
 async function handleForm(req: Request): Promise<Response> {
   if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
@@ -608,6 +720,7 @@ async function handleForm(req: Request): Promise<Response> {
     const db = dbFor(actor);
     if (form.action === 'save') return await saveFromForm(db, actor, form);
     if (form.action === 'deposit') return await saveDepositFromForm(db, actor, form);
+    if (form.action === 'location') return await saveLocationFromForm(db, actor, form);
 
     const categories = (await fetchCategories(db))
       .filter((c) => !c.hidden)

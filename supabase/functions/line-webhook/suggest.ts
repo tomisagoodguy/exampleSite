@@ -1,8 +1,9 @@
-/** 「換一個」出遊推薦：從懶人包挑一條適合這週末天氣、而且那天有開的，跟記帳無關。排版在 cards.ts */
+/** 「換一個」出遊推薦：從懶人包挑一條適合明天（或這週末）天氣、而且那天有開的，跟記帳無關。排版在 cards.ts */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HoursLookup } from './hours.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm';
+export type SuggestWhen = 'tmr' | 'wknd';
 
 export const SUGGEST_LABEL: Record<SuggestKind, string> = {
   any: '🔄 換一個',
@@ -19,6 +20,8 @@ export interface SuggestRequest {
   km?: number;
   /** 看過的懶人包 id，不再推薦 */
   shown: number[];
+  /** 預設看明天；傳 wknd 看這週末 */
+  when?: SuggestWhen;
 }
 
 export interface Place {
@@ -125,6 +128,11 @@ export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; ln
 
 export const isLocated = (p: Place | null): p is LocatedPlace => p != null && p.lat != null && p.lng != null;
 
+/** 台北時間的明天（YYYY-MM-DD） */
+export function tomorrowDate(now: Date): string {
+  return new Date(now.getTime() + 8 * 3600_000 + 86400_000).toISOString().slice(0, 10);
+}
+
 /** 還來得及出門的週末日期；今天過了下午三點就不算，週日傍晚之後看下週 */
 export function weekendDates(now: Date): string[] {
   const taipei = new Date(now.getTime() + 8 * 3600_000);
@@ -138,6 +146,10 @@ export function weekendDates(now: Date): string[] {
     if (weekday === 0) break;
   }
   return dates;
+}
+
+export function targetDates(when: SuggestWhen, now: Date): string[] {
+  return when === 'wknd' ? weekendDates(now) : [tomorrowDate(now)];
 }
 
 export function toCandidates(guides: GuideRow[], season: string): Candidate[] {
@@ -389,7 +401,8 @@ export interface Plan {
 const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date = new Date()): Promise<Plan> {
-  const dates = weekendDates(now);
+  const when: SuggestWhen = req.when ?? 'tmr';
+  const dates = targetDates(when, now);
   const all = toCandidates(await fetchGuides(db), MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1]);
   if (!all.length) throw new Error('沒有可用的懶人包');
 
@@ -402,7 +415,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
     const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }).sample;
     picked = await firstOpen(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates), hours);
-    note = forecasts ? '這個範圍這週末的天氣不適合，改給你室內為主的' : null;
+    note = forecasts ? `這個範圍${when === 'wknd' ? '這週末' : '明天'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
   return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours };

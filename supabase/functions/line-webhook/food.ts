@@ -23,9 +23,105 @@ export interface FoodStep {
   n: string;
   d?: string;
   o: number;
+  /** 從問定位的「士林站附近」點入時帶 1，順手清掉待定位的食物類型 */
+  clr?: 1;
 }
 
-export const foodNearHome = (c: FoodKind): FoodStep => ({ s: 'food', c, p: [ORIGIN.lat, ORIGIN.lng], n: '士林站', o: 0 });
+export interface SavedLocation {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
+const LABEL_CLIP = 16;
+const GENERIC_TITLES = new Set(['位置資訊', '我的位置', '目前位置', 'Location', 'My Location', 'Pinned Location']);
+
+export const roundCoord = (n: number) => Number(n.toFixed(5));
+
+export function isValidCoord(lat: unknown, lng: unknown): boolean {
+  return (
+    typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+    typeof lng === 'number' && Number.isFinite(lng) && lng >= -180 && lng <= 180
+  );
+}
+
+export const isInTaiwan = (lat: number, lng: number) => lat > 20 && lat < 27 && lng > 117 && lng < 123;
+
+const clipLabel = (s: string, max = LABEL_CLIP) => {
+  const chars = Array.from(s.trim());
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
+};
+
+/** 從 LINE location 訊息抽出精簡地名（16 字內），方便顯示與放進 postback */
+export function locationLabel(title?: string | null, address?: string | null): string {
+  const t = title?.trim() ?? '';
+  if (t && !GENERIC_TITLES.has(t)) return clipLabel(t);
+
+  let addr = (address ?? '').trim().replaceAll('臺', '台');
+  if (!addr) return '目前位置';
+  addr = addr
+    .replace(/^\d{3,6}\s*台灣\s*/, '')
+    .replace(/^(?:中華民國\s*)?台灣\s*/, '')
+    .replace(/^\d{3,6}\s+/, '')
+    .replace(/\d+(?:之\d+)?號.*$/, '')
+    .trim();
+  // 去掉開頭縣市（若後面還有區與路名），讓卡片標題更精簡
+  const withoutCity = addr.replace(/^[\u4e00-\u9fff]{2}[縣市](?=[\u4e00-\u9fff]{1,4}[區鄉鎮市].+)/, '');
+  return withoutCity ? clipLabel(withoutCity) : addr ? clipLabel(addr) : '目前位置';
+}
+
+export const foodAt = (c: FoodKind, p: [number, number], n: string, clr?: 1): FoodStep => ({
+  s: 'food',
+  c,
+  p: [roundCoord(p[0]), roundCoord(p[1])],
+  n: clipLabel(n),
+  o: 0,
+  ...(clr ? { clr } : {}),
+});
+
+export const foodNearHome = (c: FoodKind, clr?: 1): FoodStep => foodAt(c, [ORIGIN.lat, ORIGIN.lng], '士林站', clr);
+
+/** 讀取操作者 30 分鐘內分享過的定位；查不到或失敗回 null */
+export async function getSavedLocation(db: SupabaseClient, actor: string): Promise<SavedLocation | null> {
+  const { data, error } = await db.rpc('dating_map_line_get_location', { p_actor: actor });
+  if (error) {
+    console.error('[line-webhook] 讀取近期定位失敗', error.message);
+    return null;
+  }
+  const row = (data as { lat?: number; lng?: number; label?: string }[] | null)?.[0];
+  if (!row || !isValidCoord(row.lat, row.lng)) return null;
+  return { lat: row.lat!, lng: row.lng!, label: clipLabel(row.label || '目前位置') };
+}
+
+/** 儲存定位並回傳（同時消費）5 分鐘內的待找食物類型 */
+export async function setSavedLocation(
+  db: SupabaseClient,
+  actor: string,
+  loc: SavedLocation
+): Promise<{ ok: boolean; pending: FoodKind | null }> {
+  const { data, error } = await db.rpc('dating_map_line_set_location', {
+    p_actor: actor,
+    p_lat: roundCoord(loc.lat),
+    p_lng: roundCoord(loc.lng),
+    p_label: clipLabel(loc.label || '目前位置'),
+  });
+  if (error) {
+    console.error('[line-webhook] 儲存定位失敗', error.message);
+    return { ok: false, pending: null };
+  }
+  const raw = (data as { pending_kind?: string | null }[] | null)?.[0]?.pending_kind ?? null;
+  const pending = raw && Object.hasOwn(FOOD, raw) ? (raw as FoodKind) : null;
+  return { ok: true, pending };
+}
+
+/** 記錄或清除待定位的食物類型（5 分鐘內傳位置會直接查該類型） */
+export async function setPendingFood(db: SupabaseClient, actor: string, kind: FoodKind | null): Promise<void> {
+  const { error } = await db.rpc('dating_map_line_set_pending_food', {
+    p_actor: actor,
+    p_kind: kind,
+  });
+  if (error) console.error('[line-webhook] 更新待找類型失敗', error.message);
+}
 
 interface FoodPlace extends GooglePlace {
   id: string;
@@ -119,7 +215,7 @@ export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = n
               high: { latitude: area.north, longitude: area.east },
             },
           },
-        }, ['id', 'rating', 'userRatingCount', 'primaryTypeDisplayName']),
+        }, ['id', 'rating', 'userRatingCount', 'primaryTypeDisplayName'], isInTaiwan(lat, lng) ? 'TW' : null),
         fetchSaved(db, area),
       ]);
     } catch (err) {

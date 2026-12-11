@@ -49,6 +49,7 @@
 - [x] 8.6 依「推薦用 Flex 卡片呈現」實作 Requirement: Push route sends only to whitelisted members 的 `picks`／`dryRun`，並把 Requirement: Member can ask for another outing suggestion 改成卡片、新增動態與靜態。驗證：deno check 通過；115 項 deno 測試（假 LINE、假 Google、假天氣、真實資料庫）含卡片格式、postback 長度與記帳回歸；部署後比對線上內容與 repo 一致、`dryRun` 回 valid、實際傳一張給阿康
 - [x] 8.7 依「找吃的即時查 Google，不寫進資料庫」實作 Requirement: Member can find a place to eat nearby。驗證：同 8.6，另用真實資料抽查七種類型、額度用完與 Google 故障
 - [x] 8.8 依「出遊與找吃的放進記一筆頁面」實作 Requirement: Form page offers outing and food requests，並在 Requirement: Expense form opens from LINE without typing 加上兩顆 Quick Reply。驗證：deno check 通過；bot 測試 119 項與表單頁 Playwright 30 項通過（深淺色、360px 寬、LINE 內與外部瀏覽器）；線上函式與 repo 一致
+- [ ] 8.9 依「找吃的即時查 Google，以 LINE 當下定位為中心」更新 Requirement: Member can find a place to eat nearby 與 Requirement: Form page offers outing and food requests：新增 `dating_map_line_food_state` 表與三支 RPC（`supabase/sql/dating_map_line_food_state.sql`），支援 LINE 位置訊息、`location` Quick Reply、30 分鐘近期定位／5 分鐘待找類型、不限台灣座標、`/liff` `location` 動作與 LIFF 找吃的定位切換。驗證：SQL 測試與 `get_advisors`、自動化測試涵蓋定位全流程與回歸、Playwright 驗證 LIFF 頁深淺色與定位切換、部署函式並核對一致
 - [ ] 8.3 在手機 LINE 按卡片四顆按鈕、挑類型、找吃的，並打「換一個」。驗證：有回覆、地圖點得開、記帳照常 [after: 8.6, 8.7]
 
 ## 5. 文件

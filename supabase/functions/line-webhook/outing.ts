@@ -1,7 +1,7 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { detailText, foodMenu, foodMessage, planMessage, plansMessage, typeMenu, type Message, type OutingStep } from './cards.ts';
-import { FOOD, findFood } from './food.ts';
+import { FOOD, findFood, isValidCoord } from './food.ts';
 import { fetchGuide, planFor, suggest, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
 const PICKS_MAX = 5;
@@ -10,20 +10,21 @@ const WHY_MAX = 80;
 const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
 const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(isId);
 const isKm = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v));
+const isWhen = (v: unknown) => v === undefined || v === 'tmr' || v === 'wknd';
 const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
-const isTaiwan = (v: unknown) =>
-  Array.isArray(v) && v.length === 2 && v[0] > 20 && v[0] < 27 && v[1] > 117 && v[1] < 123;
+const isCoord = (v: unknown) => Array.isArray(v) && v.length === 2 && isValidCoord(v[0], v[1]);
 
 export function isOutingStep(data: unknown): data is OutingStep {
   if (!data || typeof data !== 'object') return false;
   const d = data as Record<string, unknown>;
-  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km);
-  if (d.s === 'type') return isIds(d.x) && isKm(d.km);
+  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km) && isWhen(d.w);
+  if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info') return isId(d.g);
   if (d.s === 'eat' || d.s === 'food') {
     return (
-      Object.hasOwn(FOOD, String(d.c)) && isTaiwan(d.p) && typeof d.n === 'string' &&
-      (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0
+      Object.hasOwn(FOOD, String(d.c)) && isCoord(d.p) && typeof d.n === 'string' &&
+      (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0 &&
+      (d.clr === undefined || d.clr === 1)
     );
   }
   return false;
@@ -32,9 +33,9 @@ export function isOutingStep(data: unknown): data is OutingStep {
 export async function outingMessage(db: SupabaseClient, step: OutingStep, now: Date = new Date()): Promise<Message> {
   switch (step.s) {
     case 'go':
-      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x }, now), step.x);
+      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w }, now), step.x, step.w);
     case 'type':
-      return typeMenu(step.km, step.x);
+      return typeMenu(step.km, step.x, step.w);
     case 'eat':
       return foodMenu(step);
     case 'info': {

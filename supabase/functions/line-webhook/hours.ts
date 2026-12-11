@@ -160,7 +160,12 @@ export class DailyLimitError extends Error {}
 export const failureText = (err: unknown) =>
   err instanceof DailyLimitError ? '今天的 Google 查詢次數用完了' : 'Google 地圖暫時查不到';
 
-export async function searchText<T extends GooglePlace>(key: string, query: Record<string, unknown>, fields: string[] = []): Promise<T[]> {
+export async function searchText<T extends GooglePlace>(
+  key: string,
+  query: Record<string, unknown>,
+  fields: string[] = [],
+  regionCode: string | null = 'TW'
+): Promise<T[]> {
   const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
     method: 'POST',
     headers: {
@@ -168,7 +173,7 @@ export async function searchText<T extends GooglePlace>(key: string, query: Reco
       'X-Goog-Api-Key': key,
       'X-Goog-FieldMask': [...HOURS_FIELDS, ...fields].map((f) => `places.${f}`).join(','),
     },
-    body: JSON.stringify({ languageCode: 'zh-TW', regionCode: 'TW', ...query }),
+    body: JSON.stringify({ languageCode: 'zh-TW', ...(regionCode ? { regionCode } : {}), ...query }),
     signal: AbortSignal.timeout(6000),
   });
   if (!res.ok) {
