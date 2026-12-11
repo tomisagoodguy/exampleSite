@@ -204,7 +204,7 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 
 ### Requirement: Member can ask for another outing suggestion
 
-The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `近一點` or `遠一點`, or taps the matching quick reply button. The reply SHALL contain the weekend weather at the destination, every stop with a map link when it has coordinates, and a reminder that opening hours were not checked. It SHALL NOT write to the database. A push with `guides` SHALL carry the same four buttons.
+The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `近一點` or `遠一點`, or taps the matching quick reply button. The reply SHALL contain the weekend weather at the destination, every stop with a map link when it has coordinates. It SHALL NOT write to the database except for the monthly lookup counter. A push with `guides` SHALL carry the same four buttons.
 
 #### Scenario: Tap for another one
 
@@ -230,6 +230,30 @@ The bot SHALL reply with one outing from the saved guides when a member sends ex
 
 - **WHEN** a member sends `換一個 120`
 - **THEN** it is handled as an expense
+
+### Requirement: Suggested stops are checked for opening before replying
+
+Before replying, the bot SHALL look up every located stop on Google Maps for the suggested day and show its hours. It SHALL prefer an outing with no closed stop. It SHALL NOT present a stop as open when the lookup failed or the result did not match by name and location. Lookups SHALL stop at 800 per month.
+
+#### Scenario: A stop is closed
+
+- **WHEN** a stop of the picked guide is permanently closed or closed that day
+- **THEN** another day or another guide is suggested instead
+
+#### Scenario: Every tried guide has a closed stop
+
+- **WHEN** three guides in a row have a closed stop
+- **THEN** the one with the fewest closed stops is sent and each closed stop is marked to be skipped
+
+#### Scenario: Planned time is outside opening hours
+
+- **WHEN** the guide plans a stop at 09:00 and it opens at 11:00
+- **THEN** the reply warns that it opens at 11:00
+
+#### Scenario: Lookup is unavailable
+
+- **WHEN** the key is missing, the monthly limit is reached or Google fails
+- **THEN** a suggestion is still sent and says opening was not confirmed this time
 
 ### Requirement: Rich menu gives a permanent entry
 

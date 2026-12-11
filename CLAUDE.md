@@ -173,7 +173,8 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 - 只准 INSERT `dating_map_places`，座標過 `scripts/check-places.py` 才寫；自動新增的 `note` 結尾有「🤖 自動找到」
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
-- **「換一個」**：LINE 打 `去哪玩`／`換一個`／`要室內的`／`近一點`／`遠一點`，或按推播下方按鈕，由 `line-webhook/suggest.ts` 即時從懶人包挑一條（看週末天氣，不查營業）。push 要帶 `guides`（懶人包 id 陣列，可空）才有按鈕。不推薦的路線用 `NOT_CASUAL` 關鍵字排除（申請入山、攀岩、拉繩、溯溪），新寫懶人包時這類字眼要寫進摘要或站點說明
+- **「換一個」**：LINE 打 `去哪玩`／`換一個`／`要室內的`／`近一點`／`遠一點`，或按推播下方按鈕，由 `line-webhook/suggest.ts` 即時從懶人包挑一條（看週末天氣，並查每站那天有沒有開）。push 要帶 `guides`（懶人包 id 陣列，可空）才有按鈕。不推薦的路線用 `NOT_CASUAL` 關鍵字排除（申請入山、攀岩、拉繩、溯溪），新寫懶人包時這類字眼要寫進摘要或站點說明
+- **營業時間**：`line-webhook/hours.ts` 回覆前即時查 Google Places（secret `GOOGLE_MAPS_API_KEY`，存在舊專案），歇業或公休就換一條。名稱＋距離都對得上才採用，對不上寫沒查到。每月上限 800 次由 RPC `dating_map_take_maps_quota` 計（表 `dating_map_maps_usage`，免費額度 1,000）；沒金鑰或額度用完照常推薦，但會寫明沒確認
 - 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
 - LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…"}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字。目前只傳阿康。**LINE 那則就是完整推薦**（站序、交通、花費、備案、新地點地址），不叫人去看 Gmail 或網頁；唯一的網址是每站與新地點下一行的 `https://maps.google.com/?q=lat,lng`（座標取自資料庫）
 

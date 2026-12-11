@@ -1,5 +1,6 @@
-/** 「換一個」出遊推薦：從懶人包挑一條適合這週末天氣的，跟記帳無關。不上網查營業狀態，回覆要提醒確認 */
+/** 「換一個」出遊推薦：從懶人包挑一條適合這週末天氣、而且那天有開的，跟記帳無關 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { HoursLookup, spansText, timeConflict } from './hours.ts';
 
 /** any 換一個、in 要室內的、near 近一點、far 遠一點 */
 export type SuggestKind = 'any' | 'in' | 'near' | 'far';
@@ -74,9 +75,13 @@ export interface DayWeather {
   feelsMax: number;
 }
 
-export interface Pick {
+export interface Option {
   candidate: Candidate;
+  date: string;
   weather: DayWeather | null;
+}
+
+export interface Pick extends Option {
   /** 要讓使用者知道的例外，例如這一類看完了、天氣查不到 */
   notice: string | null;
 }
@@ -90,6 +95,9 @@ const SAMPLE = 8;
 const SHOWN_MAX = 30;
 const TEXT_MAX = 4500;
 const BACKUP_KM = 2;
+/** 有站沒開時最多換幾條；每條要查 3–8 次 Google */
+const HOURS_TRIES = 3;
+const BACKUP_TRIES = 3;
 const LATEST_START_HOUR = 15;
 /** 分數差這麼多以內算一樣適合，從中隨機，才不會每次都同一條 */
 const SCORE_TIE = 0.3;
@@ -201,25 +209,48 @@ export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | 
   return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200;
 }
 
-/** forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的 */
-export function choose(
-  sample: Candidate[],
-  forecasts: DayWeather[][] | null,
-  kind: SuggestKind
-): { candidate: Candidate; weather: DayWeather | null } | null {
+/** 依適合程度排好的「哪條＋哪天」。forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的 */
+export function rank(sample: Candidate[], forecasts: DayWeather[][] | null, kind: SuggestKind, dates: string[]): Option[] {
   if (!forecasts) {
-    const indoor = sample.find((c) => c.indoorShare >= 0.5);
-    return indoor ? { candidate: indoor, weather: null } : null;
+    return sample
+      .filter((c) => c.indoorShare >= 0.5)
+      .flatMap((candidate) => dates.map((date) => ({ candidate, date, weather: null })));
   }
-  const options = sample.flatMap((candidate, i) => {
-    const days = (forecasts[i] ?? []).flatMap((weather) => {
+  const options = sample.flatMap((candidate, i) =>
+    (forecasts[i] ?? []).flatMap((weather) => {
       const value = score(candidate, weather, kind);
-      return value == null ? [] : [{ candidate, weather, value }];
-    });
-    return days.length ? [days.reduce((best, d) => (d.value > best.value ? d : best))] : [];
-  });
-  const top = Math.max(...options.map((o) => o.value));
-  return options.find((o) => o.value >= top - SCORE_TIE) ?? null;
+      return value == null ? [] : [{ candidate, date: weather.date, weather, value }];
+    })
+  );
+  const best = new Map<Candidate, number>();
+  for (const o of options) best.set(o.candidate, Math.max(o.value, best.get(o.candidate) ?? -Infinity));
+  const top = Math.max(...best.values());
+  // 分數接近的照 sample 的隨機順序；同一條先試天氣好的那天，再試另一天
+  const tier = (c: Candidate) => Math.floor((top - best.get(c)!) / SCORE_TIE);
+  return options.sort((a, b) =>
+    tier(a.candidate) - tier(b.candidate) ||
+    sample.indexOf(a.candidate) - sample.indexOf(b.candidate) ||
+    b.value - a.value
+  );
+}
+
+const locatedStops = (c: Candidate) => c.guide.stops.map((s) => s.place).filter(isLocated);
+
+/** 第一個每站都沒有歇業或公休的；前幾條都有站沒開，就給沒開的站最少的，訊息裡會標出來 */
+async function firstOpen(options: Option[], hours: HoursLookup): Promise<Option | null> {
+  const tried = new Set<Candidate>();
+  let fallback: { option: Option; closed: number } | null = null;
+  for (const option of options) {
+    if (!tried.has(option.candidate)) {
+      if (tried.size >= HOURS_TRIES) break;
+      tried.add(option.candidate);
+      await hours.load(locatedStops(option.candidate));
+    }
+    const closed = locatedStops(option.candidate).filter((p) => hours.on(p.id, option.date).state === 'closed').length;
+    if (!closed) return option;
+    if (!fallback || closed < fallback.closed) fallback = { option, closed };
+  }
+  return fallback?.option ?? null;
 }
 
 interface HourlyForecast {
@@ -289,8 +320,8 @@ async function fetchGuides(db: SupabaseClient): Promise<GuideRow[]> {
   return (data as unknown as GuideRow[]).map((g) => ({ ...g, stops: [...g.stops].sort((a, b) => a.seq - b.seq) }));
 }
 
-/** 戶外行程附近 2 公里內最近的室內地點；查不到就不寫，不影響推薦 */
-async function fetchBackup(db: SupabaseClient, c: Candidate): Promise<{ place: LocatedPlace; km: number } | null> {
+/** 戶外行程附近 2 公里內最近、那天沒有休息的室內地點；查不到就不寫，不影響推薦 */
+async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, hours: HoursLookup): Promise<{ place: LocatedPlace; km: number } | null> {
   if (!c.outdoor.length) return null;
   const { lat, lng } = c.spot;
   const { data, error } = await db
@@ -306,12 +337,18 @@ async function fetchBackup(db: SupabaseClient, c: Candidate): Promise<{ place: L
     return null;
   }
   const inGuide = new Set(c.guide.stops.map((s) => s.place?.id));
-  return ((data ?? []) as Place[])
+  const near = ((data ?? []) as Place[])
     .filter(isLocated)
     .filter((p) => !inGuide.has(p.id))
     .map((place) => ({ place, km: distanceKm(c.spot, place) }))
     .filter((x) => x.km <= BACKUP_KM)
-    .sort((a, b) => a.km - b.km)[0] ?? null;
+    .sort((a, b) => a.km - b.km)
+    .slice(0, BACKUP_TRIES);
+  for (const backup of near) {
+    await hours.load([backup.place]);
+    if (hours.on(backup.place.id, date).state !== 'closed') return backup;
+  }
+  return null;
 }
 
 const mapLink = (p: LocatedPlace) => `📍 https://maps.google.com/?q=${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
@@ -333,10 +370,28 @@ function packing(w: DayWeather | null, c: Candidate): string {
   return items.length ? `🎒 ${items.join('、')}` : '';
 }
 
-export function formatSuggestion(pick: Pick, backup: { place: LocatedPlace; km: number } | null, withTips = true): string {
-  const { candidate: c, weather, notice } = pick;
+function hoursLine(place: LocatedPlace, date: string, hours: HoursLookup, timeText: string | null = null): string[] {
+  if (hours.failure) return [];
+  const day = `週${WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
+  const h = hours.on(place.id, date);
+  if (h.state === 'closed') return [h.reason === '公休' ? `⛔ ${day}公休，這站要跳過` : `⛔ Google 標示${h.reason}，這站要跳過`];
+  if (h.state === 'open') {
+    const conflict = timeConflict(timeText, h.spans);
+    return [`🕒 ${day} ${spansText(h.spans)}`, ...(conflict ? [`⚠️ ${conflict}`] : [])];
+  }
+  if (h.state === 'no-hours' && !place.is_indoor) return ['🕒 Google 沒有標示封閉'];
+  return [place.is_indoor ? '🕒 營業時間沒查到，出發前再確認' : '🕒 Google 查不到這站，出發前看一下有沒有封閉'];
+}
+
+export function formatSuggestion(
+  pick: Pick,
+  backup: { place: LocatedPlace; km: number } | null,
+  hours: HoursLookup,
+  withTips = true
+): string {
+  const { candidate: c, date, weather, notice } = pick;
   const { guide } = c;
-  const when = [weather ? dayText(weather.date) : '', guide.duration === 'half' ? '半日' : '一日'].filter(Boolean).join('・');
+  const when = [dayText(date), guide.duration === 'half' ? '半日' : '一日'].join('・');
   const lines = [`⭐ ${guide.title}`, when];
   if (notice) lines.push(`（${notice}）`);
   if (guide.summary) lines.push('', guide.summary);
@@ -348,7 +403,7 @@ export function formatSuggestion(pick: Pick, backup: { place: LocatedPlace; km: 
     if (s.tip && withTips) lines.push(s.tip);
     if (s.must_try) lines.push(`👍 ${s.must_try}`);
     if (s.cost) lines.push(`💰 ${s.cost}`);
-    if (isLocated(s.place)) lines.push(mapLink(s.place));
+    if (isLocated(s.place)) lines.push(...hoursLine(s.place, date, hours, s.time_text), mapLink(s.place));
     lines.push('');
   });
 
@@ -356,15 +411,15 @@ export function formatSuggestion(pick: Pick, backup: { place: LocatedPlace; km: 
     lines.push(`☔ 下雨就跳過戶外的：${c.outdoor.join('、')}`);
   }
   if (backup) {
-    lines.push(`🏠 室內備案：${backup.place.name}（離${c.spot.name}約 ${Math.max(0.1, backup.km).toFixed(1)} 公里）`, mapLink(backup.place));
+    lines.push(`🏠 室內備案：${backup.place.name}（離${c.spot.name}約 ${Math.max(0.1, backup.km).toFixed(1)} 公里）`, ...hoursLine(backup.place, date, hours), mapLink(backup.place));
   }
   const pack = packing(weather, c);
   if (pack) lines.push(pack);
-  lines.push('', '⚠️ 這是從懶人包直接挑的，沒有查休館或歇業，出發前再確認');
+  lines.push('', hours.failure ? `⚠️ ${hours.failure}，這次沒有確認有沒有開，出發前再查一下` : '營業時間來自 Google 地圖');
 
   const text = lines.join('\n').replace(/\n{3,}/g, '\n\n');
   if (text.length <= TEXT_MAX) return text;
-  return withTips ? formatSuggestion(pick, backup, false) : `${text.slice(0, TEXT_MAX - 1)}…`;
+  return withTips ? formatSuggestion(pick, backup, hours, false) : `${text.slice(0, TEXT_MAX - 1)}…`;
 }
 
 export interface Suggestion {
@@ -380,18 +435,19 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
 
   const { sample, notice } = sampleCandidates(all, req);
   const forecasts = await fetchWeather(sample, dates);
-  let picked = choose(sample, forecasts, req.kind);
+  const hours = new HoursLookup(db, new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10));
+  let picked = await firstOpen(rank(sample, forecasts, req.kind, dates), hours);
   let note = notice;
   if (!picked) {
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
     const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }).sample;
-    picked = choose(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in');
+    picked = await firstOpen(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates), hours);
     note = forecasts ? '這個範圍這週末的天氣不適合，改給你室內為主的' : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
 
   const { guide, km } = picked.candidate;
-  const text = formatSuggestion({ ...picked, notice: note }, await fetchBackup(db, picked.candidate));
+  const text = formatSuggestion({ ...picked, notice: note }, await fetchBackup(db, picked, hours), hours);
   const shown = [...req.shown.filter((id) => id !== guide.id), guide.id].slice(-SHOWN_MAX);
   return { text, next: { km: Math.round(km * 10) / 10, shown } };
 }
