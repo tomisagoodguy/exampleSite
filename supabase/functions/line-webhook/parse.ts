@@ -31,6 +31,7 @@ const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
 
 const go = (k: SuggestKind): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [] } });
+const tomorrow: Parsed = { type: 'outing', step: { s: 'go', k: 'any', x: [], d: 't' } };
 const food = (c: FoodKind): Parsed => ({ type: 'outing', step: foodNearHome(c) });
 
 const COMMANDS: Record<string, Parsed> = {
@@ -39,6 +40,8 @@ const COMMANDS: Record<string, Parsed> = {
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
   去哪玩: go('any'),
+  明天去哪玩: tomorrow,
+  明天去哪: tomorrow,
   換一個: go('any'),
   要室內的: go('in'),
   室內的: go('in'),

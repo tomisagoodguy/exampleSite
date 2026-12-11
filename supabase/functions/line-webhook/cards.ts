@@ -1,16 +1,16 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
 import { FOOD, FOOD_PAGE, type FoodKind, type FoodResult, type FoodStep } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
-import { isLocated, isWet, SUGGEST_LABEL, withShown, type GuideRow, type LocatedPlace, type Plan, type Stop, type SuggestKind } from './suggest.ts';
+import { isLocated, isWet, SUGGEST_LABEL, withShown, type GuideRow, type LocatedPlace, type Plan, type Stop, type SuggestKind, type When } from './suggest.ts';
 
 /**
- * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的）、info 詳細、type 挑類型、eat 挑吃的、food 找店。
+ * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、d: 't' 排明天，沒有就是週末）、info 詳細、type 挑類型、eat 挑吃的、food 找店。
  * 跟帳無關，不限誰按
  */
 export type OutingStep =
-  | { s: 'go'; k: SuggestKind; km?: number; x: number[] }
+  | { s: 'go'; k: SuggestKind; km?: number; x: number[]; d?: 't' }
   | { s: 'info'; g: number }
-  | { s: 'type'; km?: number; x: number[] }
+  | { s: 'type'; km?: number; x: number[]; d?: 't' }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | FoodStep;
 
@@ -30,6 +30,8 @@ const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 const clip = (s: string, max: number) => (Array.from(s).length > max ? `${Array.from(s).slice(0, max - 1).join('')}…` : s);
 const weekday = (date: string) => `週${WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
 const dayText = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${weekday(date).slice(1)}）`;
+/** postback 裡的排明天標記；週末不寫，舊按鈕照樣是週末 */
+export const whenFlag = (when: When | undefined) => (when === 'tomorrow' ? { d: 't' as const } : {});
 const mapUrl = (p: { lat: number; lng: number }) => `https://maps.google.com/?q=${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 
 const text = (value: string, style: Flex = {}): Flex => ({ type: 'text', text: value, wrap: true, size: 'sm', color: C.ink, ...style });
@@ -121,7 +123,8 @@ function packing({ pick: { weather: w, candidate } }: Plan): string {
 
 /** shown 是按下「換一個」時不要再出現的；why 是每週推播寫的推薦理由 */
 export function planBubble(plan: Plan, shown: number[], why?: string, size = 'giga'): Flex {
-  const { pick: { candidate: c, date, weather: w, notice }, backup, hours } = plan;
+  const { pick: { candidate: c, date, weather: w, notice }, backup, hours, when } = plan;
+  const d = whenFlag(when);
   const { guide } = c;
   const km = Math.round(c.km * 10) / 10;
   const x = withShown(shown, guide.id);
@@ -130,7 +133,7 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
   const body: Flex[] = [
     ...(notice ? [text(notice, { size: 'xs', color: C.coral, margin: 'none' })] : []),
     text(guide.title, { weight: 'bold', size: 'xl' }),
-    text(`${dayText(date)}・${guide.duration === 'half' ? '半日' : '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
+    text(`${when === 'tomorrow' ? '明天 ' : ''}${dayText(date)}・${guide.duration === 'half' ? '半日' : '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),
   ];
   if (w) {
@@ -160,10 +163,14 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
     : text('營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }));
 
   return bubble(body, [
-    button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x }),
+    button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...d }),
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
-    button('🎯 挑類型', { s: 'type', km, x }, C.sky),
+    button('🎯 挑類型', { s: 'type', km, x, ...d }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
+    // 換天數不沿用看過的：明天跟週末天氣不同，同一條可能變適合
+    when === 'tomorrow'
+      ? button('📅 改排週末', { s: 'go', k: 'any', x: [] }, C.sky)
+      : button('📅 改排明天', { s: 'go', k: 'any', x: [], d: 't' }, C.sky),
   ], size);
 }
 
@@ -185,14 +192,17 @@ export function plansMessage(plans: Plan[], whys: (string | undefined)[], shown:
   };
 }
 
-export function typeMenu(km: number | undefined, x: number[]): Message {
+export function typeMenu(km: number | undefined, x: number[], when?: When): Message {
   const kinds: SuggestKind[] = ['in', 'near', 'far', 'act', 'calm', 'any'];
   return {
     type: 'flex',
     altText: '想要哪一種？',
     contents: bubble(
-      [text('🎯 想要哪一種？', { weight: 'bold', size: 'lg' }), text('動態＝爬山、運動、動手做\n靜態＝看展、咖啡、散步', { color: C.soft, margin: 'sm' })],
-      kinds.map((k) => button(SUGGEST_LABEL[k], { s: 'go', k, ...(km == null ? {} : { km }), x }, k === 'any' ? C.yellow : C.sky)),
+      [
+        text(`🎯 ${when === 'tomorrow' ? '明天' : '這週末'}想要哪一種？`, { weight: 'bold', size: 'lg' }),
+        text('動態＝爬山、運動、動手做\n靜態＝看展、咖啡、散步', { color: C.soft, margin: 'sm' }),
+      ],
+      kinds.map((k) => button(SUGGEST_LABEL[k], { s: 'go', k, ...(km == null ? {} : { km }), x, ...whenFlag(when) }, k === 'any' ? C.yellow : C.sky)),
       'mega'
     ),
   };

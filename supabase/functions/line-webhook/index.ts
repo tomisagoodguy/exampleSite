@@ -137,6 +137,7 @@ function dbFor(actor: string): SupabaseClient {
 /** 臨時想出門或吃東西也從同一排按鈕開始；text 是 parse.ts 的指令 */
 const IDEA_BUTTONS: QuickReplyItem[] = [
   { type: 'action', action: { type: 'message', label: '🗺️ 去哪玩', text: '去哪玩' } },
+  { type: 'action', action: { type: 'message', label: '📅 明天去哪', text: '明天去哪玩' } },
   { type: 'action', action: { type: 'message', label: '🍴 找吃的', text: '找吃的' } },
 ];
 

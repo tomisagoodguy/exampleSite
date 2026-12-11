@@ -17,8 +17,9 @@ const isTaiwan = (v: unknown) =>
 export function isOutingStep(data: unknown): data is OutingStep {
   if (!data || typeof data !== 'object') return false;
   const d = data as Record<string, unknown>;
-  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km);
-  if (d.s === 'type') return isIds(d.x) && isKm(d.km);
+  const isWhen = d.d === undefined || d.d === 't';
+  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km) && isWhen;
+  if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen;
   if (d.s === 'info') return isId(d.g);
   if (d.s === 'eat' || d.s === 'food') {
     return (
@@ -32,9 +33,9 @@ export function isOutingStep(data: unknown): data is OutingStep {
 export async function outingMessage(db: SupabaseClient, step: OutingStep, now: Date = new Date()): Promise<Message> {
   switch (step.s) {
     case 'go':
-      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x }, now), step.x);
+      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.d === 't' ? 'tomorrow' : 'weekend' }, now), step.x);
     case 'type':
-      return typeMenu(step.km, step.x);
+      return typeMenu(step.km, step.x, step.d === 't' ? 'tomorrow' : 'weekend');
     case 'eat':
       return foodMenu(step);
     case 'info': {

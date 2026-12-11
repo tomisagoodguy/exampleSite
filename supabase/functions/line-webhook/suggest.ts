@@ -1,4 +1,4 @@
-/** 「換一個」出遊推薦：從懶人包挑一條適合這週末天氣、而且那天有開的，跟記帳無關。排版在 cards.ts */
+/** 「換一個」出遊推薦：從懶人包挑一條適合這週末（或明天）天氣、而且那天有開的，跟記帳無關。排版在 cards.ts */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HoursLookup } from './hours.ts';
 
@@ -13,8 +13,13 @@ export const SUGGEST_LABEL: Record<SuggestKind, string> = {
   calm: '🛋 靜態的',
 };
 
+/** 排哪幾天：weekend 這週末、tomorrow 明天（平日也行） */
+export type When = 'weekend' | 'tomorrow';
+
 export interface SuggestRequest {
   kind: SuggestKind;
+  /** 沒給就是這週末 */
+  when?: When;
   /** 目前這條離士林幾公里；近一點、遠一點以它為準，從推播或文字來的沒有 */
   km?: number;
   /** 看過的懶人包 id，不再推薦 */
@@ -139,6 +144,13 @@ export function weekendDates(now: Date): string[] {
   }
   return dates;
 }
+
+/** 台北的明天 */
+export function tomorrowDate(now: Date): string {
+  return new Date(now.getTime() + 8 * 3600_000 + 86400_000).toISOString().slice(0, 10);
+}
+
+export const planDates = (when: When | undefined, now: Date) => (when === 'tomorrow' ? [tomorrowDate(now)] : weekendDates(now));
 
 export function toCandidates(guides: GuideRow[], season: string): Candidate[] {
   return guides.flatMap((guide) => {
@@ -384,12 +396,15 @@ export interface Plan {
   pick: Pick;
   backup: Backup | null;
   hours: HoursLookup;
+  /** 這張卡是排週末還是明天，卡片上的切換按鈕看它 */
+  when: When;
 }
 
 const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
 export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date = new Date()): Promise<Plan> {
-  const dates = weekendDates(now);
+  const when = req.when ?? 'weekend';
+  const dates = planDates(when, now);
   const all = toCandidates(await fetchGuides(db), MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1]);
   if (!all.length) throw new Error('沒有可用的懶人包');
 
@@ -402,10 +417,10 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
     const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }).sample;
     picked = await firstOpen(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates), hours);
-    note = forecasts ? '這個範圍這週末的天氣不適合，改給你室內為主的' : null;
+    note = forecasts ? `這個範圍${when === 'tomorrow' ? '明天' : '這週末'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
-  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours };
+  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours, when };
 }
 
 /** 每週推播用：指定哪條、哪天，照樣查天氣與營業時間；找不到那條懶人包時丟錯 */
@@ -424,7 +439,7 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
   return await Promise.all(candidates.map(async (candidate, i) => {
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
-    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours };
+    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours, when: 'weekend' as const };
   }));
 }
 
