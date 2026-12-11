@@ -173,7 +173,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 - 只准 INSERT `dating_map_places`，座標過 `scripts/check-places.py` 才寫；自動新增的 `note` 結尾有「🤖 自動找到」
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
-- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…"}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字。目前只傳阿康。**LINE 那則就是完整推薦**（站序、交通、花費、備案、新地點地址），不放網址、不叫人去看 Gmail 或網頁
+- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…"}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字。目前只傳阿康。**LINE 那則就是完整推薦**（站序、交通、花費、備案、新地點地址），不叫人去看 Gmail 或網頁；唯一的網址是每站與新地點下一行的 `https://maps.google.com/?q=lat,lng`（座標取自資料庫）
 
 **旅行成就**（「🏆 成就」分頁，清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)，MIT）：
 
