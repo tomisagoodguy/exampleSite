@@ -1,7 +1,7 @@
 ---
 title: "皮埃蒙特式嫩牛排佐雙醬與綜合菇 (Piedmontese Style Tenderloin with Double Sauce)"
 date: 2025-10-04T00:00:00+08:00
-description: "Beef tenderloin piedmont style with daul sauces"
+description: "Beef tenderloin piedmont style with dual sauces"
 type: "lifestyle"
 image: "完成品.jpg"
 categories:
@@ -15,7 +15,7 @@ tags:
   - "義式料理"
 ---
 
-皮埃蒙特式嫩牛排是一道結合濃郁牛褐醬、酸甜紅酒醬與芳提娜起司醬的經典義式料理。鮮嫩的菲力牛排搭配多層次的風味醬汁，口感豐富，是節慶犒賞自己的絕佳選擇。
+皮埃蒙特式嫩牛排是一道結合濃郁牛褐醬、酸甜紅酒醬與芳提娜起司醬的經典義式料理，適合節慶時犒賞自己。
 
 ![完成品](完成品.jpg)
 
