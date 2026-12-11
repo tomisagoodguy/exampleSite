@@ -1145,7 +1145,7 @@ function achievementCardHTML(a: Achievement, placeById: Map<number, PlaceEntry>)
         </a>`).join('')}</div>` : ''}
       ${unlockLine ? `<div class="adv-ach-unlocked">${unlockLine}</div>` : ''}
       ${a.done_note ? `<div class="adv-guide-stop-tip">📝 ${esc(a.done_note)}</div>` : ''}
-      ${unlock ? photoStripHTML(a.place_ids) : ''}
+      ${unlock ? photoStripHTML([`ach-${a.id}`, ...a.place_ids]) : ''}
           <div class="adv-card-actions">${action}</div>
     </div>
   `;

@@ -1,5 +1,5 @@
 /**
- * 回憶照片：檔案放在 repo 的 static/adventure-map/photos/<地點 id>/，
+ * 回憶照片：檔案放在 repo 的 static/adventure-map/photos/<地點 id>/ 或 ach-<成就 id>/，
  * Hugo 建置時（list.html）掃資料夾注入 window.DATING_MAP_PHOTOS，這裡只負責顯示。
  * 照片是公開檔案，不經 Supabase、不需要密碼。
  */
@@ -35,13 +35,17 @@ function parseCaptions(text: string): Map<string, string> {
   return map;
 }
 
-const cache = new Map<number, Photo[]>();
+/** 照片資料夾名稱：地點 id，或 `ach-<成就 id>`（直接掛在成就上，地點被刪也還在） */
+export type PhotoKey = number | `ach-${number}`;
 
-export function placePhotos(placeId: number): Photo[] {
-  const hit = cache.get(placeId);
+const cache = new Map<string, Photo[]>();
+
+export function folderPhotos(key: PhotoKey | string): Photo[] {
+  const name = String(key);
+  const hit = cache.get(name);
   if (hit) return hit;
-  const folder = window.DATING_MAP_PHOTOS?.[String(placeId)];
-  const base = `${window.DATING_MAP_PHOTO_BASE || '/adventure-map/photos/'}${placeId}/`;
+  const folder = window.DATING_MAP_PHOTOS?.[name];
+  const base = `${window.DATING_MAP_PHOTO_BASE || '/adventure-map/photos/'}${name}/`;
   const captions = parseCaptions(folder?.captions || '');
   const photos = (folder?.files || [])
     .slice()
@@ -51,7 +55,7 @@ export function placePhotos(placeId: number): Photo[] {
       thumb: base + file.replace(/\.jpe?g$/i, '.thumb.jpg'),
       caption: captions.get(file) || '',
     }));
-  cache.set(placeId, photos);
+  cache.set(name, photos);
   return photos;
 }
 
@@ -59,17 +63,17 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** 依序收集多個地點的照片當一組（成就牆一項成就可能連到好幾個地點） */
-function collectPhotos(placeIds: number[]): Photo[] {
-  return placeIds.flatMap(placePhotos);
+/** 依序收集多個資料夾的照片當一組（成就牆：成就自己的資料夾＋連結的各地點） */
+function collectPhotos(keys: (PhotoKey | string)[]): Photo[] {
+  return keys.flatMap(folderPhotos);
 }
 
 /** 卡片上的縮圖列；沒有照片回傳空字串 */
-export function photoStripHTML(placeIds: number[]): string {
-  const photos = collectPhotos(placeIds);
+export function photoStripHTML(keys: PhotoKey[]): string {
+  const photos = collectPhotos(keys);
   if (!photos.length) return '';
   const more = photos.length - STRIP_MAX;
-  const ids = placeIds.join(',');
+  const ids = keys.join(',');
   return `
     <div class="adv-photo-strip">
       ${photos.slice(0, STRIP_MAX).map((p, i) => `
@@ -246,7 +250,7 @@ export function setupPhotoViewer() {
   document.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-photo-ids]');
     if (!btn) return;
-    const ids = (btn.dataset.photoIds || '').split(',').map(Number).filter(Boolean);
+    const ids = (btn.dataset.photoIds || '').split(',').filter(Boolean);
     const photos = collectPhotos(ids);
     if (photos.length) openViewer(photos, Number(btn.dataset.photoIndex) || 0);
   });

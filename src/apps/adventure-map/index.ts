@@ -47,7 +47,7 @@ import { BankData, PersonalSpend, PlaceEntry } from '../../shared/types';
 import { geocodePlace, lookupArea } from './geocode';
 import { openTripMap, TripStop } from './tripmap';
 import { renderLedger, endLedgerPick, openExpenseModal, openLedgerCategoryModal, openLedgerHistoryModal, LedgerState, currentMonth, localDate } from './ledger';
-import { setupPhotoViewer, placePhotos } from './photos';
+import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
@@ -818,7 +818,7 @@ class DatingMapApp {
     const flags = this.allPlaces.flatMap((p) => {
       const county = countyOf(p.area);
       return p.status === 'done' && county && p.lat != null && p.lng != null
-        ? [{ name: p.name, county, lat: p.lat, lng: p.lng, photo: placePhotos(p.id).length > 0 }]
+        ? [{ name: p.name, county, lat: p.lat, lng: p.lng, photo: folderPhotos(p.id).length > 0 }]
         : [];
     });
     const routes = this.trips.flatMap((t) => {

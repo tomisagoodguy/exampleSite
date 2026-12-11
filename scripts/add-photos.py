@@ -8,6 +8,7 @@
     uv run scripts/add-photos.py
 資料夾名稱用地點名稱就好（要在 .env 設 DATING_MAP_PASSPHRASE 才能查 id）；
 同名地點有好幾個時改成「361 小油坑」直接指定 id。
+要直接掛在成就上（沒有對應地點）就用「ach-18 奇美博物館」，數字是成就 id。
 說明寫在同資料夾的 說明.txt，每行「原檔名 說明」，例如「IMG_1234.HEIC 霧太大」。
 處理完的原圖移到 photos-inbox/_done/，不會刪除，也不會進 git。
 
@@ -66,8 +67,8 @@ def save_resized(img: Image.Image, edge: int, dest: Path, quality: int) -> None:
     copy.save(dest, "JPEG", quality=quality, optimize=True, progressive=True)
 
 
-def add_photos(place_id: int, sources: list[Path], captions: list[str]) -> None:
-    """壓縮 sources 存進 photos/<place_id>/，captions 依序對應每張。"""
+def add_photos(place_id: int | str, sources: list[Path], captions: list[str]) -> None:
+    """壓縮 sources 存進 photos/<place_id>/（地點 id 或 ach-<成就 id>），captions 依序對應每張。"""
     folder = PHOTO_ROOT / str(place_id)
     folder.mkdir(parents=True, exist_ok=True)
     n = next_number(folder)
@@ -126,6 +127,15 @@ def query_places(passphrase: str, name_filter: str) -> list[dict]:
     )
     with urllib.request.urlopen(req, timeout=15) as res:
         return json.load(res)
+
+
+def parse_key(text: str) -> int | str:
+    """命令列的資料夾代號：地點 id（361）或成就（ach-18）。"""
+    if re.fullmatch(r"ach-\d+", text):
+        return text
+    if text.isdigit():
+        return int(text)
+    raise argparse.ArgumentTypeError("要是地點 id（361）或 ach-<成就 id>（ach-18）")
 
 
 def resolve_place(folder_name: str, passphrase: str | None) -> int | str:
@@ -187,7 +197,8 @@ def run_inbox() -> int:
         print(f"📁 {folder.name}（{len(images)} 張）")
         if not images:
             continue
-        place_id = resolve_place(folder.name, passphrase)
+        ach = re.match(r"^ach-\d+\b", folder.name)
+        place_id = None if ach else resolve_place(folder.name, passphrase)
         failure = folder / FAILURE_NOTE
         if isinstance(place_id, str):
             # 寫進資料夾裡，打開收件匣就看得到為什麼沒處理
@@ -197,7 +208,7 @@ def run_inbox() -> int:
             continue
         failure.unlink(missing_ok=True)
         captions = read_inbox_captions(folder)
-        add_photos(place_id, images, [captions.get(p.name.lower(), "") for p in images])
+        add_photos(ach.group(0) if ach else place_id, images, [captions.get(p.name.lower(), "") for p in images])
         DONE.mkdir(exist_ok=True)
         shutil.move(str(folder), str(unique_dest(DONE / folder.name)))
 
@@ -220,7 +231,7 @@ def main() -> int:
     # Windows 終端預設 cp950，印 ✓ 會 UnicodeEncodeError
     sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="壓縮照片並加到破關地圖地點；不帶參數就處理 photos-inbox/")
-    parser.add_argument("place_id", type=int, nargs="?", help="dating_map_places.id")
+    parser.add_argument("place_id", type=parse_key, nargs="?", help="地點 id，或 ach-<成就 id>")
     parser.add_argument("images", nargs="*", help="照片路徑，可用 *.jpg")
     parser.add_argument("--caption", action="append", default=[], help="依序對應每張照片的說明")
     args = parser.parse_args()
