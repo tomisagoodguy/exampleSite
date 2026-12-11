@@ -107,6 +107,9 @@
   #ideas .chip { min-height: 56px; }
   #eat-loc { margin-bottom: 10px; }
   #eat-loc .chip { min-height: 44px; }
+  #eat-price { margin-bottom: 10px; }
+  #price-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #price-modes .chip { min-height: 44px; font-size: 13px; }
   .hint-row { display: flex; align-items: center; gap: 8px; margin: 0 2px 12px; }
   .hint { margin: 0; flex: 1; color: var(--adv-muted); font-size: 14px; line-height: 1.6; }
   .loc-retry {
@@ -158,6 +161,9 @@
   <section id="ideas" hidden>
     <div id="eat-loc" hidden>
       <div class="chips" id="loc-modes" role="radiogroup" aria-label="找吃的地點"></div>
+    </div>
+    <div id="eat-price" hidden>
+      <div class="chips" id="price-modes" role="radiogroup" aria-label="找吃的價位"></div>
     </div>
     <div class="hint-row">
       <p class="hint" id="idea-hint"></p>
@@ -237,15 +243,27 @@
     { key: 'gps', label: '📍 目前位置' },
     { key: 'shilin', label: '🏠 士林站' },
   ];
+  const PRICE_MODES = [
+    { key: '', label: '✨ 不限', prefix: '' },
+    { key: 'low', label: '💵 平價', prefix: '平價' },
+    { key: 'mid', label: '💰 中價', prefix: '中價' },
+    { key: 'high', label: '🥂 偏高', prefix: '偏高' },
+  ];
   /** 選了就把 text 傳進聊天室，由 bot 回卡片；text 要跟 line-webhook/parse.ts 的 COMMANDS 一致 */
   const IDEAS = {
     go: {
       title: '🗺️ 去哪玩',
-      hint: '預設挑一條適合明天天氣與營業時間的一日行程，也可切看這週末或多日行程',
+      hint: '可挑一日／多日行程懶人包，或直接看雙北近期展覽、市集、花季與演出',
       options: [
         { label: '🎲 明天隨便挑', text: '去哪玩' },
         { label: '🗓️ 這週末去哪玩', text: '週末去哪玩' },
-        { label: '☔ 室內的', text: '室內的' },
+        { label: '🎪 最近活動', text: '最近活動' },
+        { label: '📆 週末活動', text: '週末活動' },
+        { label: '🖼️ 展覽快閃', text: '展覽' },
+        { label: '🛍️ 週末市集', text: '市集' },
+        { label: '🌸 花季限定', text: '花季' },
+        { label: '🎵 演出講座', text: '演出' },
+        { label: '☔ 室內行程', text: '室內的' },
         { label: '🚇 近一點', text: '近一點' },
         { label: '🧳 遠一點', text: '遠一點' },
         { label: '🏃 動態的', text: '動態的' },
@@ -255,7 +273,7 @@
     },
     eat: {
       title: '🍴 找吃的',
-      hint: '找你目前位置附近現在還有開的店，一次 3 家',
+      hint: '找你目前位置附近現在還有開的店，一次 5 家',
       options: [
         { label: '☕ 咖啡廳', text: '咖啡廳' },
         { label: '🍲 火鍋', text: '火鍋' },
@@ -280,6 +298,7 @@
     saving: false,
     drinkTouched: false,
     locMode: 'gps',
+    priceMode: '',
     geo: null,
     geoState: 'idle',
     geoPromise: null,
@@ -386,8 +405,10 @@
   function updateEatHint() {
     if (state.tab !== 'eat') return;
     const retry = $('loc-retry');
+    const price = PRICE_MODES.find((p) => p.key === state.priceMode);
+    const priceTag = price && price.prefix ? `（${price.prefix}，一次 5 家）` : '（一次 5 家）';
     if (state.locMode === 'shilin') {
-      $('idea-hint').textContent = '找士林站附近現在還有開的店，一次 3 家';
+      $('idea-hint').textContent = `找士林站附近現在還有開的店${priceTag}`;
       retry.hidden = true;
       return;
     }
@@ -395,7 +416,7 @@
       $('idea-hint').textContent = '📍 正在取得目前位置…';
       retry.hidden = true;
     } else if (state.geoState === 'ok') {
-      $('idea-hint').textContent = '📍 已取得目前位置，找附近現在還有開的店（一次 3 家）';
+      $('idea-hint').textContent = `📍 已取得目前位置，找附近現在還有開的店${priceTag}`;
       retry.hidden = false;
     } else if (state.geoState === 'error') {
       $('idea-hint').textContent = '📍 抓不到手機定位：點食物會在聊天室請你分享位置，或改選 🏠 士林站';
@@ -452,8 +473,10 @@
 
   async function askIdea(text) {
     if (state.saving) return;
+    const prefix = state.tab === 'eat' ? (PRICE_MODES.find((p) => p.key === state.priceMode)?.prefix ?? '') : '';
+    const command = `${prefix}${text}`;
     if (!canSendToChat()) {
-      setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${text}」`, 'error');
+      setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${command}」`, 'error');
       return;
     }
     state.saving = true;
@@ -478,9 +501,9 @@
       }
     }
     setStatus('傳送中…');
-    if (await sendToChat(text)) return;
+    if (await sendToChat(command)) return;
     state.saving = false;
-    setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${text}」`, 'error');
+    setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${command}」`, 'error');
   }
 
   /** 切分頁不清空填到一半的帳 */
@@ -492,6 +515,7 @@
     $('bar').hidden = Boolean(idea);
     $('ideas').hidden = !idea;
     $('eat-loc').hidden = !isEat;
+    $('eat-price').hidden = !isEat;
     $('loc-retry').hidden = true;
     setStatus('');
     if (!idea) return;
@@ -587,6 +611,7 @@
     $('date').value = todayInTaipei();
     renderChoices($('tabs'), TABS, 'tab', showTab);
     renderChoices($('loc-modes'), LOC_MODES, 'locMode', onLocModeChange);
+    renderChoices($('price-modes'), PRICE_MODES, 'priceMode', updateEatHint);
     renderChoices($('kinds'), KINDS, 'kind');
     renderChoices($('categories'), data.categories.map((c) => ({ key: c.key, label: `${c.emoji} ${c.label}` })), 'category');
     renderChoices($('methods'), METHODS, 'method');

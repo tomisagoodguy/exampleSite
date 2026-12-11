@@ -1,6 +1,16 @@
-/** 「找吃的」：用 Google 找附近的店，破關地圖存過的排前面。只推薦，不寫進資料庫 */
+/** 「找吃的」：用 Google 找附近的店，並融合破關地圖與 Google Maps 個人收藏。只推薦，不寫進資料庫 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { failureText, hoursOn, km, mapsAccess, nameMatch, searchText, type DayHours, type GooglePlace } from './hours.ts';
+import {
+  failureText,
+  hoursOn,
+  km,
+  mapsAccess,
+  nameMatch,
+  sameSpotMatch,
+  searchText,
+  type DayHours,
+  type GooglePlace,
+} from './hours.ts';
 import { ORIGIN } from './suggest.ts';
 
 export const FOOD = {
@@ -15,7 +25,15 @@ export const FOOD = {
 
 export type FoodKind = keyof typeof FOOD;
 
-/** 找哪一種、以哪裡為中心（n 是顯示用的地名）、哪一天（沒有就是今天）、從第幾家開始 */
+export type PriceTier = 'low' | 'mid' | 'high';
+
+export const PRICE_TIER: Record<PriceTier, { label: string; short: string; levels: readonly string[] }> = {
+  low: { label: '💵 平價', short: '平價', levels: ['PRICE_LEVEL_INEXPENSIVE'] },
+  mid: { label: '💰 中價', short: '中價', levels: ['PRICE_LEVEL_MODERATE'] },
+  high: { label: '🥂 偏高', short: '偏高', levels: ['PRICE_LEVEL_EXPENSIVE', 'PRICE_LEVEL_VERY_EXPENSIVE'] },
+};
+
+/** 找哪一種、以哪裡為中心（n 是顯示用的地名）、哪一天（沒有就是今天）、從第幾家開始、價位（不限省略） */
 export interface FoodStep {
   s: 'food';
   c: FoodKind;
@@ -23,8 +41,14 @@ export interface FoodStep {
   n: string;
   d?: string;
   o: number;
+  pr?: PriceTier;
   /** 從問定位的「士林站附近」點入時帶 1，順手清掉待定位的食物類型 */
   clr?: 1;
+}
+
+export interface PendingFood {
+  kind: FoodKind;
+  price?: PriceTier;
 }
 
 export interface SavedLocation {
@@ -70,16 +94,31 @@ export function locationLabel(title?: string | null, address?: string | null): s
   return withoutCity ? clipLabel(withoutCity) : addr ? clipLabel(addr) : '目前位置';
 }
 
-export const foodAt = (c: FoodKind, p: [number, number], n: string, clr?: 1): FoodStep => ({
+export const foodAt = (c: FoodKind, p: [number, number], n: string, clr?: 1, pr?: PriceTier): FoodStep => ({
   s: 'food',
   c,
   p: [roundCoord(p[0]), roundCoord(p[1])],
   n: clipLabel(n),
   o: 0,
+  ...(pr ? { pr } : {}),
   ...(clr ? { clr } : {}),
 });
 
-export const foodNearHome = (c: FoodKind, clr?: 1): FoodStep => foodAt(c, [ORIGIN.lat, ORIGIN.lng], '士林站', clr);
+export const foodNearHome = (c: FoodKind, clr?: 1, pr?: PriceTier): FoodStep =>
+  foodAt(c, [ORIGIN.lat, ORIGIN.lng], '士林站', clr, pr);
+
+/** 編碼進 pending_kind（最長 japanese:high 13 字，不超過資料庫 20 字限制） */
+export function encodePendingFood(kind: FoodKind, price?: PriceTier): string {
+  return price ? `${kind}:${price}` : kind;
+}
+
+export function decodePendingFood(raw: string | null | undefined): PendingFood | null {
+  if (!raw) return null;
+  const [kind, price] = raw.split(':');
+  if (!Object.hasOwn(FOOD, kind)) return null;
+  if (price && !Object.hasOwn(PRICE_TIER, price)) return { kind: kind as FoodKind };
+  return price ? { kind: kind as FoodKind, price: price as PriceTier } : { kind: kind as FoodKind };
+}
 
 /** 讀取操作者 30 分鐘內分享過的定位；查不到或失敗回 null */
 export async function getSavedLocation(db: SupabaseClient, actor: string): Promise<SavedLocation | null> {
@@ -98,7 +137,7 @@ export async function setSavedLocation(
   db: SupabaseClient,
   actor: string,
   loc: SavedLocation
-): Promise<{ ok: boolean; pending: FoodKind | null }> {
+): Promise<{ ok: boolean; pending: PendingFood | null }> {
   const { data, error } = await db.rpc('dating_map_line_set_location', {
     p_actor: actor,
     p_lat: roundCoord(loc.lat),
@@ -110,17 +149,26 @@ export async function setSavedLocation(
     return { ok: false, pending: null };
   }
   const raw = (data as { pending_kind?: string | null }[] | null)?.[0]?.pending_kind ?? null;
-  const pending = raw && Object.hasOwn(FOOD, raw) ? (raw as FoodKind) : null;
-  return { ok: true, pending };
+  return { ok: true, pending: decodePendingFood(raw) };
 }
 
 /** 記錄或清除待定位的食物類型（5 分鐘內傳位置會直接查該類型） */
-export async function setPendingFood(db: SupabaseClient, actor: string, kind: FoodKind | null): Promise<void> {
+export async function setPendingFood(
+  db: SupabaseClient,
+  actor: string,
+  kind: FoodKind | null,
+  price?: PriceTier
+): Promise<void> {
   const { error } = await db.rpc('dating_map_line_set_pending_food', {
     p_actor: actor,
-    p_kind: kind,
+    p_kind: kind ? encodePendingFood(kind, price) : null,
   });
   if (error) console.error('[line-webhook] 更新待找類型失敗', error.message);
+}
+
+interface GoogleMoney {
+  currencyCode?: string;
+  units?: string;
 }
 
 interface FoodPlace extends GooglePlace {
@@ -128,18 +176,40 @@ interface FoodPlace extends GooglePlace {
   rating?: number;
   userRatingCount?: number;
   primaryTypeDisplayName?: { text: string };
+  priceLevel?: string;
+  priceRange?: { startPrice?: GoogleMoney; endPrice?: GoogleMoney };
 }
 
 export interface Restaurant {
   name: string;
   /** Google 的店家類型；小地方沒有火鍋店時會找到別種餐廳，要讓人看得出來 */
   type: string | null;
+  /** 優先顯示 Google 人均區間（如 $200–400），否則退回價位符號（$–$$$$） */
+  price: string | null;
   rating: number | null;
   reviews: number;
   km: number;
   hours: DayHours;
   saved: boolean;
+  /** 破關地圖（dating_map_places）有存過 */
+  inDatingMap: boolean;
+  /** Google Maps 個人收藏（dating_map_google_saved）命中的清單名（優先非預設清單） */
+  googleLists: string[];
   url: string;
+}
+
+interface SavedPlaceRow {
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+interface GoogleSavedRow {
+  name: string;
+  lat: number;
+  lng: number;
+  list_names: string[] | null;
+  food_kinds: string[] | null;
 }
 
 export interface FoodResult {
@@ -152,13 +222,60 @@ export interface FoodResult {
   notice: string | null;
 }
 
-export const FOOD_PAGE = 3;
+export const FOOD_PAGE = 5;
 /** 先找走得到的，太少才放大 */
 const RADIUS_KM = [1.5, 5];
 const SAVED_KM = 0.15;
+const SAME_SPOT_KM = 0.1;
+const EXTRA_SAVED_KM = 0.25;
+/** 沒排進 Google 前 20 名的近距離同類收藏，每次最多補查幾家以控管 API 配額 */
+const EXTRA_SAVED_MAX = 3;
 const MIN_REVIEWS = 20;
 /** 今天剩不到這麼久就打烊的不推薦 */
 const CLOSING_MINUTES = 45;
+const FOOD_FIELDS = ['id', 'rating', 'userRatingCount', 'primaryTypeDisplayName', 'priceLevel', 'priceRange'];
+const GENERIC_GOOGLE_LISTS = new Set([
+  '想去的地方',
+  '喜愛地點',
+  '已加星號的地點',
+  '最愛',
+  'Want to go',
+  'Favorites',
+  'Favorite places',
+  'Starred places',
+]);
+
+const PRICE_SYMBOL: Record<string, string> = {
+  PRICE_LEVEL_FREE: '免費',
+  PRICE_LEVEL_INEXPENSIVE: '$',
+  PRICE_LEVEL_MODERATE: '$$',
+  PRICE_LEVEL_EXPENSIVE: '$$$',
+  PRICE_LEVEL_VERY_EXPENSIVE: '$$$$',
+};
+
+const parseUnits = (m?: GoogleMoney): number | null => {
+  if (!m?.units) return null;
+  const n = Number(m.units);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+};
+
+/** 優先用 Google 人均區間（如 $200–400），沒有就用 $–$$$$ */
+export function formatPrice(
+  range?: { startPrice?: GoogleMoney; endPrice?: GoogleMoney },
+  level?: string
+): string | null {
+  const start = parseUnits(range?.startPrice);
+  const end = parseUnits(range?.endPrice);
+  if (start != null || end != null) {
+    const cur = range?.startPrice?.currencyCode ?? range?.endPrice?.currencyCode ?? 'TWD';
+    const prefix = cur === 'TWD' ? '$' : `${cur} `;
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    if (start != null && end != null) return `${prefix}${fmt(start)}–${fmt(end)}`;
+    if (start != null) return `${prefix}${fmt(start)}+`;
+    return `${prefix}${fmt(end!)} 以下`;
+  }
+  return level && Object.hasOwn(PRICE_SYMBOL, level) ? PRICE_SYMBOL[level] : null;
+}
 
 function box([lat, lng]: [number, number], radius: number) {
   const dLat = radius / 111;
@@ -166,7 +283,7 @@ function box([lat, lng]: [number, number], radius: number) {
   return { south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng };
 }
 
-async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<{ name: string; lat: number; lng: number }[]> {
+async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
   const { data, error } = await db
     .from('dating_map_places')
     .select('name,lat,lng')
@@ -178,7 +295,48 @@ async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Pro
     console.error('[line-webhook] 存過的店查詢失敗', error.message);
     return [];
   }
-  return data ?? [];
+  return (data ?? []) as SavedPlaceRow[];
+}
+
+async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<GoogleSavedRow[]> {
+  const { data, error } = await db
+    .from('dating_map_google_saved')
+    .select('name,lat,lng,list_names,food_kinds')
+    .gte('lat', area.south).lte('lat', area.north)
+    .gte('lng', area.west).lte('lng', area.east)
+    .limit(500);
+  if (error) {
+    console.error('[line-webhook] Google 收藏查詢失敗', error.message);
+    return [];
+  }
+  return (data ?? []) as GoogleSavedRow[];
+}
+
+function matchesSaved(saved: { name: string; lat: number; lng: number }, name: string, at: { lat: number; lng: number }): boolean {
+  const away = km(saved, at.lat, at.lng);
+  if (away <= SAVED_KM && nameMatch(saved.name, name) >= 0.5) return true;
+  return away <= SAME_SPOT_KM && sameSpotMatch(saved.name, name);
+}
+
+/** 優先呈現自訂分類清單名，預設清單（如「想去的地方」）放後面 */
+function pickDisplayLists(raw: string[] | null | undefined): string[] {
+  if (!raw?.length) return [];
+  const unique = [...new Set(raw.map((s) => s.trim()).filter(Boolean))];
+  const custom = unique.filter((s) => !GENERIC_GOOGLE_LISTS.has(s));
+  const generic = unique.filter((s) => GENERIC_GOOGLE_LISTS.has(s));
+  return [...custom, ...generic];
+}
+
+function pickExtraMatch(target: GoogleSavedRow, candidates: FoodPlace[]): FoodPlace | null {
+  const near = candidates.flatMap((place) => {
+    if (!place.displayName || !place.location) return [];
+    const away = km(target, place.location.latitude, place.location.longitude);
+    return away <= EXTRA_SAVED_KM ? [{ place, away, name: place.displayName.text }] : [];
+  });
+  return (
+    near.find((p) => nameMatch(target.name, p.name) >= 0.5) ??
+    near.find((p) => p.away <= SAME_SPOT_KM && sameSpotMatch(target.name, p.name))
+  )?.place ?? null;
 }
 
 /** 評論少的往平均拉，免得 5 顆星 3 則評論排第一 */
@@ -189,6 +347,36 @@ function stillOpen(hours: DayHours, nowMinutes: number | null): boolean {
   return hours.state !== 'open' || nowMinutes === null || hours.spans.some(([, end]) => end >= nowMinutes + CLOSING_MINUTES);
 }
 
+function toRestaurant(
+  p: FoodPlace,
+  origin: { lat: number; lng: number },
+  date: string,
+  today: string,
+  datingMapSaved: SavedPlaceRow[],
+  googleSaved: GoogleSavedRow[],
+  forcedGoogle?: GoogleSavedRow
+): Restaurant | null {
+  if (!p.displayName || !p.location) return null;
+  const at = { lat: p.location.latitude, lng: p.location.longitude };
+  const name = p.displayName.text;
+  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
+  const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
+  const googleLists = pickDisplayLists(googleHit?.list_names);
+  return {
+    name,
+    type: p.primaryTypeDisplayName?.text ?? null,
+    price: formatPrice(p.priceRange, p.priceLevel),
+    rating: p.rating ?? null,
+    reviews: p.userRatingCount ?? 0,
+    km: km(origin, at.lat, at.lng),
+    hours: hoursOn(p, date, today),
+    saved: inDatingMap || googleLists.length > 0,
+    inDatingMap,
+    googleLists,
+    url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${p.id}`,
+  };
+}
+
 export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = new Date()): Promise<FoodResult | { failure: string }> {
   const taipei = new Date(now.getTime() + 8 * 3600_000);
   const today = taipei.toISOString().slice(0, 10);
@@ -196,6 +384,10 @@ export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = n
   const date = step.d && step.d > today ? step.d : today;
   const nowMinutes = date === today ? taipei.getUTCHours() * 60 + taipei.getUTCMinutes() : null;
   const [lat, lng] = step.p;
+  const origin = { lat, lng };
+  const regionCode = isInTaiwan(lat, lng) ? 'TW' : null;
+  // 跨半徑放大時避免對同一家收藏重複消耗 Google Places 配額
+  const extraLookupCache = new Map<string, FoodPlace | null>();
 
   let found: Restaurant[] = [];
   for (const radius of RADIUS_KM) {
@@ -203,45 +395,90 @@ export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = n
     if ('failure' in access) return access;
     const area = box(step.p, radius);
     let places: FoodPlace[];
-    let saved: Awaited<ReturnType<typeof fetchSaved>>;
+    let saved: SavedPlaceRow[];
+    let googleSaved: GoogleSavedRow[];
     try {
-      [places, saved] = await Promise.all([
+      [places, saved, googleSaved] = await Promise.all([
         searchText<FoodPlace>(access.key, {
           textQuery: FOOD[step.c].query,
           pageSize: 20,
+          ...(step.pr ? { priceLevels: [...PRICE_TIER[step.pr].levels] } : {}),
           locationRestriction: {
             rectangle: {
               low: { latitude: area.south, longitude: area.west },
               high: { latitude: area.north, longitude: area.east },
             },
           },
-        }, ['id', 'rating', 'userRatingCount', 'primaryTypeDisplayName'], isInTaiwan(lat, lng) ? 'TW' : null),
+        }, FOOD_FIELDS, regionCode),
         fetchSaved(db, area),
+        fetchGoogleSaved(db, area),
       ]);
     } catch (err) {
       console.error('[line-webhook] 找吃的失敗', err instanceof Error ? err.message : 'unknown');
       return { failure: failureText(err) };
     }
+
+    const seenIds = new Set<string>();
     found = places.flatMap((p) => {
-      if (!p.displayName || !p.location) return [];
-      const at = { lat: p.location.latitude, lng: p.location.longitude };
-      const name = p.displayName.text;
-      const item: Restaurant = {
-        name,
-        type: p.primaryTypeDisplayName?.text ?? null,
-        rating: p.rating ?? null,
-        reviews: p.userRatingCount ?? 0,
-        km: km({ lat, lng }, at.lat, at.lng),
-        hours: hoursOn(p, date, today),
-        saved: saved.some((s) => km(s, at.lat, at.lng) <= SAVED_KM && nameMatch(s.name, name) >= 0.5),
-        url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${p.id}`,
-      };
+      const item = toRestaurant(p, origin, date, today, saved, googleSaved);
+      if (!item) return [];
+      seenIds.add(p.id);
       return stillOpen(item.hours, nowMinutes) && (item.saved || item.reviews >= MIN_REVIEWS) ? [item] : [];
     });
+
+    // 收藏優先融合：把同類型但沒排進 Google 前 20 名的近距離收藏店補查營業時間後納入候選
+    const extraCandidates = googleSaved
+      .filter((g) => g.food_kinds?.includes(step.c))
+      .map((g) => ({ row: g, away: km(origin, g.lat, g.lng) }))
+      .filter((x) => x.away <= radius)
+      .filter((x) => !places.some((p) => p.displayName && p.location && matchesSaved(x.row, p.displayName.text, { lat: p.location.latitude, lng: p.location.longitude })))
+      .sort((a, b) => a.away - b.away)
+      .slice(0, EXTRA_SAVED_MAX)
+      .map((x) => x.row);
+
+    const cacheKey = (g: GoogleSavedRow) => `${g.name}@${g.lat.toFixed(4)},${g.lng.toFixed(4)}`;
+    const toFetch = extraCandidates.filter((g) => !extraLookupCache.has(cacheKey(g)));
+    if (toFetch.length) {
+      const extraAccess = await mapsAccess(db, toFetch.length);
+      if (!('failure' in extraAccess)) {
+        const settled = await Promise.allSettled(
+          toFetch.map((g) =>
+            searchText<FoodPlace>(
+              extraAccess.key,
+              {
+                textQuery: g.name,
+                pageSize: 3,
+                locationBias: { circle: { center: { latitude: g.lat, longitude: g.lng }, radius: 300 } },
+              },
+              FOOD_FIELDS,
+              regionCode
+            ).then((cands) => pickExtraMatch(g, cands))
+          )
+        );
+        settled.forEach((res, idx) => {
+          const key = cacheKey(toFetch[idx]);
+          if (res.status === 'fulfilled') extraLookupCache.set(key, res.value);
+          else console.error('[line-webhook] 收藏店補查失敗', res.reason instanceof Error ? res.reason.message : 'unknown');
+        });
+      }
+    }
+
+    for (const g of extraCandidates) {
+      const matched = extraLookupCache.get(cacheKey(g));
+      if (!matched || seenIds.has(matched.id)) continue;
+      if (step.pr && (!matched.priceLevel || !PRICE_TIER[step.pr].levels.includes(matched.priceLevel))) continue;
+      const item = toRestaurant(matched, origin, date, today, saved, googleSaved, g);
+      if (!item || !stillOpen(item.hours, nowMinutes)) continue;
+      seenIds.add(matched.id);
+      found.push(item);
+    }
+
     if (found.length >= FOOD_PAGE) break;
   }
 
-  const order = (r: Restaurant) => (r.saved ? 10 : 0) + (r.hours.state === 'open' ? 1 : 0) + score(r);
+  const savedBoost = (r: Restaurant) =>
+    r.inDatingMap && r.googleLists.length > 0 ? 12 : r.inDatingMap ? 11 : r.googleLists.length > 0 ? 10 : 0;
+  const order = (r: Restaurant) => savedBoost(r) + (r.hours.state === 'open' ? 1 : 0) + score(r);
   found.sort((a, b) => order(b) - order(a));
   const start = step.o < found.length ? step.o : 0;
   const next = start + FOOD_PAGE;

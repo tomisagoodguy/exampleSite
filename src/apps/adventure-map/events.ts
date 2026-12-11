@@ -1,0 +1,335 @@
+/** 願望清單頂部的「🎪 最近雙北活動」區塊：分類篩選、手動新增／刪除與一鍵收進願望清單 */
+import type { EventCategory, EventEntry, EventInput } from './supabase';
+import { geocodePlace, lookupArea } from './geocode';
+
+export type EventFilter = 'all' | EventCategory;
+
+const CAT_META: Record<EventCategory, { label: string; emoji: string }> = {
+  exhibition: { label: '展覽快閃', emoji: '🖼️' },
+  market: { label: '市集', emoji: '🛍️' },
+  season: { label: '花季限定', emoji: '🌸' },
+  music: { label: '演出講座', emoji: '🎵' },
+};
+
+const FILTER_ORDER: EventFilter[] = ['all', 'exhibition', 'market', 'season', 'music'];
+const INITIAL_LIMIT = 8;
+
+let panelOpen = true;
+let showAll = false;
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHref(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+}
+
+function todayTaipei(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+}
+
+function shortDate(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+}
+
+function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+}
+
+function badgeHTML(ev: EventEntry, today: string): string {
+  const left = daysBetween(today, ev.end_date);
+  const toStart = daysBetween(today, ev.start_date);
+  if (left === 0) return '<span class="adv-ev-badge adv-ev-badge--urgent">🔥 今天結束</span>';
+  if (left > 0 && left <= 7) return `<span class="adv-ev-badge adv-ev-badge--urgent">🔥 剩 ${left} 天</span>`;
+  if (ev.featured || ev.source === 'curated') return '<span class="adv-ev-badge adv-ev-badge--pick">⭐ 精選</span>';
+  if (toStart > 0 && toStart <= 7) return `<span class="adv-ev-badge adv-ev-badge--new">🆕 ${shortDate(ev.start_date)} 開始</span>`;
+  if (toStart <= 0 && toStart >= -7) return '<span class="adv-ev-badge adv-ev-badge--new">🆕 新開展</span>';
+  return '';
+}
+
+function mapHref(ev: EventEntry): string | null {
+  if (ev.lat != null && ev.lng != null) {
+    return `https://maps.google.com/?q=${ev.lat.toFixed(5)},${ev.lng.toFixed(5)}`;
+  }
+  const q = [ev.venue, ev.address].filter(Boolean).join(' ').trim();
+  return q ? `https://maps.google.com/?q=${encodeURIComponent(q)}` : null;
+}
+
+export interface EventHandlers {
+  onFilterChange: (next: EventFilter) => void;
+  onAddEvent: () => void;
+  onDeleteEvent: (ev: EventEntry) => void;
+  onSaveToIdea: (ev: EventEntry) => void;
+}
+
+export function renderRecentEvents(
+  events: EventEntry[],
+  search: string,
+  rainOnly: boolean,
+  filter: EventFilter,
+  handlers: EventHandlers
+): void {
+  const mount = document.getElementById('adv-idea-events');
+  if (!mount) return;
+
+  const today = todayTaipei();
+  const q = search.trim().toLowerCase();
+  const searched = events.filter((ev) => {
+    if (rainOnly && !ev.is_indoor) return false;
+    if (!q) return true;
+    return [ev.title, ev.venue, ev.area, ev.address, ev.summary]
+      .filter(Boolean)
+      .some((v) => v!.toLowerCase().includes(q));
+  });
+
+  const filtered = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
+
+  // 即使目前篩選無資料，只要非搜尋空態或原本就有活動（或使用者想手動加），仍顯示區塊
+  mount.hidden = false;
+
+  const counts: Record<EventFilter, number> = {
+    all: searched.length,
+    exhibition: searched.filter((e) => e.category === 'exhibition').length,
+    market: searched.filter((e) => e.category === 'market').length,
+    season: searched.filter((e) => e.category === 'season').length,
+    music: searched.filter((e) => e.category === 'music').length,
+  };
+
+  const visible = showAll ? filtered : filtered.slice(0, INITIAL_LIMIT);
+
+  const chipHTML = FILTER_ORDER.map((key) => {
+    const label = key === 'all' ? '全部' : `${CAT_META[key].emoji} ${CAT_META[key].label}`;
+    const active = filter === key;
+    return `<button type="button" class="adv-ev-chip${active ? ' is-active' : ''}" data-ev-cat="${key}" aria-pressed="${active}">${label} <span class="adv-ev-chip__cnt">${counts[key]}</span></button>`;
+  }).join('');
+
+  const rowsHTML = visible.length
+    ? visible
+        .map((ev) => {
+          const meta = CAT_META[ev.category];
+          const period = ev.start_date === ev.end_date
+            ? shortDate(ev.start_date)
+            : `${shortDate(ev.start_date)}–${shortDate(ev.end_date)}`;
+          const place = [ev.area, ev.venue].filter(Boolean).join('・') || ev.address || '雙北';
+          const costTag = ev.is_free ? '🆓 免費' : ev.cost ? `🎫 ${ev.cost}` : '🎫 售票';
+          const url = safeHref(ev.url);
+          const mHref = mapHref(ev);
+          return `
+            <article class="adv-ev-item" data-ev-id="${ev.id}">
+              <div class="adv-ev-item__top">
+                <div class="adv-ev-item__title-wrap">
+                  ${badgeHTML(ev, today)}
+                  <span class="adv-ev-item__title">${escapeHtml(ev.title)}</span>
+                </div>
+                <span class="adv-ev-item__cat">${meta.emoji} ${meta.label}</span>
+              </div>
+              <div class="adv-ev-item__meta">
+                <span>📅 ${escapeHtml(period)}</span>
+                <span>📍 ${escapeHtml(place)}</span>
+                <span>${ev.is_indoor ? '🏠 室內' : '☀️ 戶外'}</span>
+                <span>${escapeHtml(costTag)}</span>
+              </div>
+              ${ev.summary ? `<p class="adv-ev-item__summary">${escapeHtml(ev.summary)}</p>` : ''}
+              <div class="adv-ev-item__actions">
+                ${url ? `<a class="adv-ev-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">🔗 詳情</a>` : ''}
+                ${mHref ? `<a class="adv-ev-btn" href="${escapeHtml(mHref)}" target="_blank" rel="noopener">📍 地圖</a>` : ''}
+                <button type="button" class="adv-ev-btn adv-ev-btn--add" data-ev-idea="${ev.id}">➕ 收進願望</button>
+                ${ev.source !== 'iculture' ? `<button type="button" class="adv-ev-btn adv-ev-btn--del" data-ev-del="${ev.id}" aria-label="刪除活動">🗑️</button>` : ''}
+              </div>
+            </article>`;
+        })
+        .join('')
+    : `<p class="adv-ev-empty">${q ? '沒有符合搜尋的近期活動' : '這類目前沒有活動，可以點右上「＋ 新增活動」記下來'}</p>`;
+
+  const moreBtn =
+    filtered.length > INITIAL_LIMIT
+      ? `<button type="button" class="adv-ev-more" id="adv-ev-more">${showAll ? '收起部分活動' : `展開全部 ${filtered.length} 個活動`}</button>`
+      : '';
+
+  mount.innerHTML = `
+    <details class="adv-idea-recent adv-idea-events" ${panelOpen ? 'open' : ''}>
+      <summary class="adv-idea-group-head">
+        <span class="adv-idea-group-name">🎪 最近雙北活動</span>
+        <span class="adv-idea-group-count">${filtered.length}</span>
+      </summary>
+      <div class="adv-ev-body">
+        <div class="adv-ev-toolbar">
+          <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
+          <button type="button" class="adv-ev-new-btn" id="adv-ev-new">＋ 新增活動</button>
+        </div>
+        <div class="adv-ev-list">${rowsHTML}</div>
+        ${moreBtn}
+      </div>
+    </details>`;
+
+  const details = mount.querySelector('details') as HTMLDetailsElement;
+  details.addEventListener('toggle', () => {
+    panelOpen = details.open;
+  });
+
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      showAll = false;
+      handlers.onFilterChange(btn.dataset.evCat as EventFilter);
+    });
+  });
+
+  mount.querySelector('#adv-ev-new')?.addEventListener('click', () => handlers.onAddEvent());
+
+  mount.querySelector('#adv-ev-more')?.addEventListener('click', () => {
+    showAll = !showAll;
+    renderRecentEvents(events, search, rainOnly, filter, handlers);
+  });
+
+  const byId = new Map(visible.map((e) => [e.id, e]));
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-idea]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ev = byId.get(Number(btn.dataset.evIdea));
+      if (ev) handlers.onSaveToIdea(ev);
+    });
+  });
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ev = byId.get(Number(btn.dataset.evDel));
+      if (ev) handlers.onDeleteEvent(ev);
+    });
+  });
+}
+
+/** 新增雙北期間限定活動 Modal（送出前自動用 ArcGIS 補座標與行政區） */
+export function openEventModal(): Promise<EventInput | null> {
+  return new Promise((resolve) => {
+    const today = todayTaipei();
+    const overlay = document.createElement('div');
+    overlay.className = 'adv-modal-overlay';
+    overlay.innerHTML = `
+      <div class="adv-modal" role="dialog" aria-modal="true" aria-label="新增雙北活動">
+        <div class="adv-modal-title">🎪 新增雙北活動</div>
+        <form class="adv-modal-form" id="adv-ev-form">
+          <label class="adv-modal-field">
+            <span>活動名稱 *</span>
+            <input name="title" type="text" required maxlength="160" placeholder="例如：華山插畫文創市集">
+          </label>
+          <div class="adv-ev-form-row">
+            <label class="adv-modal-field">
+              <span>類型 *</span>
+              <select name="category">
+                <option value="market">🛍️ 市集</option>
+                <option value="exhibition">🖼️ 展覽快閃</option>
+                <option value="season">🌸 花季限定</option>
+                <option value="music">🎵 演出講座</option>
+              </select>
+            </label>
+            <label class="adv-modal-field">
+              <span>票價／費用</span>
+              <input name="cost" type="text" maxlength="80" placeholder="例如：免費入場、全票 350 元">
+            </label>
+          </div>
+          <div class="adv-ev-form-row">
+            <label class="adv-modal-field">
+              <span>開始日期 *</span>
+              <input name="start_date" type="date" required value="${today}">
+            </label>
+            <label class="adv-modal-field">
+              <span>結束日期 *</span>
+              <input name="end_date" type="date" required value="${today}">
+            </label>
+          </div>
+          <label class="adv-modal-field">
+            <span>場地名稱</span>
+            <input name="venue" type="text" maxlength="80" placeholder="例如：華山1914文創園區">
+          </label>
+          <label class="adv-modal-field">
+            <span>地址（用來自動補座標與找附近吃的）</span>
+            <input name="address" type="text" maxlength="160" placeholder="例如：台北市中正區八德路一段1號">
+          </label>
+          <label class="adv-modal-field">
+            <span>活動網址</span>
+            <input name="url" type="url" maxlength="500" placeholder="https://...">
+          </label>
+          <label class="adv-modal-field">
+            <span>簡介</span>
+            <textarea name="summary" rows="2" maxlength="300" placeholder="亮點、開放時間或注意事項"></textarea>
+          </label>
+          <div class="adv-ev-checks">
+            <label><input type="checkbox" name="is_indoor" checked> 🏠 室內活動（雨天可去）</label>
+            <label><input type="checkbox" name="is_free"> 🆓 免費入場</label>
+          </div>
+          <div class="adv-modal-actions">
+            <button type="button" class="adv-modal-btn" id="adv-ev-cancel">取消</button>
+            <button type="submit" class="adv-modal-btn adv-modal-btn--primary" id="adv-ev-submit">儲存活動</button>
+          </div>
+        </form>
+      </div>`;
+
+    const close = (result: EventInput | null) => {
+      overlay.remove();
+      resolve(result);
+    };
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) close(null);
+    });
+    overlay.querySelector('#adv-ev-cancel')?.addEventListener('click', () => close(null));
+
+    const form = overlay.querySelector('#adv-ev-form') as HTMLFormElement;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const submitBtn = overlay.querySelector('#adv-ev-submit') as HTMLButtonElement;
+      const fd = new FormData(form);
+      const title = String(fd.get('title') ?? '').trim();
+      const startDate = String(fd.get('start_date') ?? '').trim();
+      const endDate = String(fd.get('end_date') ?? '').trim();
+      if (!title || !startDate || !endDate || endDate < startDate) return;
+
+      const venue = String(fd.get('venue') ?? '').trim();
+      const address = String(fd.get('address') ?? '').trim();
+      const cost = String(fd.get('cost') ?? '').trim();
+      const isFree = fd.get('is_free') === 'on' || /免費|自由入場/.test(cost);
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = '定位中…';
+
+      let lat: number | null = null;
+      let lng: number | null = null;
+      let area: string | null = null;
+      if (venue || address) {
+        const hit = await geocodePlace(venue || title, address);
+        if (hit) {
+          lat = hit.lat;
+          lng = hit.lng;
+          area = await lookupArea(hit.lat, hit.lng, address || hit.matched);
+        }
+      }
+
+      close({
+        title,
+        category: String(fd.get('category') ?? 'exhibition') as EventCategory,
+        start_date: startDate,
+        end_date: endDate,
+        area,
+        venue: venue || null,
+        address: address || null,
+        lat,
+        lng,
+        is_indoor: fd.get('is_indoor') === 'on',
+        is_free: isFree,
+        cost: cost || (isFree ? '免費入場' : null),
+        summary: String(fd.get('summary') ?? '').trim() || null,
+        url: String(fd.get('url') ?? '').trim() || null,
+        featured: true,
+      });
+    });
+
+    document.body.appendChild(overlay);
+    (overlay.querySelector('input[name="title"]') as HTMLInputElement | null)?.focus();
+  });
+}

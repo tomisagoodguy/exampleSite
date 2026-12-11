@@ -51,8 +51,13 @@ import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
+import { renderRecentEvents, openEventModal, type EventFilter } from './events';
 import {
   fetchPlaces,
+  fetchEvents,
+  saveEvent,
+  deleteEvent,
+  type EventEntry,
   fetchGuides,
   Guide,
   fetchAchievements,
@@ -146,6 +151,8 @@ function chunkFailed(err: unknown): null {
 
 class DatingMapApp {
   private allPlaces: PlaceEntry[] = [];
+  private events: EventEntry[] = [];
+  private currentEventFilter: EventFilter = 'all';
   private guides: Guide[] = [];
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
@@ -185,7 +192,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
 
     this.renderAll();
     this.setupFab();
@@ -545,6 +552,21 @@ class DatingMapApp {
     );
     renderRegionCard(this.allPlaces, region);
     setIslandExtras(this.islandExtras());
+    renderRecentEvents(
+      this.events,
+      this.currentSearch,
+      rainOnly,
+      this.currentEventFilter,
+      {
+        onFilterChange: (next) => {
+          this.currentEventFilter = next;
+          this.renderAll();
+        },
+        onAddEvent: () => this.addEvent(),
+        onDeleteEvent: (ev) => this.removeEvent(ev),
+        onSaveToIdea: (ev) => this.saveEventToIdea(ev),
+      }
+    );
     renderSections(filtered, {
       onGo: (p) => this.goIdea(p),
       onConfirm: (p) => this.confirmPlace(p),
@@ -1034,6 +1056,71 @@ class DatingMapApp {
       showToast('已刪除');
       await this.refresh();
     }
+  }
+
+  private async loadEvents() {
+    try {
+      this.events = await fetchEvents();
+    } catch (err) {
+      console.error('讀取近期活動失敗', err);
+      this.events = [];
+    }
+  }
+
+  private async addEvent() {
+    const input = await openEventModal();
+    if (!input) return;
+    const saved = await this.withPassphrase(async () => {
+      await saveEvent(null, input);
+      return true;
+    });
+    if (!saved) return;
+    await this.loadEvents();
+    this.renderAll();
+    showToast(`已新增活動「${input.title}」`);
+  }
+
+  private async removeEvent(ev: EventEntry) {
+    const safe = ev.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const ok = await openConfirmModal(`確定要刪除「${safe}」嗎？`);
+    if (!ok) return;
+    const done = await this.withPassphrase(async () => {
+      await deleteEvent(ev.id);
+      return true;
+    });
+    if (!done) return;
+    await this.loadEvents();
+    this.renderAll();
+    showToast('已刪除活動');
+  }
+
+  private async saveEventToIdea(ev: EventEntry) {
+    const identity = await this.ensureIdentity();
+    const catMap: Record<EventEntry['category'], string> = {
+      exhibition: 'museum',
+      market: 'shop',
+      season: 'scenery',
+      music: 'diy',
+    };
+    const period = ev.start_date === ev.end_date ? ev.start_date : `${ev.start_date}～${ev.end_date}`;
+    const noteParts = [`🎪 活動期間：${period}`, ev.venue ? `地點：${ev.venue}` : '', ev.cost ?? '', ev.url ?? ''].filter(Boolean);
+    const created = await this.withPassphrase(async (pw) =>
+      proposePlace({
+        passphrase: pw,
+        name: ev.title,
+        category: catMap[ev.category],
+        note: noteParts.join('｜'),
+        proposed_by: identity ?? undefined,
+        lat: ev.lat ?? undefined,
+        lng: ev.lng ?? undefined,
+        address: ev.address ?? undefined,
+        status: 'idea',
+      })
+    );
+    if (!created) return;
+    this.allPlaces = [...this.allPlaces, created];
+    this.renderAll();
+    showToast(`已將「${ev.title}」收進願望清單`);
   }
 
   private async loadGuides() {
@@ -1548,7 +1635,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
     this.renderAll();
   }
 }

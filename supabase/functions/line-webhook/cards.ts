@@ -1,5 +1,5 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
-import { FOOD, FOOD_PAGE, type FoodKind, type FoodResult, type FoodStep } from './food.ts';
+import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import {
   isLocated,
@@ -17,7 +17,7 @@ import {
 } from './suggest.ts';
 
 /**
- * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式）、info 詳細、type 挑類型、eat 挑吃的、food 找店。
+ * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式）、info 詳細、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
  * 跟帳無關，不限誰按
  */
 export type OutingStep =
@@ -25,6 +25,7 @@ export type OutingStep =
   | { s: 'info'; g: number }
   | { s: 'type'; km?: number; x: number[]; w?: SuggestWhen }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
+  | (Omit<FoodStep, 's'> & { s: 'price' })
   | FoodStep;
 
 type Flex = Record<string, unknown>;
@@ -330,13 +331,37 @@ export function typeMenu(km: number | undefined, x: number[], when: SuggestWhen 
 const placeHeading = (name: string) => (name === '目前位置' ? '你目前位置附近' : `「${name}」附近`);
 const placeSub = (name: string) => (name === '目前位置' ? '目前位置附近' : `${name}附近`);
 
-export function foodMenu({ p, n, d }: Pick<FoodStep, 'p' | 'n' | 'd'>): Message {
+export function foodMenu({ p, n, d, pr }: Pick<FoodStep, 'p' | 'n' | 'd' | 'pr'>): Message {
+  const sub = pr ? `找${placeHeading(n)}的店・${PRICE_TIER[pr].short}` : `找${placeHeading(n)}的店`;
   return {
     type: 'flex',
     altText: '想吃什麼？',
     contents: bubble(
-      [text('🍴 想吃什麼？', { weight: 'bold', size: 'lg' }), text(`找${placeHeading(n)}的店`, { color: C.soft, margin: 'sm' })],
-      (Object.keys(FOOD) as FoodKind[]).map((c) => button(FOOD[c].label, { s: 'food', c, p, n, ...(d ? { d } : {}), o: 0 }, C.sky)),
+      [text('🍴 想吃什麼？', { weight: 'bold', size: 'lg' }), text(sub, { color: C.soft, margin: 'sm' })],
+      (Object.keys(FOOD) as FoodKind[]).map((c) =>
+        button(FOOD[c].label, { s: 'food', c, p, n, ...(d ? { d } : {}), ...(pr ? { pr } : {}), o: 0 }, C.sky)
+      ),
+      'mega'
+    ),
+  };
+}
+
+export function priceMenu({ c, p, n, d, pr }: Pick<FoodStep, 'c' | 'p' | 'n' | 'd' | 'pr'>): Message {
+  const base = { s: 'food' as const, c, p, n, ...(d ? { d } : {}), o: 0 };
+  const tiers: PriceTier[] = ['low', 'mid', 'high'];
+  return {
+    type: 'flex',
+    altText: '要找什麼價位？',
+    contents: bubble(
+      [
+        text('💰 要找什麼價位？', { weight: 'bold', size: 'lg' }),
+        text(`${FOOD[c].label}・${placeHeading(n)}`, { color: C.ink, margin: 'sm' }),
+        text('選價位時，Google 沒標價位的小店會被隱藏', { color: C.soft, size: 'xs', margin: 'xs' }),
+      ],
+      [
+        button('✨ 不限', base, pr ? C.sky : C.yellow),
+        ...tiers.map((tier) => button(PRICE_TIER[tier].label, { ...base, pr: tier }, pr === tier ? C.yellow : C.sky)),
+      ],
       'mega'
     ),
   };
@@ -344,18 +369,52 @@ export function foodMenu({ p, n, d }: Pick<FoodStep, 'p' | 'n' | 'd'>): Message 
 
 const distance = (km: number) => (km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} 公尺` : `${km.toFixed(1)} 公里`);
 
+function savedBadge(r: Restaurant): Flex | null {
+  const gList = r.googleLists[0] ? clip(r.googleLists[0], 14) : null;
+  if (r.inDatingMap && gList) {
+    return text(`⭐ 你們存過的・📌 ${gList}`, { size: 'xs', color: C.coral, weight: 'bold' });
+  }
+  if (r.inDatingMap) {
+    return text('⭐ 你們存過的', { size: 'xs', color: C.coral, weight: 'bold' });
+  }
+  if (gList) {
+    return text(`📌 Google 收藏・${gList}`, { size: 'xs', color: C.link, weight: 'bold' });
+  }
+  if (r.saved) {
+    return text('⭐ 你們存過的', { size: 'xs', color: C.coral, weight: 'bold' });
+  }
+  return null;
+}
+
 export function foodMessage(step: FoodStep, result: FoodResult): Message {
   const { label } = FOOD[step.c];
   const day = result.today ? '今天' : weekday(result.date);
-  const base: FoodStep = { s: 'food', c: step.c, p: step.p, n: step.n, ...(step.d ? { d: step.d } : {}), o: 0 };
+  const priceShort = step.pr ? PRICE_TIER[step.pr].short : null;
+  const base: FoodStep = {
+    s: 'food',
+    c: step.c,
+    p: step.p,
+    n: step.n,
+    ...(step.d ? { d: step.d } : {}),
+    ...(step.pr ? { pr: step.pr } : {}),
+    o: 0,
+  };
   const again: OutingStep = { ...base, s: 'eat' };
+  const pickPrice: OutingStep = { ...base, s: 'price' };
   if (!result.items.length) {
+    const anyPrice: FoodStep = { s: 'food', c: step.c, p: step.p, n: step.n, ...(step.d ? { d: step.d } : {}), o: 0 };
+    const msg = priceShort
+      ? `${placeHeading(step.n)} 5 公里內，${day}沒找到「${priceShort}」還有開的`
+      : `${placeHeading(step.n)} 5 公里內，${day}沒找到還有開的`;
     return {
       type: 'flex',
       altText: `${placeSub(step.n)}沒找到`,
       contents: bubble(
-        [text(`${label}`, { weight: 'bold', size: 'lg' }), text(`${placeHeading(step.n)} 5 公里內，${day}沒找到還有開的`, { margin: 'sm' })],
-        [button('🍴 換一種', again)],
+        [text(`${label}`, { weight: 'bold', size: 'lg' }), text(msg, { margin: 'sm' })],
+        [
+          ...(step.pr ? [button('✨ 不限價位', anyPrice)] : []),
+          button('🍴 換一種', again, step.pr ? C.sky : C.yellow),
+        ],
         'mega'
       ),
     };
@@ -363,26 +422,29 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
   const rows = result.items.map((r) => {
     const hours = r.hours.state === 'open' ? `🕒 ${day} ${spansText(r.hours.spans)}` : '🕒 營業時間沒查到';
     const rating = r.rating == null ? '沒有評分' : `★ ${r.rating.toFixed(1)}（${r.reviews.toLocaleString('en-US')}）`;
+    const badge = savedBadge(r);
     return mapRow([
-      ...(r.saved ? [text('⭐ 你們存過的', { size: 'xs', color: C.coral, weight: 'bold' })] : []),
+      ...(badge ? [badge] : []),
       text(r.name, { weight: 'bold', size: 'md', maxLines: 2 }),
-      text([rating, r.type, distance(r.km)].filter(Boolean).join('・'), { color: C.soft, margin: 'xs' }),
+      text([rating, r.price, r.type, distance(r.km)].filter(Boolean).join('・'), { color: C.soft, margin: 'xs' }),
       text(hours, { color: C.soft, margin: 'xs' }),
     ], r.url);
   });
   const more = result.total > FOOD_PAGE;
+  const subParts = [placeSub(step.n), `${day}有開`, priceShort, '直線距離'].filter(Boolean).join('・');
   return {
     type: 'flex',
     altText: clip(`${label}：${result.items.map((r) => r.name).join('、')}`, ALT_MAX),
     contents: bubble([
       ...(result.notice ? [text(result.notice, { size: 'xs', color: C.coral })] : []),
       text(label, { weight: 'bold', size: 'xl' }),
-      text(`${placeSub(step.n)}・${day}有開・直線距離`, { color: C.soft, margin: 'sm' }),
+      text(subParts, { color: C.soft, margin: 'sm' }),
       line,
       ...rows,
-      text('評分與營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }),
+      text('評分、價位與營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }),
     ], [
-      ...(more ? [button('🔄 再 3 家', { ...base, o: result.next })] : []),
+      ...(more ? [button(`🔄 再 ${FOOD_PAGE} 家`, { ...base, o: result.next })] : []),
+      button(priceShort ? `💰 ${priceShort}` : '💰 價位', pickPrice, priceShort ? C.green : C.sky),
       button('🍴 換一種', again, C.sky),
     ], 'giga'),
   };

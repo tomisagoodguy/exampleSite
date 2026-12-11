@@ -1,6 +1,7 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
-import type { FoodKind } from './food.ts';
+import type { FoodKind, PriceTier } from './food.ts';
 import type { OutingStep } from './cards.ts';
+import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
 
 export type Method = 'card' | 'account' | 'own';
@@ -26,14 +27,19 @@ export type Parsed =
   | { type: 'month' }
   | { type: 'balance' }
   | { type: 'food_ask' }
-  | { type: 'food_kind'; kind: FoodKind }
-  | { type: 'outing'; step: OutingStep };
+  | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
+  | { type: 'outing'; step: OutingStep }
+  | { type: 'events'; step: EventStep };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
 
 const go = (k: SuggestKind, w?: SuggestWhen): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [], ...(w ? { w } : {}) } });
 const food = (kind: FoodKind): Parsed => ({ type: 'food_kind', kind });
+const ev = (c: EventCategory, extra: Partial<Omit<EventStep, 's' | 'c' | 'o'>> = {}): Parsed => ({
+  type: 'events',
+  step: { s: 'ev', c, ...extra, o: 0 },
+});
 
 const COMMANDS: Record<string, Parsed> = {
   記帳: { type: 'form' },
@@ -66,6 +72,29 @@ const COMMANDS: Record<string, Parsed> = {
   日式: food('japanese'),
   燒肉: food('bbq'),
   甜點: food('dessert'),
+  最近活動: ev('all'),
+  有什麼活動: ev('all'),
+  活動: ev('all'),
+  週末活動: ev('all', { w: 'wknd' }),
+  這週末活動: ev('all', { w: 'wknd' }),
+  這週活動: ev('all', { w: 'wknd' }),
+  展覽: ev('exhibition'),
+  最近展覽: ev('exhibition'),
+  看展: ev('exhibition'),
+  快閃: ev('exhibition'),
+  快閃店: ev('exhibition'),
+  市集: ev('market'),
+  週末市集: ev('market'),
+  文創市集: ev('market'),
+  花季: ev('season'),
+  季節活動: ev('season'),
+  燈會: ev('season'),
+  音樂祭: ev('music'),
+  演出: ev('music'),
+  講座: ev('music'),
+  演唱會: ev('music'),
+  室內活動: ev('all', { in: 1 }),
+  免費活動: ev('all', { fr: 1 }),
 };
 
 const METHOD_WORDS = new Map(
@@ -121,10 +150,48 @@ function resolveDate(token: string, today: string): string | null {
   return resolveMonthDay(token, today);
 }
 
+const FOOD_WORDS: Record<string, FoodKind> = {
+  咖啡廳: 'cafe',
+  火鍋: 'hotpot',
+  中式: 'chinese',
+  西式: 'western',
+  日式: 'japanese',
+  燒肉: 'bbq',
+  甜點: 'dessert',
+};
+
+const PRICE_WORDS: Record<string, PriceTier> = {
+  平價: 'low',
+  中價: 'mid',
+  中等: 'mid',
+  偏高: 'high',
+  高檔: 'high',
+  高級: 'high',
+  慶祝: 'high',
+};
+
+/** 支援「平價火鍋」「中價 咖啡廳」「燒肉 高檔」這類寫法，不影響帶金額的記帳文字 */
+function parseFoodWithPrice(trimmed: string): Parsed | null {
+  for (const [pw, price] of Object.entries(PRICE_WORDS)) {
+    for (const [fw, kind] of Object.entries(FOOD_WORDS)) {
+      if (trimmed === `${pw}${fw}` || trimmed === `${fw}${pw}`) {
+        return { type: 'food_kind', kind, price };
+      }
+      const parts = trimmed.split(/\s+/);
+      if (parts.length === 2 && ((parts[0] === pw && parts[1] === fw) || (parts[0] === fw && parts[1] === pw))) {
+        return { type: 'food_kind', kind, price };
+      }
+    }
+  }
+  return null;
+}
+
 /** 不是指令也不是記帳格式就回 null，bot 不回應 */
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  const pricedFood = parseFoodWithPrice(trimmed);
+  if (pricedFood) return pricedFood;
 
   let method: Method | undefined;
   const tokens = trimmed.split(/\s+/).filter((token) => {

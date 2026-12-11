@@ -4,6 +4,7 @@ import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from 
 import { foodMenu, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
+  PRICE_TIER,
   foodAt,
   foodNearHome,
   getSavedLocation,
@@ -13,8 +14,10 @@ import {
   setPendingFood,
   setSavedLocation,
   type FoodKind,
+  type PriceTier,
 } from './food.ts';
 import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
+import { eventReply, isEventStep, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -160,6 +163,7 @@ function dbFor(actor: string): SupabaseClient {
 /** 臨時想出門或吃東西也從同一排按鈕開始；text 是 parse.ts 的指令 */
 const IDEA_BUTTONS: QuickReplyItem[] = [
   { type: 'action', action: { type: 'message', label: '🗺️ 去哪玩', text: '去哪玩' } },
+  { type: 'action', action: { type: 'message', label: '🎪 最近活動', text: '最近活動' } },
   { type: 'action', action: { type: 'message', label: '🍴 找吃的', text: '找吃的' } },
 ];
 
@@ -198,7 +202,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -406,19 +410,21 @@ async function handleFoodKind(
   db: SupabaseClient,
   replyToken: string,
   actor: string,
-  kind: FoodKind
+  kind: FoodKind,
+  price?: PriceTier
 ): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   if (recent) {
-    const message = await outingMessage(db, foodAt(kind, [recent.lat, recent.lng], recent.label));
+    const message = await outingMessage(db, foodAt(kind, [recent.lat, recent.lng], recent.label, undefined, price));
     await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
     return;
   }
-  await setPendingFood(db, actor, kind);
+  await setPendingFood(db, actor, kind, price);
+  const wanted = price ? `${PRICE_TIER[price].short} ${FOOD[kind].label}` : FOOD[kind].label;
   await reply(
     replyToken,
-    `📍 要找哪裡附近的「${FOOD[kind].label}」？\n點下面分享目前位置就馬上幫你找`,
-    [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome(kind, 1))]
+    `📍 要找哪裡附近的「${wanted}」？\n點下面分享目前位置就馬上幫你找`,
+    [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome(kind, 1, price))]
   );
 }
 
@@ -431,7 +437,7 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
   const db = dbFor(actor);
   const { pending } = await setSavedLocation(db, actor, { lat, lng, label });
   const message = pending
-    ? await outingMessage(db, foodAt(pending, [lat, lng], label))
+    ? await outingMessage(db, foodAt(pending.kind, [lat, lng], label, undefined, pending.price))
     : foodMenu({ p: [lat, lng], n: label });
   await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
 }
@@ -448,8 +454,12 @@ async function onText(
 
   const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step));
+  if (parsed.type === 'events') {
+    const res = await eventReply(db, parsed.step);
+    await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
+  }
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
-  if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind);
+  if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
@@ -467,10 +477,15 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const data = JSON.parse(raw) as Postback | OutingStep;
+  const data = JSON.parse(raw) as Postback | OutingStep | EventStep;
+  if (isEventStep(data)) {
+    const res = await eventReply(dbFor(actor), data);
+    await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
+    return;
+  }
   if (isOutingStep(data)) {
     const db = dbFor(actor);
-    const isFood = data.s === 'eat' || data.s === 'food';
+    const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data);
     await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置')] : undefined);
@@ -759,7 +774,7 @@ async function handlePush(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  let body: { to?: unknown; text?: unknown; picks?: unknown; dryRun?: unknown };
+  let body: { to?: unknown; text?: unknown; picks?: unknown; includeEvents?: unknown; dryRun?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -772,16 +787,24 @@ async function handlePush(req: Request): Promise<Response> {
   if (!text || text.length > PUSH_TEXT_MAX || !names.length || targets.length !== names.length) {
     return jsonResponse({ error: 'invalid' }, 400);
   }
-  const { picks } = body;
+  const { picks, includeEvents } = body;
   if (picks !== undefined && !isWeeklyPicks(picks)) return jsonResponse({ error: 'invalid' }, 400);
+  if (includeEvents !== undefined && typeof includeEvents !== 'boolean') return jsonResponse({ error: 'invalid' }, 400);
   let cards: Awaited<ReturnType<typeof weeklyMessage>> | null = null;
+  let eventCards: Awaited<ReturnType<typeof weeklyEventsMessage>> = null;
   try {
-    if (picks) cards = await weeklyMessage(dbFor('推播'), picks);
+    const pushDb = dbFor('推播');
+    if (picks) cards = await weeklyMessage(pushDb, picks);
+    if (includeEvents) eventCards = await weeklyEventsMessage(pushDb);
   } catch (err) {
     console.error('[line-webhook] 推薦卡片失敗', err instanceof Error ? err.message : JSON.stringify(err));
     return jsonResponse({ error: 'cards' }, 422);
   }
-  const messages: Message[] = [{ type: 'text', text }, ...(cards ? [cards.message] : [])];
+  const messages: Message[] = [
+    { type: 'text', text },
+    ...(cards ? [cards.message] : []),
+    ...(eventCards ? [eventCards.message] : []),
+  ];
   const send = (path: string, payload: unknown) =>
     fetch(`https://api.line.me/v2/bot/message/${path}`, {
       method: 'POST',
@@ -791,7 +814,12 @@ async function handlePush(req: Request): Promise<Response> {
 
   if (body.dryRun === true) {
     const res = await send('validate/push', { messages });
-    return jsonResponse({ valid: res.ok, detail: res.ok ? null : await res.text(), picks: cards?.report ?? [] });
+    return jsonResponse({
+      valid: res.ok,
+      detail: res.ok ? null : await res.text(),
+      picks: cards?.report ?? [],
+      events: eventCards?.summary ?? [],
+    });
   }
 
   const results = await Promise.all(
@@ -806,7 +834,10 @@ async function handlePush(req: Request): Promise<Response> {
       }
     })
   );
-  return jsonResponse({ results, picks: cards?.report ?? [] }, results.every((r) => r.ok) ? 200 : 502);
+  return jsonResponse(
+    { results, picks: cards?.report ?? [], events: eventCards?.summary ?? [] },
+    results.every((r) => r.ok) ? 200 : 502
+  );
 }
 
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
@@ -832,11 +863,34 @@ async function handleRemind(req: Request): Promise<Response> {
   }
 }
 
+/** 每日凌晨由 pg_cron（或手動排程）呼叫：同步文化部雙北／北北基開放資料至 dating_map_events */
+async function handleEventsSync(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const remKey = Deno.env.get('LINE_REMINDER_KEY');
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE');
+  if (!pass) return jsonResponse({ error: 'unavailable' }, 503);
+
+  const givenRem = req.headers.get('x-reminder-key') ?? '';
+  const givenPass = req.headers.get('x-dating-map-pass') ?? '';
+  const okByRem = Boolean(remKey && givenRem && (await isSameSecret(givenRem, remKey)));
+  const okByPass = Boolean(givenPass && (await isSameSecret(givenPass, pass)));
+  if (!okByRem && !okByPass) return jsonResponse({ error: 'forbidden' }, 403);
+
+  try {
+    const stats = await syncEvents(dbFor('活動同步'));
+    return jsonResponse({ ok: true, ...stats });
+  } catch (err) {
+    console.error('[line-webhook] 活動同步失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
 Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
+  if (pathname.endsWith('/events-sync')) return handleEventsSync(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');

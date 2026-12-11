@@ -829,6 +829,91 @@ export async function deleteCategory(passphrase: string, key: string): Promise<v
   if (error) throw error;
 }
 
+export type EventCategory = 'exhibition' | 'market' | 'season' | 'music';
+
+export interface EventEntry {
+  id: number;
+  source: 'iculture' | 'curated' | 'manual';
+  external_id: string;
+  title: string;
+  category: EventCategory;
+  start_date: string;
+  end_date: string;
+  area: string | null;
+  venue: string | null;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  is_indoor: boolean;
+  is_free: boolean;
+  cost: string | null;
+  summary: string | null;
+  url: string | null;
+  featured: boolean;
+}
+
+export interface EventInput {
+  title: string;
+  category: EventCategory;
+  start_date: string;
+  end_date: string;
+  area?: string | null;
+  venue?: string | null;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  is_indoor: boolean;
+  is_free: boolean;
+  cost?: string | null;
+  summary?: string | null;
+  url?: string | null;
+  featured?: boolean;
+}
+
+/** 讀取進行中與未來 45 天內的雙北／北北基活動 */
+export async function fetchEvents(): Promise<EventEntry[]> {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  const { data, error } = await supabase
+    .from('dating_map_events')
+    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured')
+    .gte('end_date', today)
+    .order('featured', { ascending: false })
+    .order('end_date', { ascending: true })
+    .limit(200);
+
+  if (error) throw error;
+  return (data || []) as EventEntry[];
+}
+
+export async function saveEvent(id: number | null, input: EventInput): Promise<number> {
+  const { data, error } = await supabase.rpc('dating_map_save_event', {
+    p_id: id,
+    p_title: input.title,
+    p_category: input.category,
+    p_start_date: input.start_date,
+    p_end_date: input.end_date,
+    p_area: input.area ?? null,
+    p_venue: input.venue ?? null,
+    p_address: input.address ?? null,
+    p_lat: input.lat ?? null,
+    p_lng: input.lng ?? null,
+    p_is_indoor: input.is_indoor,
+    p_is_free: input.is_free,
+    p_cost: input.cost ?? null,
+    p_summary: input.summary ?? null,
+    p_url: input.url ?? null,
+    p_featured: input.featured ?? true,
+  });
+
+  if (error) throw error;
+  return Number(data);
+}
+
+export async function deleteEvent(id: number): Promise<void> {
+  const { error } = await supabase.rpc('dating_map_delete_event', { p_id: id });
+  if (error) throw error;
+}
+
 /**
  * 資料表本身鎖了密碼，Realtime 收不到它們的變動；改訂閱只記「哪張表剛變過」的 dating_map_sync，
  * 收到後再帶密碼重新讀取。table 是被改的資料表名稱。
