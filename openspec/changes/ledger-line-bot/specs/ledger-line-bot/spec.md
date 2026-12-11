@@ -342,7 +342,7 @@ The bot SHALL reply with up to three open places from Google Maps when a member 
 
 ### Requirement: Rich menu gives a permanent entry
 
-The one-on-one chat with the bot SHALL show a rich menu with four areas: 記一筆 opening `https://liff.line.me/<LINE_LIFF_ID>`, 帳本 opening the same link with `?view=book`, and 餘額, 復原 each sending that exact text. Recording from this chat SHALL NOT notify the other member and SHALL NOT use push messages.
+The one-on-one chat with the bot SHALL show a rich menu with six areas: 記一筆 opening `https://liff.line.me/<LINE_LIFF_ID>`, 帳本 opening the same link with `?view=book`, and 去哪玩, 找吃的, 餘額, 復原 each sending that exact text. Recording from this chat SHALL NOT notify the other member and SHALL NOT use push messages.
 
 #### Scenario: Record without typing
 
