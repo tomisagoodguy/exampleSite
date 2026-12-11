@@ -169,9 +169,10 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - 「🎨 海報」的時程甘特由 `poster.ts` 的 `parseGanttRows` 解析 `time_text`：`10:00–12:30` 直接用、`09:00` 結束取下一站開始、`30–45 分`／`1.5 小時` 接在上一站後；「午餐」這類文字不畫長條。至少兩站解析得出時間才開放甘特，所以新寫入的 `time_text` 盡量用 `HH:MM` 或 `HH:MM–HH:MM`
 - 「📅 照這個排行程」會把各站地點依 `seq` 定案到同一天（寫入 `visit_date` + `sort_order`），已在行程中的地點跳過
 
-**🗺️ 每週去哪玩**（雲端排程 `trig_01CEc1RgEu8uwQJhb42YuiB8`，每週四 20:00，Gmail＋Supabase）：依目的地天氣從懶人包與願望清單挑 3 個週末推薦，另外最多新增 3 筆地點，推播 LINE 並寄 Gmail 留底。挑選規則與來源清單以排程 prompt 為準。
+**🗺️ 每週去哪玩**（雲端排程 `trig_01CEc1RgEu8uwQJhb42YuiB8`，每週四 20:00，Gmail＋Supabase）：依目的地天氣從懶人包與願望清單挑 3 個週末推薦，另外最多新增 3 筆地點、自動整理 1 條懶人包，推播 LINE 並寄 Gmail 留底。挑選規則與來源清單以排程 prompt 為準。
 
-- 只准 INSERT `dating_map_places`，座標過 `scripts/check-places.py` 才寫；自動新增的 `note` 結尾有「🤖 自動找到」
+- 只准 INSERT，座標過 `scripts/check-places.py` 才寫；自動新增的地點 `note` 結尾有「🤖 自動找到」
+- **自動懶人包**（2026-12-17 起）：每週最多 1 條，照一篇讀過全文的行程文章整理，離士林 50 公里內的半日／一日路線；缺的站另計最多新增 4 筆地點，有一站不合格就整條不寫。`tags` 第一個是「🤖自動整理」，用它查哪些是自動寫的：`select id, title from dating_map_guides where '🤖自動整理' = any(tags)`
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
 - **「換一個」**：LINE 打 `去哪玩`／`換一個`／`室內的`／`近一點`／`遠一點`／`動態的`／`靜態的`（整句相符才算），或按卡片按鈕，由 `line-webhook/suggest.ts` 即時從懶人包挑一條（看週末天氣，並查每站那天有沒有開），`cards.ts` 排成 LINE 卡片（Flex），`outing.ts` 串流程。動態＝山、步道、`diy`；靜態＝逛展、咖啡、散步。不推薦的路線用 `NOT_CASUAL` 關鍵字排除（申請入山、攀岩、拉繩、溯溪），新寫懶人包時這類字眼要寫進摘要或站點說明
 - **「找吃的」**：卡片 🍴 按鈕找行程最後一站附近，打 `找吃的`／`咖啡廳`／`火鍋`／`中式`／`西式`／`日式`／`燒肉`／`甜點` 找士林站附近（`food.ts`）。Google 即時找、一次 3 家，`dating_map_places` 存過的排前面標 ⭐；只推薦，不寫進願望清單
