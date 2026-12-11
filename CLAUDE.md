@@ -357,6 +357,11 @@ src/
 
 ## 內容撰寫規範
 
+### 交稿前潤稿
+
+- 新寫或整理 `content/` 下的文章（含消化 `notes-inbox`），交稿前先調用 `humanizer-zh-tw` skill 潤一次
+- 使用者自己手寫的段落**不改**，只給建議
+
 ### Lifestyle 文章結構
 
 每篇文章放在 `content/lifestyle/<文章名稱>/`，圖片與 `index.md` 同層：
