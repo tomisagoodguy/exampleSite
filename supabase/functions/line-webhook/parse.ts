@@ -30,6 +30,7 @@ export type Parsed =
   | { type: 'food_ask' }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
   | { type: 'outing'; step: OutingStep }
+  | { type: 'outing_menu' }
   | { type: 'events'; step: EventStep }
   | { type: 'wish_list' }
   | { type: 'wish'; a: WishAction; q: string };
@@ -49,8 +50,10 @@ const COMMANDS: Record<string, Parsed> = {
   復原: { type: 'undo' },
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
-  去哪玩: go('any'),
+  去哪玩: { type: 'outing_menu' },
   明天去哪玩: go('any'),
+  明天隨便挑: go('any'),
+  隨便挑: go('any'),
   週末去哪玩: go('any', 'wknd'),
   這週末去哪玩: go('any', 'wknd'),
   這週去哪玩: go('any', 'wknd'),

@@ -74,6 +74,20 @@ function button(label: string, step: OutingStep, bg = C.yellow): Flex {
   });
 }
 
+/** 跟 button 同樣式，但按下是送出文字指令；text 要跟 parse.ts 的 COMMANDS 一致 */
+function sayButton(label: string, say: string, bg = C.sky): Flex {
+  return column([text(label, { align: 'center', weight: 'bold', wrap: false, adjustMode: 'shrink-to-fit' })], {
+    backgroundColor: bg,
+    cornerRadius: 'lg',
+    height: '46px',
+    justifyContent: 'center',
+    paddingStart: 'sm',
+    paddingEnd: 'sm',
+    flex: 1,
+    action: { type: 'message', label: clip(label, NAME_MAX), text: say },
+  });
+}
+
 const whenField = (when: SuggestWhen): { w?: SuggestWhen } => (when === 'wknd' ? { w: 'wknd' } : {});
 
 function grid(buttons: Flex[], full?: Flex): Flex {
@@ -331,6 +345,39 @@ export function typeMenu(km: number | undefined, x: number[], when: SuggestWhen 
         anyBtn,
         switchBtn,
       ],
+      'mega'
+    ),
+  };
+}
+
+/** 按「去哪玩」先給選：跟記一筆頁面的去哪玩分頁同一組，前兩顆黃色的直接推一條行程 */
+export const GO_OPTIONS: { label: string; text: string }[] = [
+  { label: '🎲 明天隨便挑', text: '明天隨便挑' },
+  { label: '🗓️ 這週末去哪玩', text: '週末去哪玩' },
+  { label: '🎪 最近活動', text: '最近活動' },
+  { label: '📆 週末活動', text: '週末活動' },
+  { label: '🖼️ 展覽快閃', text: '展覽' },
+  { label: '🛍️ 週末市集', text: '市集' },
+  { label: '🌸 花季限定', text: '花季' },
+  { label: '🎵 演出講座', text: '演出' },
+  { label: '☔ 室內行程', text: '室內的' },
+  { label: '🚇 近一點', text: '近一點' },
+  { label: '🧳 遠一點', text: '遠一點' },
+  { label: '🏃 動態的', text: '動態的' },
+  { label: '🛋 靜態的', text: '靜態的' },
+  { label: '✈️ 多日行程', text: '多日行程' },
+];
+
+export function goMenu(): Message {
+  return {
+    type: 'flex',
+    altText: '🗺️ 想去哪玩？',
+    contents: bubble(
+      [
+        text('🗺️ 想去哪玩？', { weight: 'bold', size: 'lg' }),
+        text('可挑一日／多日行程懶人包，或直接看雙北近期展覽、市集、花季與演出', { color: C.soft, margin: 'sm' }),
+      ],
+      GO_OPTIONS.map((o, i) => sayButton(o.label, o.text, i < 2 ? C.yellow : C.sky)),
       'mega'
     ),
   };
