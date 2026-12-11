@@ -1,6 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
+import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 import { suggest, SUGGEST_LABEL, type SuggestKind, type SuggestRequest } from './suggest.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -8,7 +9,7 @@ declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 interface LineEvent {
   type: string;
   replyToken?: string;
-  source?: { userId?: string };
+  source?: { type?: string; userId?: string };
   message?: { type: string; id: string; text?: string };
   postback?: { data: string };
 }
@@ -166,7 +167,7 @@ async function reply(replyToken: string, text: string, items?: QuickReplyItem[])
   if (!res.ok) console.error('[line-webhook] reply 失敗', res.status, await res.text());
 }
 
-function button(label: string, data: Postback | SuggestStep): QuickReplyItem {
+function button(label: string, data: Postback | SuggestStep | ReminderStep): QuickReplyItem {
   const short = Array.from(label).slice(0, LABEL_MAX).join('');
   return {
     type: 'action',
@@ -423,6 +424,37 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
   }
 }
 
+/** 只有主人在私訊才拿得到密鑰；少設任何一個 secret 就等於沒有這個功能 */
+function reminderKey(actor: string, sourceType?: string): string | null {
+  if (sourceType !== 'user' || actor !== Deno.env.get('LINE_REMINDER_OWNER')) return null;
+  return Deno.env.get('LINE_REMINDER_KEY') || null;
+}
+
+/** 處理掉就回 true；不是提醒的訊息回 false，照原本流程走 */
+async function handleReminder(
+  event: LineEvent,
+  replyToken: string,
+  actor: string,
+  key: string,
+  text?: string
+): Promise<boolean> {
+  if (text && event.message) {
+    const today = todayInTaipei();
+    const command = parseReminder(text, today);
+    if (!command) return false;
+    const result = await runReminder(dbFor(actor), key, command, event.message.id, today);
+    await reply(replyToken, result.text, result.buttons.map((b) => button(b.label, b.data)));
+    return true;
+  }
+  if (event.type === 'postback' && event.postback) {
+    const data = JSON.parse(event.postback.data) as ReminderStep | Postback | SuggestStep;
+    if (data.s !== 'rem' || !Number.isInteger(data.id)) return false;
+    await reply(replyToken, await finishReminder(dbFor(actor), key, data.id));
+    return true;
+  }
+  return false;
+}
+
 async function handleEvent(event: LineEvent, users: Record<string, string>): Promise<void> {
   const { replyToken } = event;
   const userId = event.source?.userId;
@@ -439,6 +471,8 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   if (!actor) return;
 
   try {
+    const key = reminderKey(actor, event.source?.type);
+    if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
     if (text && event.message) await onText(replyToken, actor, event.message.id, text);
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
@@ -607,10 +641,10 @@ const jsonResponse = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /** 先雜湊再比，長度與內容都不會從回應時間看出來 */
-async function isPassphrase(given: string): Promise<boolean> {
+async function isSameSecret(given: string, expected: string): Promise<boolean> {
   const digest = async (text: string) =>
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-  const [a, b] = await Promise.all([digest(given), digest(passphrase())]);
+  const [a, b] = await Promise.all([digest(given), digest(expected)]);
   return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
 }
 
@@ -625,7 +659,7 @@ async function handlePush(req: Request): Promise<Response> {
     console.error('[line-webhook] 推播所需的 secret 未設定');
     return jsonResponse({ error: 'unavailable' }, 503);
   }
-  if (!(await isPassphrase(req.headers.get('x-dating-map-pass') ?? ''))) {
+  if (!(await isSameSecret(req.headers.get('x-dating-map-pass') ?? '', passphrase()))) {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
@@ -667,10 +701,34 @@ async function handlePush(req: Request): Promise<Response> {
   return jsonResponse({ results }, results.every((r) => r.ok) ? 200 : 502);
 }
 
+/** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
+async function handleRemind(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const owner = Deno.env.get('LINE_REMINDER_OWNER');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  const userId = Object.entries(loadUsers()).find(([, name]) => name === owner)?.[0];
+  if (!key || !owner || !token || !userId || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 早上推播所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+  try {
+    const status = await sendMorning(dbFor(owner), { key, userId, token, today: todayInTaipei() });
+    return jsonResponse({ status });
+  } catch (err) {
+    console.error('[line-webhook] 早上推播失敗', err instanceof Error ? err.message : 'unknown');
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
 Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/push')) return handlePush(req);
+  if (pathname.endsWith('/remind')) return handleRemind(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');
