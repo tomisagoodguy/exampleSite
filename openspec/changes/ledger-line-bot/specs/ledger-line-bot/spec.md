@@ -185,7 +185,7 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 
 ### Requirement: Push route sends only to whitelisted members
 
-`POST line-webhook/push` SHALL accept `{"to":["<name>"],"text":"..."}` only when the `x-dating-map-pass` header equals the website passphrase. Every name in `to` SHALL exist in `LINE_USER_MAP`; otherwise nothing SHALL be sent. The response SHALL report the result for each member.
+`POST line-webhook/push` SHALL accept `{"to":["<name>"],"text":"..."}`, optionally with `picks` and `dryRun`, only when the `x-dating-map-pass` header equals the website passphrase. Every name in `to` SHALL exist in `LINE_USER_MAP`; otherwise nothing SHALL be sent. The response SHALL report the result for each member. `picks` SHALL hold 1 to 5 objects with a guide id, a date and an optional reason of at most 80 characters, and SHALL be sent as suggestion cards after the text. With `dryRun` true nothing SHALL be sent; the response SHALL state whether LINE accepts the message and which stops are closed or not found.
 
 #### Scenario: Wrong passphrase
 
@@ -202,14 +202,39 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 - **WHEN** the passphrase is correct and `to` is `["阿康"]`
 - **THEN** only 阿康 receives the text and the response is 200 with `ok` true
 
+#### Scenario: Dry run
+
+- **WHEN** a push with `picks` also has `dryRun` true
+- **THEN** no message is sent and each pick is returned with its closed stops
+
+#### Scenario: Malformed picks
+
+- **WHEN** `picks` is empty, has more than 5 items or has an invalid date
+- **THEN** the response is 400 and no message is sent
+
 ### Requirement: Member can ask for another outing suggestion
 
-The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `近一點` or `遠一點`, or taps the matching quick reply button. The reply SHALL contain the weekend weather at the destination, every stop with a map link when it has coordinates. It SHALL NOT write to the database except for the monthly lookup counter. A push with `guides` SHALL carry the same four buttons.
+The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `室內的`, `近一點`, `遠一點`, `動態的` or `靜態的`, or taps the matching card button. The reply SHALL be a card with the weekend weather at the destination, every stop with a map link when it has coordinates, and the buttons 🔄 換一個, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. It SHALL NOT write to the database except for the monthly lookup counter. Cards sent by a push SHALL carry the same buttons.
 
 #### Scenario: Tap for another one
 
 - **WHEN** a member taps 🔄 換一個 under a suggestion
-- **THEN** the reply is a guide not yet shown in that chain of buttons, with the four buttons attached
+- **THEN** the reply is a guide not yet shown in that chain of buttons, with the same buttons
+
+#### Scenario: Pick a type
+
+- **WHEN** a member taps 🎯 挑類型 and then 🛋 靜態的
+- **THEN** the reply is a guide made mostly of exhibitions, cafes, shops or walks
+
+#### Scenario: Details
+
+- **WHEN** a member taps 📖 詳細
+- **THEN** the reply lists the transit, tips, must-try items and costs stored for that guide
+
+#### Scenario: Card rejected by LINE
+
+- **WHEN** LINE refuses the card
+- **THEN** the member receives a text saying it failed
 
 #### Scenario: Rainy weekend
 
@@ -254,6 +279,35 @@ Before replying, the bot SHALL look up every located stop on Google Maps for the
 
 - **WHEN** the key is missing, the monthly limit is reached or Google fails
 - **THEN** a suggestion is still sent and says opening was not confirmed this time
+
+#### Scenario: Only some lookups fail
+
+- **WHEN** the stops were found but the backup place lookup fails
+- **THEN** the hours of the found stops are still shown and only the backup is marked as not found
+
+### Requirement: Member can find a place to eat nearby
+
+The bot SHALL reply with up to three open places from Google Maps when a member taps a food type on a card or sends exactly `咖啡廳`, `火鍋`, `中式`, `西式`, `日式`, `燒肉` or `甜點`. From a card it SHALL search around the last stop for the card's date; from text it SHALL search around Shilin station for today. Places already saved in the website SHALL come first and be marked. The bot SHALL NOT add any place to the website.
+
+#### Scenario: From a card
+
+- **WHEN** a member taps 🍴 找吃的 and then 🍲 火鍋 on a card for Saturday
+- **THEN** the reply lists up to three places near the last stop with rating, distance, Saturday hours and a map link
+
+#### Scenario: Next three
+
+- **WHEN** a member taps 🔄 再 3 家
+- **THEN** the next three places are listed, starting over after the last one
+
+#### Scenario: Nothing open
+
+- **WHEN** no matching place within 5 km is open
+- **THEN** the reply says so and offers another food type
+
+#### Scenario: Limit reached
+
+- **WHEN** the daily or monthly lookup limit is reached
+- **THEN** the reply says the lookups are used up
 
 ### Requirement: Rich menu gives a permanent entry
 

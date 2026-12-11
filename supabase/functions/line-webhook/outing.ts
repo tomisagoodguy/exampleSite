@@ -1,0 +1,75 @@
+/** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { detailText, foodMenu, foodMessage, planMessage, plansMessage, typeMenu, type Message, type OutingStep } from './cards.ts';
+import { FOOD, findFood } from './food.ts';
+import { fetchGuide, planFor, suggest, SUGGEST_LABEL, type Plan } from './suggest.ts';
+
+const PICKS_MAX = 5;
+const WHY_MAX = 80;
+
+const isId = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
+const isIds = (v: unknown): v is number[] => Array.isArray(v) && v.every(isId);
+const isKm = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v));
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+const isTaiwan = (v: unknown) =>
+  Array.isArray(v) && v.length === 2 && v[0] > 20 && v[0] < 27 && v[1] > 117 && v[1] < 123;
+
+export function isOutingStep(data: unknown): data is OutingStep {
+  if (!data || typeof data !== 'object') return false;
+  const d = data as Record<string, unknown>;
+  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km);
+  if (d.s === 'type') return isIds(d.x) && isKm(d.km);
+  if (d.s === 'info') return isId(d.g);
+  if (d.s === 'eat' || d.s === 'food') {
+    return (
+      Object.hasOwn(FOOD, String(d.c)) && isTaiwan(d.p) && typeof d.n === 'string' &&
+      (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0
+    );
+  }
+  return false;
+}
+
+export async function outingMessage(db: SupabaseClient, step: OutingStep, now: Date = new Date()): Promise<Message> {
+  switch (step.s) {
+    case 'go':
+      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x }, now), step.x);
+    case 'type':
+      return typeMenu(step.km, step.x);
+    case 'eat':
+      return foodMenu(step);
+    case 'info': {
+      const guide = await fetchGuide(db, step.g);
+      return { type: 'text', text: guide ? detailText(guide) : '這條懶人包已經刪掉了，按「換一個」看別的' };
+    }
+    case 'food': {
+      const result = await findFood(db, step, now);
+      return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : foodMessage(step, result);
+    }
+  }
+}
+
+export interface WeeklyPick {
+  guide: number;
+  date: string;
+  why?: string;
+}
+
+export function isWeeklyPicks(v: unknown): v is WeeklyPick[] {
+  return (
+    Array.isArray(v) && v.length > 0 && v.length <= PICKS_MAX &&
+    v.every((p) => isId(p?.guide) && isDate(p.date) && (p.why === undefined || (typeof p.why === 'string' && p.why.length <= WHY_MAX)))
+  );
+}
+
+/** 推播前先讓排程知道哪一站沒開、哪裡沒查到，它才能換掉 */
+function report({ pick: { candidate, date, weather }, hours }: Plan) {
+  const names = (state: string) =>
+    candidate.guide.stops.filter((s) => s.place && hours.on(s.place.id, date).state === state).map((s) => s.label);
+  return { guide: candidate.guide.id, date, weather, closed: names('closed'), unknown: names('unknown'), failure: hours.failure };
+}
+
+export async function weeklyMessage(db: SupabaseClient, picks: WeeklyPick[]) {
+  const plans = await planFor(db, picks);
+  const message = plansMessage(plans, picks.map((p) => p.why), picks.map((p) => p.guide));
+  return { message, report: plans.map(report) };
+}

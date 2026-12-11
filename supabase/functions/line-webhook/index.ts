@@ -1,8 +1,9 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
+import type { Message, OutingStep } from './cards.ts';
+import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
-import { suggest, SUGGEST_LABEL, type SuggestKind, type SuggestRequest } from './suggest.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -40,14 +41,6 @@ interface Postback {
   p?: Method;
 }
 
-/** 出遊推薦的按鈕：k 要哪一種、km 目前這條的距離、x 看過的懶人包。跟帳無關，不限誰按 */
-interface SuggestStep {
-  s: 'go';
-  k: SuggestKind;
-  km?: number;
-  x: number[];
-}
-
 type ExpenseStep = Postback & { m: string; a: number; n: string; d: string };
 /** drink 只有表單會帶；沒帶時由 RPC 依分類判斷 */
 type CompleteStep = ExpenseStep & { c: string; p: Method; drink?: boolean };
@@ -77,7 +70,6 @@ const FORM_ORIGIN = 'https://tomisagoodguy.github.io';
 const PAGE = 1000;
 /** LINE 單則文字上限 5000 字，留一點餘裕 */
 const PUSH_TEXT_MAX = 4500;
-const PUSH_GUIDES_MAX = 10;
 const FAILURE_TEXT = '⚠️ 沒有成功，請再試一次或到網頁操作';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -150,6 +142,10 @@ function withFormButton(items: QuickReplyItem[] = []): QuickReplyItem[] {
 }
 
 async function reply(replyToken: string, text: string, items?: QuickReplyItem[]): Promise<void> {
+  await replyMessage(replyToken, { type: 'text', text }, items);
+}
+
+async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[]): Promise<void> {
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
   if (!token) {
     console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
@@ -161,13 +157,16 @@ async function reply(replyToken: string, text: string, items?: QuickReplyItem[])
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       replyToken,
-      messages: [{ type: 'text', text, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
+      messages: [{ ...message, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
     }),
   });
-  if (!res.ok) console.error('[line-webhook] reply 失敗', res.status, await res.text());
+  if (res.ok) return;
+  console.error('[line-webhook] reply 失敗', res.status, await res.text());
+  // 卡片被 LINE 拒收時 replyToken 還沒用掉，至少回一句話
+  if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | SuggestStep | ReminderStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep): QuickReplyItem {
   const short = Array.from(label).slice(0, LABEL_MAX).join('');
   return {
     type: 'action',
@@ -355,35 +354,13 @@ async function onText(
   const parsed = parseText(text, today);
   if (!parsed) return;
 
-  if (parsed.type === 'suggest') {
-    await replySuggestion(replyToken, actor, { kind: parsed.kind, shown: [] });
-    return;
-  }
-
   const db = dbFor(actor);
+  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step));
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
   if (parsed.type === 'month') await replyMonth(db, replyToken, today);
   if (parsed.type === 'balance') await replyBalance(db, replyToken, today);
-}
-
-function suggestButtons(shown: number[], km?: number): QuickReplyItem[] {
-  return (Object.keys(SUGGEST_LABEL) as SuggestKind[]).map((k) =>
-    button(SUGGEST_LABEL[k], { s: 'go', k, ...(km == null ? {} : { km }), x: shown })
-  );
-}
-
-async function replySuggestion(replyToken: string, actor: string, req: SuggestRequest): Promise<void> {
-  const { text, next } = await suggest(dbFor(actor), req);
-  await reply(replyToken, text, suggestButtons(next.shown, next.km));
-}
-
-const isGuideIds = (value: unknown): value is number[] =>
-  Array.isArray(value) && value.every((id) => Number.isInteger(id) && id > 0);
-
-function isSuggestStep(data: Postback | SuggestStep): data is SuggestStep {
-  return data.s === 'go' && Object.hasOwn(SUGGEST_LABEL, data.k) && isGuideIds(data.x);
 }
 
 function isExpenseStep(data: Postback): data is ExpenseStep {
@@ -396,13 +373,9 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const data = JSON.parse(raw) as Postback | SuggestStep;
-  if (isSuggestStep(data)) {
-    await replySuggestion(replyToken, actor, {
-      kind: data.k,
-      km: typeof data.km === 'number' ? data.km : undefined,
-      shown: data.x,
-    });
+  const data = JSON.parse(raw) as Postback | OutingStep;
+  if (isOutingStep(data)) {
+    await replyMessage(replyToken, await outingMessage(dbFor(actor), data));
     return;
   }
   if (data.w !== actor) return;
@@ -447,7 +420,7 @@ async function handleReminder(
     return true;
   }
   if (event.type === 'postback' && event.postback) {
-    const data = JSON.parse(event.postback.data) as ReminderStep | Postback | SuggestStep;
+    const data = JSON.parse(event.postback.data) as ReminderStep | Postback | OutingStep;
     if (data.s !== 'rem' || !Number.isInteger(data.id)) return false;
     await reply(replyToken, await finishReminder(dbFor(actor), key, data.id));
     return true;
@@ -650,7 +623,8 @@ async function isSameSecret(given: string, expected: string): Promise<boolean> {
 
 /**
  * 雲端排程用的推播：密碼同網頁，收件人只能是 LINE_USER_MAP 裡的名字，不接受任意 userId。
- * 帶 guides（這則推薦過的懶人包 id，可以是空陣列）就附「換一個」按鈕
+ * 帶 picks（哪條懶人包、哪天、為什麼）就在文字後面接推薦卡片。
+ * dryRun 不送出：請 LINE 檢查格式，並回報哪幾站沒開
  */
 async function handlePush(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
@@ -663,9 +637,9 @@ async function handlePush(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  let body: { to?: unknown; text?: unknown; guides?: unknown };
+  let body: { to?: unknown; text?: unknown; picks?: unknown; dryRun?: unknown };
   try {
-    body = (await req.json()) as { to?: unknown; text?: unknown; guides?: unknown };
+    body = (await req.json()) as typeof body;
   } catch {
     return jsonResponse({ error: 'invalid' }, 400);
   }
@@ -676,20 +650,32 @@ async function handlePush(req: Request): Promise<Response> {
   if (!text || text.length > PUSH_TEXT_MAX || !names.length || targets.length !== names.length) {
     return jsonResponse({ error: 'invalid' }, 400);
   }
-  const guides = body.guides;
-  if (guides !== undefined && (!isGuideIds(guides) || guides.length > PUSH_GUIDES_MAX)) {
-    return jsonResponse({ error: 'invalid' }, 400);
+  const { picks } = body;
+  if (picks !== undefined && !isWeeklyPicks(picks)) return jsonResponse({ error: 'invalid' }, 400);
+  let cards: Awaited<ReturnType<typeof weeklyMessage>> | null = null;
+  try {
+    if (picks) cards = await weeklyMessage(dbFor('推播'), picks);
+  } catch (err) {
+    console.error('[line-webhook] 推薦卡片失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return jsonResponse({ error: 'cards' }, 422);
   }
-  const message = { type: 'text', text, ...(guides ? { quickReply: { items: suggestButtons(guides) } } : {}) };
+  const messages: Message[] = [{ type: 'text', text }, ...(cards ? [cards.message] : [])];
+  const send = (path: string, payload: unknown) =>
+    fetch(`https://api.line.me/v2/bot/message/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+
+  if (body.dryRun === true) {
+    const res = await send('validate/push', { messages });
+    return jsonResponse({ valid: res.ok, detail: res.ok ? null : await res.text(), picks: cards?.report ?? [] });
+  }
 
   const results = await Promise.all(
     targets.map(async ([userId, name]) => {
       try {
-        const res = await fetch('https://api.line.me/v2/bot/message/push', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: userId, messages: [message] }),
-        });
+        const res = await send('push', { to: userId, messages });
         if (!res.ok) console.error('[line-webhook] push 失敗', res.status, await res.text());
         return { name, ok: res.ok, status: res.status };
       } catch (err) {
@@ -698,7 +684,7 @@ async function handlePush(req: Request): Promise<Response> {
       }
     })
   );
-  return jsonResponse({ results }, results.every((r) => r.ok) ? 200 : 502);
+  return jsonResponse({ results, picks: cards?.report ?? [] }, results.every((r) => r.ok) ? 200 : 502);
 }
 
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */

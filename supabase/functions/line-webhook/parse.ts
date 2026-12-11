@@ -1,4 +1,6 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
+import { foodNearHome, type FoodKind } from './food.ts';
+import type { OutingStep } from './cards.ts';
 import type { SuggestKind } from './suggest.ts';
 
 export type Method = 'card' | 'account' | 'own';
@@ -23,21 +25,35 @@ export type Parsed =
   | { type: 'undo' }
   | { type: 'month' }
   | { type: 'balance' }
-  | { type: 'suggest'; kind: SuggestKind };
+  | { type: 'outing'; step: OutingStep };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
+
+const go = (k: SuggestKind): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [] } });
+const food = (c: FoodKind): Parsed => ({ type: 'outing', step: foodNearHome(c) });
 
 const COMMANDS: Record<string, Parsed> = {
   記帳: { type: 'form' },
   復原: { type: 'undo' },
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
-  去哪玩: { type: 'suggest', kind: 'any' },
-  換一個: { type: 'suggest', kind: 'any' },
-  要室內的: { type: 'suggest', kind: 'in' },
-  近一點: { type: 'suggest', kind: 'near' },
-  遠一點: { type: 'suggest', kind: 'far' },
+  去哪玩: go('any'),
+  換一個: go('any'),
+  要室內的: go('in'),
+  室內的: go('in'),
+  近一點: go('near'),
+  遠一點: go('far'),
+  動態的: go('act'),
+  靜態的: go('calm'),
+  找吃的: { type: 'outing', step: { ...foodNearHome('cafe'), s: 'eat' } },
+  咖啡廳: food('cafe'),
+  火鍋: food('hotpot'),
+  中式: food('chinese'),
+  西式: food('western'),
+  日式: food('japanese'),
+  燒肉: food('bbq'),
+  甜點: food('dessert'),
 };
 
 const METHOD_WORDS = new Map(

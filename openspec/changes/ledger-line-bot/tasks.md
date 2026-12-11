@@ -46,7 +46,9 @@
 - [x] 8.2 依「換一個推薦由函式從懶人包即時挑」實作 Requirement: Member can ask for another outing suggestion。驗證：deno check 通過；deno 腳本用假 LINE、真實資料測四種按鈕與五個關鍵字、連按 34 次、下雨／強風／天氣失敗、postback 長度，以及記帳、復原、餘額、陌生人與壞簽章不受影響；部署後比對線上內容與 repo 一致
 - [x] 8.4 依「營業狀態回覆前即時查 Google 地圖」實作 Requirement: Suggested stops are checked for opening before replying：新增 `hours.ts` 與計次 RPC（`supabase/sql/dating_map_maps_usage.sql`）。驗證：45 個真實地點抽查比對；deno 腳本測歇業、公休、只有週六休、位置不符、沒寫時間、Google 故障、額度用完、沒金鑰與記帳回歸；部署後比對線上內容與 repo 一致
 - [x] 8.5 使用者把 `GOOGLE_MAPS_API_KEY` 存進 `zvomerdcsxvuymnpuvxk` 的 Edge Function secrets。驗證：在 LINE 打「換一個」，各站出現 🕒 營業時間 [after: 8.4]
-- [ ] 8.3 在手機 LINE 按四顆按鈕並打「換一個」。驗證：有回覆、地圖連結點得開、記帳照常 [after: 8.2]
+- [x] 8.6 依「推薦用 Flex 卡片呈現」實作 Requirement: Push route sends only to whitelisted members 的 `picks`／`dryRun`，並把 Requirement: Member can ask for another outing suggestion 改成卡片、新增動態與靜態。驗證：deno check 通過；115 項 deno 測試（假 LINE、假 Google、假天氣、真實資料庫）含卡片格式、postback 長度與記帳回歸；部署後比對線上內容與 repo 一致、`dryRun` 回 valid、實際傳一張給阿康
+- [x] 8.7 依「找吃的即時查 Google，不寫進資料庫」實作 Requirement: Member can find a place to eat nearby。驗證：同 8.6，另用真實資料抽查七種類型、額度用完與 Google 故障
+- [ ] 8.3 在手機 LINE 按卡片四顆按鈕、挑類型、找吃的，並打「換一個」。驗證：有回覆、地圖點得開、記帳照常 [after: 8.6, 8.7]
 
 ## 5. 文件
 
