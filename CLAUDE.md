@@ -178,6 +178,14 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
 - LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…"}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字。目前只傳阿康。**LINE 那則就是完整推薦**（站序、交通、花費、備案、新地點地址），不叫人去看 Gmail 或網頁；唯一的網址是每站與新地點下一行的 `https://maps.google.com/?q=lat,lng`（座標取自資料庫）
 
+**📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/changes/line-reminder-helper/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。
+
+- 指令：`記 12/15 還書`、`記 明天 還書｜記得帶書`（`｜` 後面是當天優先用的句子）、`記 每年 3/1 繳年費`、`提醒`（列出並按按鈕完成，完成＝刪除資料列）、`句子 <內容>`（存進句庫）、`句子`（剩幾句可用）。`記` 後面要有空白，不會跟 `記帳` 衝突
+- 每天 7:50 推播一則，內容有天氣、今天與明天的事、過期 7 天內沒做的、7 天後的年度日子，加一句話和「複製」按鈕；**只傳給主人，不會自動傳給別人**。句子用過 30 天內不重複，一天用一句，所以句庫至少要 30 句
+- 資料在 adventure-map 的 `dating_map_reminders`／`dating_map_reminder_phrases`／`dating_map_reminder_runs`，**網頁密碼讀不到**：沒有 policy、撤回 anon 權限，只能用 `dating_map_reminder_*` RPC 加獨立密鑰。密鑰在 Vault `line_reminder_key`，同值設在舊專案 secret `LINE_REMINDER_KEY`，換密鑰兩邊要一起改。RPC 原始碼在 `supabase/sql/line_reminders_rpc.sql`
+- 排程是 adventure-map 的 `pg_cron`：`line-reminder-morning`（UTC 23:50）與 `line-reminder-morning-retry`（UTC 00:00，沒送成才補）。停用：`select cron.unschedule('line-reminder-morning'), cron.unschedule('line-reminder-morning-retry');`。查結果看 `net._http_response` 與 `dating_map_reminder_runs`
+- **提醒與句子是私人內容**：repo 公開，不要寫進程式、migration、`openspec/`、文件或 commit 訊息，舉例一律用「還書」這類虛構內容；批次加句子直接用 SQL 寫進資料庫
+
 **旅行成就**（「🏆 成就」分頁，清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)，MIT）：
 
 | 資料表 | 內容 |
@@ -469,5 +477,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-12-11（每週去哪玩排程＋LINE 推播＋換一個）
+- **最後更新**：2026-12-11（每週去哪玩排程＋LINE 推播＋換一個、LINE 個人提醒）
 - **已知問題**：每週去哪玩的雲端環境還連不上 `sldo.gov.taipei`（士林官邸）與 `www.bella.tw`，這兩處的活動與店家無法核對

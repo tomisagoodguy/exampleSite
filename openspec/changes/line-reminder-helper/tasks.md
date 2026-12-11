@@ -20,6 +20,6 @@
 ## 4. 上線
 
 - [ ] 4.1 確認 `suggest.ts` 與 `hours.ts` 的未提交修改已由原工作處理完，設定 `LINE_REMINDER_KEY`、`LINE_REMINDER_OWNER` 並部署；使用者到 LINE 後台確認推播額度。驗證：線上函式內容與 repo 一致，`/push` 壞密碼、`/liff` 無 origin、webhook 壞簽章仍是 403 [after: 3.3]
-- [ ] 4.2 使用者在手機私訊試 `記`、`提醒`、`句子`，再手動觸發一次 `/remind`。驗證：只有主人收到一則、複製後能貼上修改、同一天再觸發回 `already`；測試資料由使用者按按鈕清掉 [after: 4.1]
+- [x] 4.2 使用者在手機私訊試 `記`、`提醒`、`句子`，再手動觸發一次 `/remind`。驗證：只有主人收到一則、複製後能貼上修改、同一天再觸發回 `already`；測試資料由使用者按按鈕清掉 [after: 4.1]
 - [ ] 4.3 使用者同意後啟用 `pg_cron`、`pg_net`，建立 UTC 23:50 與 00:00 兩個 job，密鑰從 Vault 讀。驗證：隔天早上查 `cron.job_run_details` 與 `dating_map_reminder_runs`，7:50 送出一則，8:00 那次沒有再送 [after: 4.2]
-- [ ] 4.4 更新 CLAUDE.md：指令、獨立密鑰、排程、停用方式，以及私人內容不進 repo。驗證：內容審閱，Grep repo 沒有密鑰值，例子都是虛構的 [after: 4.3]
+- [x] 4.4 更新 CLAUDE.md：指令、獨立密鑰、排程、停用方式，以及私人內容不進 repo。驗證：內容審閱，Grep repo 沒有密鑰值，例子都是虛構的 [after: 4.3]
