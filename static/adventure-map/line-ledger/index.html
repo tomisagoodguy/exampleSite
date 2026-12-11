@@ -38,7 +38,7 @@
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html { color-scheme: light dark; }
+  html { color-scheme: light dark; -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
     background: var(--adv-paper);
@@ -46,24 +46,31 @@
     font-family: "Huninn", "PingFang TC", "Microsoft JhengHei", sans-serif;
     font-size: 16px;
   }
-  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 112px; }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-  h1 { margin: 0; font-size: 22px; font-weight: 400; }
-  #payer { color: var(--adv-muted); font-size: 14px; }
-  section { margin-top: 18px; }
-  .label { display: block; margin-bottom: 8px; color: var(--adv-muted); font-size: 14px; }
+  main { max-width: 480px; margin: 0 auto; padding: 10px 16px calc(84px + env(safe-area-inset-bottom)); }
+  /* 標題跟上方分頁重複，只留給報讀軟體，省下的高度讓表單一個畫面放得下 */
+  h1 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  #payer { margin-left: auto; }
+  section { margin-top: 10px; }
+  .label { display: block; margin-bottom: 4px; color: var(--adv-muted); font-size: 14px; line-height: 20px; }
+  .label-row { display: flex; align-items: center; gap: 10px; color: var(--adv-muted); font-size: 14px; }
+  .label-row .label { margin: 0; }
   input {
     width: 100%;
-    min-height: 48px;
-    padding: 10px 14px;
+    min-width: 0;
+    min-height: 46px;
+    padding: 8px 12px;
     border: 2px solid var(--adv-ink);
     border-radius: 16px;
     background: var(--adv-card);
     color: var(--adv-ink);
     font: inherit;
   }
-  .amount { display: flex; gap: 8px; }
-  #amount { flex: 1; min-width: 0; font-size: 28px; }
+  /* iOS 的日期欄有自己的最小寬度，不拿掉原生外觀會撐出畫面 */
+  #date { -webkit-appearance: none; appearance: none; max-width: 100%; }
+  #date::-webkit-date-and-time-value { margin: 0; text-align: left; }
+  .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .amount { display: flex; gap: 8px; margin-top: 4px; }
+  #amount { flex: 1; padding-block: 4px; font-size: 26px; }
   #plus {
     flex: none;
     width: 64px;
@@ -74,17 +81,20 @@
     font: inherit;
     font-size: 26px;
   }
-  #total { min-height: 20px; margin: 6px 2px 0; color: var(--adv-muted); font-size: 14px; }
-  .chips { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  #methods { grid-template-columns: repeat(3, 1fr); }
+  #total { color: var(--adv-ink); }
+  .chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #categories, #methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .chip {
-    min-height: 48px;
-    padding: 8px 6px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 4px;
     border: 2px solid var(--adv-line);
     border-radius: 16px;
     background: var(--adv-card);
     color: var(--adv-ink);
     font: inherit;
+    font-size: 15px;
+    overflow-wrap: anywhere;
   }
   .chip[aria-checked="true"] {
     border-color: var(--adv-ink);
@@ -92,16 +102,16 @@
     color: var(--adv-on-flat);
     box-shadow: 0 3px 0 var(--adv-drop);
   }
-  #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   #tabs .chip[aria-checked="true"] { background: var(--adv-coral); }
   #ideas .chip { min-height: 56px; }
   .hint { margin: 0 2px 12px; color: var(--adv-muted); font-size: 14px; line-height: 1.6; }
-  .drink { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 8px; }
+  .drink { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-left: auto; color: var(--adv-ink); font-size: 15px; }
   .drink input { width: 24px; min-height: 24px; height: 24px; accent-color: var(--adv-coral); }
   footer {
     position: fixed;
     inset: auto 0 0;
-    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
     background: var(--adv-paper);
     border-top: 2px solid var(--adv-line);
   }
@@ -109,7 +119,7 @@
     display: block;
     width: 100%;
     max-width: 448px;
-    min-height: 54px;
+    min-height: 50px;
     margin: 0 auto;
     border: 3px solid var(--adv-ink);
     border-radius: 18px;
@@ -119,7 +129,7 @@
     font-size: 18px;
   }
   #submit:disabled { background: var(--adv-chip); color: var(--adv-muted); border-color: var(--adv-line); }
-  #status { margin-top: 18px; white-space: pre-line; line-height: 1.6; }
+  #status { margin: 10px 0 0; white-space: pre-line; line-height: 1.6; }
   #status.is-error { color: var(--adv-danger); }
   #status.is-ok { color: var(--adv-green); }
   [hidden] { display: none !important; }
@@ -127,10 +137,7 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1 id="title">📝 記一筆</h1>
-    <span id="payer"></span>
-  </header>
+  <h1 id="title">📝 記一筆</h1>
 
   <div id="tabs" role="radiogroup" aria-label="要做什麼" hidden></div>
 
@@ -144,29 +151,36 @@
       <div class="chips" id="kinds" role="radiogroup" aria-label="種類"></div>
     </section>
     <section>
-      <label class="label" for="amount">金額</label>
+      <div class="label-row">
+        <label class="label" for="amount">金額</label>
+        <span id="total"></span>
+        <span id="payer"></span>
+      </div>
       <div class="amount">
         <input id="amount" type="text" inputmode="numeric" autocomplete="off" placeholder="0">
         <button id="plus" type="button" aria-label="再加一個金額">＋</button>
       </div>
-      <p id="total"></p>
     </section>
     <section class="only-expense">
-      <span class="label" id="category-label">分類</span>
+      <div class="label-row">
+        <span class="label" id="category-label">分類</span>
+        <label class="drink"><input id="drink" type="checkbox"> 🧋 寶寶的飲料</label>
+      </div>
       <div class="chips" id="categories" role="radiogroup" aria-labelledby="category-label"></div>
-      <label class="drink"><input id="drink" type="checkbox"> 🧋 寶寶的飲料</label>
     </section>
     <section class="only-expense">
       <span class="label" id="method-label">付款方式</span>
       <div class="chips" id="methods" role="radiogroup" aria-labelledby="method-label"></div>
     </section>
-    <section>
-      <label class="label" for="date">日期</label>
-      <input id="date" type="date">
-    </section>
-    <section>
-      <label class="label" for="note">備註（可不填）</label>
-      <input id="note" type="text" maxlength="60" autocomplete="off" placeholder="例如：午餐">
+    <section class="pair">
+      <div>
+        <label class="label" for="date">日期</label>
+        <input id="date" type="date">
+      </div>
+      <div>
+        <label class="label" for="note">備註（可不填）</label>
+        <input id="note" type="text" maxlength="60" autocomplete="off" placeholder="例如：午餐">
+      </div>
     </section>
   </form>
 
@@ -337,7 +351,6 @@
   function showTab() {
     const idea = IDEAS[state.tab];
     $('title').textContent = idea ? idea.title : '📝 記一筆';
-    $('payer').hidden = Boolean(idea);
     $('form').hidden = Boolean(idea);
     $('bar').hidden = Boolean(idea);
     $('ideas').hidden = !idea;
