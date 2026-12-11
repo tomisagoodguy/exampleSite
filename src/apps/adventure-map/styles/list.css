@@ -2846,6 +2846,8 @@ button.adv-ach-place small {
 /* 回顧：一塊一張卡；桌面兩欄 */
 .adv-ledger-review {
   display: grid;
+  /* 沒寫欄寬時會被最寬的內容撐開，402px 手機右邊被切掉 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
