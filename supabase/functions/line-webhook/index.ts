@@ -1,6 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
+import { suggest, SUGGEST_LABEL, type SuggestKind, type SuggestRequest } from './suggest.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -38,6 +39,14 @@ interface Postback {
   p?: Method;
 }
 
+/** 出遊推薦的按鈕：k 要哪一種、km 目前這條的距離、x 看過的懶人包。跟帳無關，不限誰按 */
+interface SuggestStep {
+  s: 'go';
+  k: SuggestKind;
+  km?: number;
+  x: number[];
+}
+
 type ExpenseStep = Postback & { m: string; a: number; n: string; d: string };
 /** drink 只有表單會帶；沒帶時由 RPC 依分類判斷 */
 type CompleteStep = ExpenseStep & { c: string; p: Method; drink?: boolean };
@@ -67,6 +76,7 @@ const FORM_ORIGIN = 'https://tomisagoodguy.github.io';
 const PAGE = 1000;
 /** LINE 單則文字上限 5000 字，留一點餘裕 */
 const PUSH_TEXT_MAX = 4500;
+const PUSH_GUIDES_MAX = 10;
 const FAILURE_TEXT = '⚠️ 沒有成功，請再試一次或到網頁操作';
 
 const money = (n: number) => `$${n.toLocaleString('en-US')}`;
@@ -156,7 +166,7 @@ async function reply(replyToken: string, text: string, items?: QuickReplyItem[])
   if (!res.ok) console.error('[line-webhook] reply 失敗', res.status, await res.text());
 }
 
-function button(label: string, data: Postback): QuickReplyItem {
+function button(label: string, data: Postback | SuggestStep): QuickReplyItem {
   const short = Array.from(label).slice(0, LABEL_MAX).join('');
   return {
     type: 'action',
@@ -344,12 +354,35 @@ async function onText(
   const parsed = parseText(text, today);
   if (!parsed) return;
 
+  if (parsed.type === 'suggest') {
+    await replySuggestion(replyToken, actor, { kind: parsed.kind, shown: [] });
+    return;
+  }
+
   const db = dbFor(actor);
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
   if (parsed.type === 'month') await replyMonth(db, replyToken, today);
   if (parsed.type === 'balance') await replyBalance(db, replyToken, today);
+}
+
+function suggestButtons(shown: number[], km?: number): QuickReplyItem[] {
+  return (Object.keys(SUGGEST_LABEL) as SuggestKind[]).map((k) =>
+    button(SUGGEST_LABEL[k], { s: 'go', k, ...(km == null ? {} : { km }), x: shown })
+  );
+}
+
+async function replySuggestion(replyToken: string, actor: string, req: SuggestRequest): Promise<void> {
+  const { text, next } = await suggest(dbFor(actor), req);
+  await reply(replyToken, text, suggestButtons(next.shown, next.km));
+}
+
+const isGuideIds = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((id) => Number.isInteger(id) && id > 0);
+
+function isSuggestStep(data: Postback | SuggestStep): data is SuggestStep {
+  return data.s === 'go' && Object.hasOwn(SUGGEST_LABEL, data.k) && isGuideIds(data.x);
 }
 
 function isExpenseStep(data: Postback): data is ExpenseStep {
@@ -362,7 +395,15 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const data = JSON.parse(raw) as Postback;
+  const data = JSON.parse(raw) as Postback | SuggestStep;
+  if (isSuggestStep(data)) {
+    await replySuggestion(replyToken, actor, {
+      kind: data.k,
+      km: typeof data.km === 'number' ? data.km : undefined,
+      shown: data.x,
+    });
+    return;
+  }
   if (data.w !== actor) return;
 
   if (data.s === 'no') {
@@ -573,7 +614,10 @@ async function isPassphrase(given: string): Promise<boolean> {
   return a.reduce((diff, byte, i) => diff | (byte ^ b[i]), 0) === 0;
 }
 
-/** 雲端排程用的推播：密碼同網頁，收件人只能是 LINE_USER_MAP 裡的名字，不接受任意 userId */
+/**
+ * 雲端排程用的推播：密碼同網頁，收件人只能是 LINE_USER_MAP 裡的名字，不接受任意 userId。
+ * 帶 guides（這則推薦過的懶人包 id，可以是空陣列）就附「換一個」按鈕
+ */
 async function handlePush(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
@@ -585,9 +629,9 @@ async function handlePush(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  let body: { to?: unknown; text?: unknown };
+  let body: { to?: unknown; text?: unknown; guides?: unknown };
   try {
-    body = (await req.json()) as { to?: unknown; text?: unknown };
+    body = (await req.json()) as { to?: unknown; text?: unknown; guides?: unknown };
   } catch {
     return jsonResponse({ error: 'invalid' }, 400);
   }
@@ -598,6 +642,11 @@ async function handlePush(req: Request): Promise<Response> {
   if (!text || text.length > PUSH_TEXT_MAX || !names.length || targets.length !== names.length) {
     return jsonResponse({ error: 'invalid' }, 400);
   }
+  const guides = body.guides;
+  if (guides !== undefined && (!isGuideIds(guides) || guides.length > PUSH_GUIDES_MAX)) {
+    return jsonResponse({ error: 'invalid' }, 400);
+  }
+  const message = { type: 'text', text, ...(guides ? { quickReply: { items: suggestButtons(guides) } } : {}) };
 
   const results = await Promise.all(
     targets.map(async ([userId, name]) => {
@@ -605,7 +654,7 @@ async function handlePush(req: Request): Promise<Response> {
         const res = await fetch('https://api.line.me/v2/bot/message/push', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: userId, messages: [{ type: 'text', text }] }),
+          body: JSON.stringify({ to: userId, messages: [message] }),
         });
         if (!res.ok) console.error('[line-webhook] push 失敗', res.status, await res.text());
         return { name, ok: res.ok, status: res.status };

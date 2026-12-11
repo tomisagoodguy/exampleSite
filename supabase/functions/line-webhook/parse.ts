@@ -1,4 +1,5 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
+import type { SuggestKind } from './suggest.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -21,7 +22,8 @@ export type Parsed =
   | { type: 'form' }
   | { type: 'undo' }
   | { type: 'month' }
-  | { type: 'balance' };
+  | { type: 'balance' }
+  | { type: 'suggest'; kind: SuggestKind };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -31,6 +33,11 @@ const COMMANDS: Record<string, Parsed> = {
   復原: { type: 'undo' },
   這個月: { type: 'month' },
   餘額: { type: 'balance' },
+  去哪玩: { type: 'suggest', kind: 'any' },
+  換一個: { type: 'suggest', kind: 'any' },
+  要室內的: { type: 'suggest', kind: 'in' },
+  近一點: { type: 'suggest', kind: 'near' },
+  遠一點: { type: 'suggest', kind: 'far' },
 };
 
 const METHOD_WORDS = new Map(

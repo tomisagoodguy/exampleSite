@@ -202,6 +202,35 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 - **WHEN** the passphrase is correct and `to` is `["阿康"]`
 - **THEN** only 阿康 receives the text and the response is 200 with `ok` true
 
+### Requirement: Member can ask for another outing suggestion
+
+The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `換一個`, `要室內的`, `近一點` or `遠一點`, or taps the matching quick reply button. The reply SHALL contain the weekend weather at the destination, every stop with a map link when it has coordinates, and a reminder that opening hours were not checked. It SHALL NOT write to the database. A push with `guides` SHALL carry the same four buttons.
+
+#### Scenario: Tap for another one
+
+- **WHEN** a member taps 🔄 換一個 under a suggestion
+- **THEN** the reply is a guide not yet shown in that chain of buttons, with the four buttons attached
+
+#### Scenario: Rainy weekend
+
+- **WHEN** the destination has a rain chance of 60% or more on both days
+- **THEN** only guides with at least half of their stops indoors are suggested
+
+#### Scenario: Weather unavailable
+
+- **WHEN** the forecast cannot be fetched
+- **THEN** a mostly indoor guide is suggested and the reply says the weather was not found
+
+#### Scenario: Risky routes
+
+- **WHEN** a guide mentions permits, rope climbing or river tracing
+- **THEN** it is never suggested
+
+#### Scenario: Expense text is unaffected
+
+- **WHEN** a member sends `換一個 120`
+- **THEN** it is handled as an expense
+
 ### Requirement: Rich menu gives a permanent entry
 
 The one-on-one chat with the bot SHALL show a rich menu with four areas: 記一筆 opening `https://liff.line.me/<LINE_LIFF_ID>`, 帳本 opening the same link with `?view=book`, and 餘額, 復原 each sending that exact text. Recording from this chat SHALL NOT notify the other member and SHALL NOT use push messages.

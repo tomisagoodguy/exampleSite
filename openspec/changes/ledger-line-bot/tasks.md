@@ -43,6 +43,8 @@
 ## 8. 出遊推薦推播
 
 - [x] 8.1 依「每週出遊推薦走獨立的推播路由」實作 Requirement: Push route sends only to whitelisted members。驗證：deno check 通過；部署後實測無密碼與錯密碼 403、陌生人與空字 400、傳給阿康 200，webhook 壞簽章與 `/liff` 無 origin 仍是 403
+- [x] 8.2 依「換一個推薦由函式從懶人包即時挑」實作 Requirement: Member can ask for another outing suggestion。驗證：deno check 通過；deno 腳本用假 LINE、真實資料測四種按鈕與五個關鍵字、連按 34 次、下雨／強風／天氣失敗、postback 長度，以及記帳、復原、餘額、陌生人與壞簽章不受影響；部署後比對線上內容與 repo 一致
+- [ ] 8.3 在手機 LINE 按四顆按鈕並打「換一個」。驗證：有回覆、地圖連結點得開、記帳照常 [after: 8.2]
 
 ## 5. 文件
 
