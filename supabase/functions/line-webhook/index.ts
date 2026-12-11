@@ -19,6 +19,7 @@ interface QuickReplyItem {
   type: 'action';
   action:
     | { type: 'postback'; label: string; data: string; displayText: string }
+    | { type: 'message'; label: string; text: string }
     | { type: 'uri'; label: string; uri: string };
 }
 
@@ -133,12 +134,20 @@ function dbFor(actor: string): SupabaseClient {
   });
 }
 
-/** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先 */
-function withFormButton(items: QuickReplyItem[] = []): QuickReplyItem[] {
+/** 臨時想出門或吃東西也從同一排按鈕開始；text 是 parse.ts 的指令 */
+const IDEA_BUTTONS: QuickReplyItem[] = [
+  { type: 'action', action: { type: 'message', label: '🗺️ 去哪玩', text: '去哪玩' } },
+  { type: 'action', action: { type: 'message', label: '🍴 找吃的', text: '找吃的' } },
+];
+
+/** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
+function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyItem[] {
+  if (items.length >= QUICK_REPLY_MAX) return items;
   const liffId = Deno.env.get('LINE_LIFF_ID');
-  if (!liffId || items.length >= QUICK_REPLY_MAX) return items;
-  const uri = `https://liff.line.me/${liffId}`;
-  return [...items, { type: 'action', action: { type: 'uri', label: '📝 記一筆', uri } }];
+  const form: QuickReplyItem[] = liffId
+    ? [{ type: 'action', action: { type: 'uri', label: '📝 記一筆', uri: `https://liff.line.me/${liffId}` } }]
+    : [];
+  return [...items, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)];
 }
 
 async function reply(replyToken: string, text: string, items?: QuickReplyItem[]): Promise<void> {
@@ -151,7 +160,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
     console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
     return;
   }
-  const quick = withFormButton(items);
+  const quick = withEntryButtons(items ?? [], message.type === 'flex');
   const res = await fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

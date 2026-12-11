@@ -173,6 +173,8 @@ When a database or configuration failure stops a save, undo, or query, the bot S
 
 When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member SHALL carry a quick reply button labelled 📝 記一筆 that opens `https://liff.line.me/<LINE_LIFF_ID>`, and the text `記帳` SHALL be answered with that button. Replies that already show a category or payment menu SHALL keep their menu and SHALL NOT exceed 13 buttons. The same link SHALL work when pinned as a group announcement.
 
+Text replies with at most one other button SHALL also carry 🗺️ 去哪玩 and 🍴 找吃的 quick replies that send `去哪玩` and `找吃的`. Cards and category or payment menus SHALL NOT carry these two.
+
 #### Scenario: Open from a command
 
 - **WHEN** a member sends `記帳`
@@ -182,6 +184,35 @@ When the secret `LINE_LIFF_ID` is set, every bot reply to a whitelisted member S
 
 - **WHEN** a member sends `餘額`
 - **THEN** the balance reply also has the 📝 記一筆 button
+
+#### Scenario: Outing buttons after a balance query
+
+- **WHEN** a member sends `餘額`
+- **THEN** the reply also has 🗺️ 去哪玩 and 🍴 找吃的 buttons
+
+#### Scenario: Menu stays focused
+
+- **WHEN** the bot asks for a category
+- **THEN** the reply has no 🗺️ 去哪玩 or 🍴 找吃的 button
+
+### Requirement: Form page offers outing and food requests
+
+The form page SHALL show the tabs 💰 記帳, 🗺️ 去哪玩 and 🍴 找吃的, opening on 記帳. Choosing an option in the other two tabs SHALL send its command text to the chat as the member and close the page, so the bot replies with a card. Switching tabs SHALL keep an unfinished entry. When the page cannot send to a chat, it SHALL stay open and tell the member which text to type.
+
+#### Scenario: Ask for hotpot
+
+- **WHEN** a member opens the page from the chat and taps 🍴 找吃的 then 🍲 火鍋
+- **THEN** `火鍋` is sent to the chat, the page closes, and the bot replies with nearby places
+
+#### Scenario: Unfinished entry is kept
+
+- **WHEN** a member types an amount, opens 🗺️ 去哪玩, and returns to 💰 記帳
+- **THEN** the amount is still there
+
+#### Scenario: Opened outside a chat
+
+- **WHEN** a member taps 🍲 火鍋 with the page open in an external browser
+- **THEN** the page stays open and says to type `火鍋` in the LINE chat
 
 ### Requirement: Push route sends only to whitelisted members
 

@@ -92,6 +92,10 @@
     color: var(--adv-on-flat);
     box-shadow: 0 3px 0 var(--adv-drop);
   }
+  #tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #tabs .chip[aria-checked="true"] { background: var(--adv-coral); }
+  #ideas .chip { min-height: 56px; }
+  .hint { margin: 0 2px 12px; color: var(--adv-muted); font-size: 14px; line-height: 1.6; }
   .drink { display: flex; align-items: center; gap: 10px; min-height: 48px; margin-top: 8px; }
   .drink input { width: 24px; min-height: 24px; height: 24px; accent-color: var(--adv-coral); }
   footer {
@@ -124,9 +128,16 @@
 <body>
 <main>
   <header>
-    <h1>📝 記一筆</h1>
+    <h1 id="title">📝 記一筆</h1>
     <span id="payer"></span>
   </header>
+
+  <div id="tabs" role="radiogroup" aria-label="要做什麼" hidden></div>
+
+  <section id="ideas" hidden>
+    <p class="hint" id="idea-hint"></p>
+    <div class="chips" id="idea-list"></div>
+  </section>
 
   <form id="form" hidden>
     <section>
@@ -182,8 +193,42 @@
     { key: 'own', label: '👛 自己付' },
   ];
 
+  const TABS = [
+    { key: 'ledger', label: '💰 記帳' },
+    { key: 'go', label: '🗺️ 去哪玩' },
+    { key: 'eat', label: '🍴 找吃的' },
+  ];
+  /** 選了就把 text 傳進聊天室，由 bot 回卡片；text 要跟 line-webhook/parse.ts 的 COMMANDS 一致 */
+  const IDEAS = {
+    go: {
+      title: '🗺️ 去哪玩',
+      hint: '幫你挑一條適合這個週末天氣的行程',
+      options: [
+        { label: '🎲 隨便挑', text: '去哪玩' },
+        { label: '☔ 室內的', text: '室內的' },
+        { label: '🚇 近一點', text: '近一點' },
+        { label: '🧳 遠一點', text: '遠一點' },
+        { label: '🏃 動態的', text: '動態的' },
+        { label: '🛋 靜態的', text: '靜態的' },
+      ],
+    },
+    eat: {
+      title: '🍴 找吃的',
+      hint: '找士林站附近現在還有開的店，一次 3 家',
+      options: [
+        { label: '☕ 咖啡廳', text: '咖啡廳' },
+        { label: '🍲 火鍋', text: '火鍋' },
+        { label: '🥢 中式', text: '中式' },
+        { label: '🍝 西式', text: '西式' },
+        { label: '🍣 日式', text: '日式' },
+        { label: '🍖 燒肉', text: '燒肉' },
+        { label: '🍰 甜點', text: '甜點' },
+      ],
+    },
+  };
+
   const $ = (id) => document.getElementById(id);
-  const state = { kind: 'expense', name: '', category: null, method: null, idToken: '', requestIds: {}, saving: false, drinkTouched: false };
+  const state = { tab: 'ledger', kind: 'expense', name: '', category: null, method: null, idToken: '', requestIds: {}, saving: false, drinkTouched: false };
 
   function setStatus(text, kind) {
     const el = $('status');
@@ -224,7 +269,7 @@
     $('submit').disabled = state.saving || amount === null || !chosen || !$('date').value;
   }
 
-  function renderChoices(mount, options, field) {
+  function renderChoices(mount, options, field, onChange = refresh) {
     mount.replaceChildren(...options.map((option) => {
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -237,7 +282,7 @@
         // 跟網頁一樣：選飲料甜點自動勾，手動動過就不再跟分類
         if (field === 'category' && !state.drinkTouched) $('drink').checked = option.key === 'cafe';
         for (const other of mount.children) other.setAttribute('aria-checked', String(other === chip));
-        refresh();
+        onChange();
       });
       return chip;
     }));
@@ -265,18 +310,53 @@
     refresh();
   }
 
-  /** 開在聊天室時把摘要發進去並關閉；發不出去帳也已經存好，改在這裡顯示 */
-  async function finish(summary) {
+  /** 開在聊天室時把文字發進去並關閉；發不出去回 false */
+  async function sendToChat(text) {
     const type = liff.getContext()?.type;
-    if (liff.isInClient() && ['utou', 'group', 'room'].includes(type)) {
-      try {
-        await liff.sendMessages([{ type: 'text', text: summary }]);
-        liff.closeWindow();
-        return;
-      } catch (err) {
-        console.error('sendMessages 失敗', err);
-      }
+    if (!liff.isInClient() || !['utou', 'group', 'room'].includes(type)) return false;
+    try {
+      await liff.sendMessages([{ type: 'text', text }]);
+    } catch (err) {
+      console.error('sendMessages 失敗', err);
+      return false;
     }
+    liff.closeWindow();
+    return true;
+  }
+
+  async function askIdea(text) {
+    if (state.saving) return;
+    state.saving = true;
+    setStatus('傳送中…');
+    if (await sendToChat(text)) return;
+    state.saving = false;
+    setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${text}」`, 'error');
+  }
+
+  /** 切分頁不清空填到一半的帳 */
+  function showTab() {
+    const idea = IDEAS[state.tab];
+    $('title').textContent = idea ? idea.title : '📝 記一筆';
+    $('payer').hidden = Boolean(idea);
+    $('form').hidden = Boolean(idea);
+    $('bar').hidden = Boolean(idea);
+    $('ideas').hidden = !idea;
+    setStatus('');
+    if (!idea) return;
+    $('idea-hint').textContent = idea.hint;
+    $('idea-list').replaceChildren(...idea.options.map(({ label, text }) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'chip';
+      chip.textContent = label;
+      chip.addEventListener('click', () => askIdea(text));
+      return chip;
+    }));
+  }
+
+  /** 發不進聊天室時帳也已經存好，改在這裡顯示 */
+  async function finish(summary) {
+    if (await sendToChat(summary)) return;
     setStatus(`${summary}\n已記下，可以再記一筆`, 'ok');
     resetForm();
   }
@@ -348,6 +428,7 @@
 
     state.name = data.name;
     $('date').value = todayInTaipei();
+    renderChoices($('tabs'), TABS, 'tab', showTab);
     renderChoices($('kinds'), KINDS, 'kind');
     renderChoices($('categories'), data.categories.map((c) => ({ key: c.key, label: `${c.emoji} ${c.label}` })), 'category');
     renderChoices($('methods'), METHODS, 'method');
@@ -363,9 +444,8 @@
     });
     $('form').addEventListener('submit', submit);
 
-    $('form').hidden = false;
-    $('bar').hidden = false;
-    setStatus('');
+    $('tabs').hidden = false;
+    showTab();
     refresh();
   }
 
