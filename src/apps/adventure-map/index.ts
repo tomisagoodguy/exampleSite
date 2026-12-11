@@ -1,5 +1,3 @@
-import './styles/map.css';
-import './styles/list.css';
 import {
   CATEGORY_CONFIG,
   colorToFade,
@@ -45,8 +43,10 @@ import {
 } from './ui';
 import { BankData, PersonalSpend, PlaceEntry } from '../../shared/types';
 import { geocodePlace, lookupArea } from './geocode';
-import { openTripMap, TripStop } from './tripmap';
-import { renderLedger, endLedgerPick, openExpenseModal, openLedgerCategoryModal, openLedgerHistoryModal, LedgerState, currentMonth, localDate } from './ledger';
+// 行程地圖（含 Leaflet）與公帳是整包裡最大的兩塊，打開頁面時用不到：改成用到才載入，第一次打開快一點
+import type { TripStop } from './tripmap';
+import type { LedgerState } from './ledger';
+import { currentMonth, localDate } from './dates';
 import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
@@ -120,6 +120,30 @@ function readAchBook(): AchievementBook {
   return 'travel';
 }
 
+
+type LedgerModule = typeof import('./ledger');
+let ledgerModule: LedgerModule | null = null;
+let ledgerLoading: Promise<LedgerModule> | null = null;
+
+/** 公帳程式只載一次；失敗時清掉，下次再試 */
+function loadLedgerModule(): Promise<LedgerModule> {
+  ledgerLoading ??= import('./ledger').then(
+    (mod) => (ledgerModule = mod),
+    (err) => {
+      ledgerLoading = null;
+      throw err;
+    }
+  );
+  return ledgerLoading;
+}
+
+/** 弱網路下載不到分包時提示，不讓按鈕看起來沒反應 */
+function chunkFailed(err: unknown): null {
+  console.error('載入程式失敗', err);
+  showToast('載入失敗，請檢查網路再試一次');
+  return null;
+}
+
 class DatingMapApp {
   private allPlaces: PlaceEntry[] = [];
   private guides: Guide[] = [];
@@ -135,6 +159,7 @@ class DatingMapApp {
   /** 銀行對帳單整理的交易與餘額；null＝讀取失敗 */
   private bank: BankData | null = { tx: [], balances: [] };
   private ledgerState: LedgerState = { month: currentMonth(), view: 'list' };
+  private ledgerPanelPending = false;
   private currentCat: string = 'all';
   private currentAttr: AttrFilter = { region: 'all', rainOnly: false };
   private currentSearch: string = '';
@@ -173,6 +198,7 @@ class DatingMapApp {
     this.setupRealtime();
     this.setupSearch();
     this.setupBackToTop();
+    this.setupTabbarAutoHide();
     this.setupPullToRefresh();
     this.setupIntro();
     setupPhotoViewer();
@@ -587,6 +613,24 @@ class DatingMapApp {
         onDelete: (t) => this.deleteTrip(t),
       }
     );
+    this.renderLedgerPanel();
+  }
+
+  /**
+   * 公帳分頁：程式還沒載完就先跳過、載完再補畫。第一次 renderAll 就會開始載，
+   * 畫面先出來、公帳在背景補上，點「💰 記帳」時通常已經好了
+   */
+  private renderLedgerPanel() {
+    if (!ledgerModule) {
+      if (!this.ledgerPanelPending) {
+        this.ledgerPanelPending = true;
+        loadLedgerModule()
+          .then(() => this.renderLedgerPanel(), chunkFailed)
+          .finally(() => (this.ledgerPanelPending = false));
+      }
+      return;
+    }
+    const { renderLedger } = ledgerModule;
     renderLedger(this.ledger, this.allPlaces, this.trips, this.ledgerBalances, this.personalSpend, this.bank, this.ledgerState, {
       onAdd: (preset) => this.addExpense(preset),
       onEdit: (e) => this.editExpense(e),
@@ -653,7 +697,9 @@ class DatingMapApp {
       showToast('讀不到改帳紀錄');
       return;
     }
-    openLedgerHistoryModal(history, this.ledger, this.allPlaces, this.trips, async (historyId) => {
+    const ledgerMod = await loadLedgerModule().catch(chunkFailed);
+    if (!ledgerMod) return;
+    ledgerMod.openLedgerHistoryModal(history, this.ledger, this.allPlaces, this.trips, async (historyId) => {
       const id = await this.withPassphrase((pw) => restoreExpense(pw, historyId));
       if (id === null) return false;
       // 跳到復原那筆所在的月份
@@ -674,7 +720,9 @@ class DatingMapApp {
 
   private async addExpense(preset?: Partial<LedgerInput>) {
     const identity = await this.ensureIdentity();
-    const result = await openExpenseModal({
+    const ledgerMod = await loadLedgerModule().catch(chunkFailed);
+    if (!ledgerMod) return;
+    const result = await ledgerMod.openExpenseModal({
       preset,
       identity,
       places: this.allPlaces,
@@ -711,7 +759,9 @@ class DatingMapApp {
       console.error('讀取改帳紀錄失敗', err);
       return [];
     });
-    const result = await openExpenseModal({
+    const ledgerMod = await loadLedgerModule().catch(chunkFailed);
+    if (!ledgerMod) return;
+    const result = await ledgerMod.openExpenseModal({
       existing: entry,
       identity: this.identity,
       places: this.allPlaces,
@@ -739,7 +789,7 @@ class DatingMapApp {
   private async deleteExpenses(ids: number[]) {
     const confirmed = await openConfirmModal(`要刪除這 ${ids.length} 筆帳嗎？刪掉的可從「改帳紀錄」復原。`);
     if (!confirmed) return;
-    endLedgerPick();
+    ledgerModule?.endLedgerPick();
     let done = 0;
     await this.withPassphrase(async (pw) => {
       for (const id of ids.slice(done)) {
@@ -780,7 +830,7 @@ class DatingMapApp {
       return null;
     };
 
-    openLedgerCategoryModal(usage, {
+    loadLedgerModule().then((ledgerMod) => ledgerMod.openLedgerCategoryModal(usage, {
       // 預算走另一支 RPC，有變才送
       save: (key, input) =>
         apply(async (pw) => {
@@ -790,7 +840,7 @@ class DatingMapApp {
         }, '儲存失敗'),
       remove: (key) => apply((pw) => deleteLedgerCategory(pw, key), '刪除失敗（用過的分類只能隱藏）'),
       reorder: (keys) => apply((pw) => reorderLedgerCategories(pw, keys), '排序失敗'),
-    });
+    }), chunkFailed);
   }
 
   /** 這趟旅行地區裡存過、有座標的地點（依 Trip.area_prefix 比對 area） */
@@ -838,7 +888,9 @@ class DatingMapApp {
     return { flags, routes };
   }
 
-  private openTripMap(trip: Trip) {
+  private async openTripMap(trip: Trip) {
+    const tripmap = await import('./tripmap').catch(chunkFailed);
+    if (!tripmap) return;
     // 懶人包的「🔗 原文」指到這趟的介紹頁，就是這趟的各天；懶人包已依 sort_order 排好，
     // 每條各自一條路線（day），顯示的天數取標題的「Day 3 路線 A」，沒寫就是第幾條
     const url = `/adventure-map/${trip.slug}/`;
@@ -858,7 +910,7 @@ class DatingMapApp {
             : [];
         });
       });
-    openTripMap({
+    tripmap.openTripMap({
       trip,
       places: this.tripPlaces(trip),
       stops,
@@ -1093,6 +1145,36 @@ class DatingMapApp {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+
+  /**
+   * 手機底部分頁列（約 110px＋iPhone 底部安全區）往下捲時收起、往上捲就出現，清單多一截可看。
+   * 只加 class，收起的樣子與只在手機生效寫在 map.css（.adv-bar-hidden）
+   */
+  private setupTabbarAutoHide() {
+    const root = document.documentElement;
+    let lastY = window.scrollY;
+    let ticking = false;
+    const update = () => {
+      ticking = false;
+      const y = window.scrollY;
+      const dy = y - lastY;
+      // 小幅晃動不算，累積到 8px 才判斷方向
+      if (Math.abs(dy) < 8) return;
+      lastY = y;
+      // 捲到底（含 iOS 回彈）時顯示，最底下的卡片才不會被蓋住卻叫不出分頁列
+      const nearBottom = window.innerHeight + y >= root.scrollHeight - 80;
+      root.classList.toggle('adv-bar-hidden', dy > 0 && y > 120 && !nearBottom);
+    };
+    window.addEventListener(
+      'scroll',
+      () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(update);
+      },
+      { passive: true }
+    );
   }
 
   /** 頁面頂端下拉刷新，模擬原生 App 手感 */
@@ -1354,6 +1436,8 @@ class DatingMapApp {
       const place = this.allPlaces.find((p) => p.id === id);
       if (place) place.sort_order = sort_order;
     });
+    // 重畫：站序編號跟著更新，⬆️⬇️ 按鈕移動的卡片也才會換位置
+    this.renderAll();
 
     const ok = await this.withPassphrase(async (pw) => {
       for (const { id, sort_order } of changed) {

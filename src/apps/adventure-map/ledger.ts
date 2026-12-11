@@ -61,13 +61,8 @@ function money(n: number): string {
 }
 
 /** 本機日期 YYYY-MM-DD；toISOString 是 UTC，台灣早上 8 點前會變成昨天 */
-export function localDate(d = new Date()): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-export function currentMonth(): string {
-  return localDate().slice(0, 7);
-}
+import { localDate, currentMonth } from './dates';
+export { localDate, currentMonth };
 
 function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split('-').map(Number);
