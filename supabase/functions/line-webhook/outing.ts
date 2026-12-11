@@ -1,8 +1,8 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { detailText, foodMenu, foodMessage, planMessage, plansMessage, typeMenu, type Message, type OutingStep } from './cards.ts';
+import { detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, findFood, isValidCoord } from './food.ts';
-import { fetchGuide, planFor, suggest, SUGGEST_LABEL, type Plan } from './suggest.ts';
+import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
 const PICKS_MAX = 5;
 const WHY_MAX = 80;
@@ -33,6 +33,12 @@ export function isOutingStep(data: unknown): data is OutingStep {
 export async function outingMessage(db: SupabaseClient, step: OutingStep, now: Date = new Date()): Promise<Message> {
   switch (step.s) {
     case 'go':
+      if (step.k === 'multi') {
+        const trip = await suggestMulti(db, { shown: step.x, when: step.w }, now);
+        return trip
+          ? multiTripMessage(trip, step.x, step.w)
+          : { type: 'text', text: '目前還沒有多日行程懶人包，可以先傳「去哪玩」看一日行程' };
+      }
       return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w }, now), step.x, step.w);
     case 'type':
       return typeMenu(step.km, step.x, step.w);

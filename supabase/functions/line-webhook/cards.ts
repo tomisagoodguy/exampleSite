@@ -1,7 +1,20 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
 import { FOOD, FOOD_PAGE, type FoodKind, type FoodResult, type FoodStep } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
-import { isLocated, isWet, SUGGEST_LABEL, withShown, type GuideRow, type LocatedPlace, type Plan, type Stop, type SuggestKind, type SuggestWhen } from './suggest.ts';
+import {
+  isLocated,
+  isWet,
+  SUGGEST_LABEL,
+  withShown,
+  type GuideRow,
+  type LocatedPlace,
+  type MultiTrip,
+  type MultiTripDay,
+  type Plan,
+  type Stop,
+  type SuggestKind,
+  type SuggestWhen,
+} from './suggest.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式）、info 詳細、type 挑類型、eat 挑吃的、food 找店。
@@ -25,9 +38,14 @@ const C = {
 const TEXT_MAX = 4500;
 const ALT_MAX = 300;
 const NAME_MAX = 20;
+const CAROUSEL_MAX = 12;
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
+const DURATION_TEXT: Record<string, string> = { half: '半日', day: '一日', multi: '多日' };
+const SEASON_LABEL: Record<string, string> = { spring: '🌸 春', summer: '☀️ 夏', autumn: '🍁 秋', winter: '❄️ 冬' };
 
 const clip = (s: string, max: number) => (Array.from(s).length > max ? `${Array.from(s).slice(0, max - 1).join('')}…` : s);
+const seasonText = (seasons: string[] | null | undefined) =>
+  seasons?.length ? seasons.map((s) => SEASON_LABEL[s] ?? s).join('・') : '四季皆宜';
 const weekday = (date: string) => `週${WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDay()]}`;
 const dayText = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${weekday(date).slice(1)}）`;
 const mapUrl = (p: { lat: number; lng: number }) => `https://maps.google.com/?q=${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
@@ -134,7 +152,7 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
   const body: Flex[] = [
     ...(notice ? [text(notice, { size: 'xs', color: C.coral, margin: 'none' })] : []),
     text(guide.title, { weight: 'bold', size: 'xl' }),
-    text(`${dateLabel}・${guide.duration === 'half' ? '半日' : '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
+    text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),
   ];
   if (w) {
@@ -191,9 +209,94 @@ export function plansMessage(plans: Plan[], whys: (string | undefined)[], shown:
   };
 }
 
-export function typeMenu(km: number | undefined, x: number[], when: SuggestWhen = 'tmr'): Message {
-  const kinds: SuggestKind[] = ['in', 'near', 'far', 'act', 'calm', 'any'];
+function multiStopRow(s: Stop, index: number): Flex {
+  const place = isLocated(s.place) ? s.place : null;
+  return mapRow([
+    text(`${index + 1}. ${s.label}`, { weight: 'bold', size: 'md' }),
+    ...(s.time_text ? [text(s.time_text, { color: C.soft, margin: 'xs' })] : []),
+  ], place && mapUrl(place));
+}
+
+function multiDayBubble(
+  day: MultiTripDay,
+  trip: MultiTrip,
+  shown: number[],
+  index: number,
+  totalCards: number,
+  size: string,
+  when: SuggestWhen
+): Flex {
+  const { guide, weather: w, spot, date, km, dayLabel } = day;
+  const x = withShown(shown, trip.repId);
   const wf = whenField(when);
+  const last = guide.stops.map((s) => s.place).filter(isLocated).at(-1) ?? null;
+  const metaParts = [
+    dayLabel ? `🧳 ${dayLabel}` : '🧳 多日',
+    guide.region || null,
+    seasonText(trip.seasons),
+    km != null ? `離士林約 ${Math.max(1, Math.round(km))} 公里` : null,
+  ].filter(Boolean);
+
+  const body: Flex[] = [
+    ...(index === 0 && trip.notice ? [text(trip.notice, { size: 'xs', color: C.coral, margin: 'none' })] : []),
+    text(guide.title, { weight: 'bold', size: 'xl' }),
+    text(metaParts.join('・'), { color: C.soft, margin: 'sm' }),
+    ...(guide.summary ? [note(clip(guide.summary, 140), C.green)] : []),
+  ];
+  if (w && spot) {
+    const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
+    const wind = w.gust >= 50 ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
+    body.push(note(`${icon} 參考天氣（${dayText(date)}）・${spot.name}\n降雨 ${w.rainChance}%・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`));
+  }
+  body.push(line, ...guide.stops.map((s, i) => multiStopRow(s, i)), line);
+  body.push(
+    text(
+      totalCards > 1 && index === 0
+        ? `左右滑看其他天（共 ${totalCards} 張）・出發前再確認營業時間`
+        : '多日行程不預查當日營業，出發前再確認',
+      { size: 'xxs', color: C.soft, margin: 'lg' }
+    )
+  );
+
+  const fourth = last
+    ? button('🍴 找吃的', {
+        s: 'eat',
+        c: 'cafe',
+        p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))],
+        n: clip(last.name, NAME_MAX),
+        d: date,
+        o: 0,
+      }, C.sky)
+    : button('🗺️ 改看一日', { s: 'go', k: 'any', x: [], ...wf }, C.sky);
+
+  return bubble(body, [
+    button('🔄 換一趟', { s: 'go', k: 'multi', x, ...wf }),
+    button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
+    button('🎯 挑類型', { s: 'type', x, ...wf }, C.sky),
+    fourth,
+  ], size);
+}
+
+/** 多日行程卡片：同一趟多天用左右滑 Carousel，單筆多日用單張 giga 卡片 */
+export function multiTripMessage(trip: MultiTrip, shown: number[], when: SuggestWhen = 'tmr'): Message {
+  const days = trip.days.slice(0, CAROUSEL_MAX);
+  const firstTitle = days[0]?.guide.title ?? '多日行程';
+  const alt = days.length > 1
+    ? `✈️ ${firstTitle}（共 ${trip.totalDays ?? days.length} 天）`
+    : `✈️ ${firstTitle}（多日行程）`;
+  return {
+    type: 'flex',
+    altText: clip(alt, ALT_MAX),
+    contents: days.length === 1
+      ? multiDayBubble(days[0], trip, shown, 0, 1, 'giga', when)
+      : { type: 'carousel', contents: days.map((d, i) => multiDayBubble(d, trip, shown, i, days.length, 'mega', when)) },
+  };
+}
+
+export function typeMenu(km: number | undefined, x: number[], when: SuggestWhen = 'tmr'): Message {
+  const kinds: SuggestKind[] = ['in', 'near', 'far', 'act', 'calm', 'multi'];
+  const wf = whenField(when);
+  const anyBtn = button(SUGGEST_LABEL.any, { s: 'go', k: 'any', ...(km == null ? {} : { km }), x, ...wf }, C.yellow);
   const switchBtn = when === 'wknd'
     ? button('📅 改看明天', { s: 'go', k: 'any', x: [] }, C.green)
     : button('🗓️ 改看這週末', { s: 'go', k: 'any', x: [], w: 'wknd' }, C.green);
@@ -204,11 +307,22 @@ export function typeMenu(km: number | undefined, x: number[], when: SuggestWhen 
       [
         text('🎯 想要哪一種？', { weight: 'bold', size: 'lg' }),
         text(`目前看${when === 'wknd' ? '這週末' : '明天'}的天氣與營業時間`, { color: C.ink, margin: 'sm' }),
-        text('動態＝爬山、運動、動手做\n靜態＝看展、咖啡、散步', { color: C.soft, margin: 'xs' }),
+        text('動態＝爬山、運動、動手做\n靜態＝看展、咖啡、散步\n多日＝整趟過夜／離島行程', { color: C.soft, margin: 'xs' }),
       ],
-      kinds.map((k) => button(SUGGEST_LABEL[k], { s: 'go', k, ...(km == null ? {} : { km }), x, ...wf }, k === 'any' ? C.yellow : C.sky)),
-      'mega',
-      switchBtn
+      [
+        ...kinds.map((k) =>
+          button(
+            SUGGEST_LABEL[k],
+            k === 'multi'
+              ? { s: 'go', k: 'multi', x, ...wf }
+              : { s: 'go', k, ...(km == null ? {} : { km }), x, ...wf },
+            C.sky
+          )
+        ),
+        anyBtn,
+        switchBtn,
+      ],
+      'mega'
     ),
   };
 }

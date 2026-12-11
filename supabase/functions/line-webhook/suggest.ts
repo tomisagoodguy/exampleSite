@@ -2,7 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HoursLookup } from './hours.ts';
 
-export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm';
+export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
 export type SuggestWhen = 'tmr' | 'wknd';
 
 export const SUGGEST_LABEL: Record<SuggestKind, string> = {
@@ -12,6 +12,7 @@ export const SUGGEST_LABEL: Record<SuggestKind, string> = {
   far: '🧳 遠一點',
   act: '🏃 動態的',
   calm: '🛋 靜態的',
+  multi: '✈️ 多日行程',
 };
 
 export interface SuggestRequest {
@@ -54,7 +55,35 @@ export interface GuideRow {
   seasons: string[] | null;
   scenes: string[] | null;
   trip_key: string | null;
+  sort_order?: number | null;
   stops: Stop[];
+}
+
+export interface MultiTripDay {
+  guide: GuideRow;
+  /** 同一趟裡的第幾天標籤，例如「第 1／3 天」或「第 3／3 天・路線 A」；單筆多日則為 null */
+  dayLabel: string | null;
+  /** 離士林最遠距離（km）；無座標時為 null */
+  km: number | null;
+  /** 查天氣與找吃的代表座標（優先第一個戶外站） */
+  spot: LocatedPlace | null;
+  /** 該天參考天氣（查不到或超過預報天數時為 null） */
+  weather: DayWeather | null;
+  /** 該天對應的參考日期 YYYY-MM-DD */
+  date: string;
+}
+
+export interface MultiTrip {
+  /** 代表整趟的 id（第一筆 guide.id），記在 shown 避免重複推薦 */
+  repId: number;
+  tripKey: string | null;
+  /** 整趟聯集的季節；空陣列代表四季皆宜 */
+  seasons: string[];
+  liked: boolean;
+  /** 總天數（有 trip_key 時依去重天數計，單筆為 null） */
+  totalDays: number | null;
+  days: MultiTripDay[];
+  notice: string | null;
 }
 
 export type LocatedPlace = Place & { lat: number; lng: number };
@@ -152,13 +181,123 @@ export function targetDates(when: SuggestWhen, now: Date): string[] {
   return when === 'wknd' ? weekendDates(now) : [tomorrowDate(now)];
 }
 
+export function shiftDate(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/** 解析多日旅行標題中的第幾天與路線（例如「Day 3 路線 A」），沒有寫回 null */
+export function guideDay(title: string): { day: number; route: string } | null {
+  const m = /Day\s*(\d+)(?:\s*路線\s*([A-Z]))?/i.exec(title);
+  return m ? { day: Number(m[1]), route: m[2]?.toUpperCase() || '' } : null;
+}
+
+function guideRiskText(guide: GuideRow): string {
+  return [guide.title, guide.summary, ...guide.stops.flatMap((s) => [s.label, s.tip])].join(' ');
+}
+
 export function toCandidates(guides: GuideRow[], season: string): Candidate[] {
   return guides.flatMap((guide) => {
     if (guide.trip_key || guide.region === 'islands') return [];
     if (guide.seasons?.length && !guide.seasons.includes(season)) return [];
-    if (NOT_CASUAL.test([guide.title, guide.summary, ...guide.stops.flatMap((s) => [s.label, s.tip])].join(' '))) return [];
+    if (NOT_CASUAL.test(guideRiskText(guide))) return [];
     return toCandidate(guide) ?? [];
   });
+}
+
+interface RawMultiTrip {
+  repId: number;
+  tripKey: string | null;
+  seasons: string[];
+  liked: boolean;
+  totalDays: number | null;
+  guides: GuideRow[];
+  dayNums: (number | null)[];
+  routes: string[];
+}
+
+/** 將多日懶人包（同 trip_key 或 duration === 'multi'）組成一趟趟完整旅行 */
+export function buildMultiTrips(guides: GuideRow[]): RawMultiTrip[] {
+  const groups = new Map<string, GuideRow[]>();
+  const order: string[] = [];
+  for (const g of guides) {
+    if (g.duration !== 'multi' && !g.trip_key) continue;
+    if (!g.stops.length) continue;
+    const key = g.trip_key ? `trip:${g.trip_key}` : `single:${g.id}`;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      order.push(key);
+    }
+    groups.get(key)!.push(g);
+  }
+
+  const all: RawMultiTrip[] = [];
+  for (const key of order) {
+    const list = groups.get(key)!;
+    const isTrip = Boolean(list[0].trip_key);
+    const sorted = [...list].sort((a, b) => {
+      const da = guideDay(a.title);
+      const db = guideDay(b.title);
+      if (da && db && da.day !== db.day) return da.day - db.day;
+      if (da && db && da.route !== db.route) return da.route.localeCompare(db.route);
+      const sa = a.sort_order ?? Number.MAX_SAFE_INTEGER;
+      const sb = b.sort_order ?? Number.MAX_SAFE_INTEGER;
+      if (sa !== sb) return sa - sb;
+      return a.id - b.id;
+    });
+    const parsed = sorted.map((g, i) => {
+      const d = guideDay(g.title);
+      return { day: isTrip ? (d?.day ?? i + 1) : null, route: d?.route ?? '' };
+    });
+    const seasons = [...new Set(sorted.flatMap((g) => g.seasons ?? []))];
+    const liked = sorted.some((g) => g.stops.some((s) => Boolean(s.place?.liked_by?.length)));
+    const totalDays = isTrip ? new Set(parsed.map((p) => p.day)).size : null;
+    all.push({
+      repId: sorted[0].id,
+      tripKey: list[0].trip_key,
+      seasons,
+      liked,
+      totalDays,
+      guides: sorted,
+      dayNums: parsed.map((p) => p.day),
+      routes: parsed.map((p) => p.route),
+    });
+  }
+
+  const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g))));
+  return safe.length ? safe : all;
+}
+
+export function pickMultiTrip(
+  trips: RawMultiTrip[],
+  season: string,
+  shown: number[],
+  random: () => number = Math.random
+): { trip: RawMultiTrip; notice: string | null } {
+  if (!trips.length) throw new Error('目前還沒有多日懶人包');
+  const inSeason = trips.filter((t) => !t.seasons.length || t.seasons.includes(season));
+  let base = inSeason;
+  let notice: string | null = null;
+  if (!base.length) {
+    base = trips;
+    notice = '目前季節沒有專屬多日行程，改推薦其他季節的';
+  }
+  const unseen = base.filter((t) => !shown.includes(t.repId));
+  let pool = unseen;
+  if (!pool.length) {
+    const last = shown.at(-1);
+    const replay = base.filter((t) => t.repId !== last);
+    if (replay.length) {
+      pool = replay;
+      notice = notice ? `${notice}（已看過一輪）` : '多日行程都看過了，從頭再輪一次';
+    } else {
+      pool = base;
+      notice = notice ?? '目前只有這趟多日行程';
+    }
+  }
+  const scored = pool.map((trip) => ({ trip, rank: random() + (trip.liked ? 0.15 : 0) }));
+  scored.sort((a, b) => b.rank - a.rank);
+  return { trip: scored[0].trip, notice };
 }
 
 /** 一站座標都沒有的回 null */
@@ -320,20 +459,22 @@ export function summarizeWeather(forecast: HourlyForecast, dates: string[]): Day
   });
 }
 
-async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWeather[][] | null> {
+async function fetchWeatherCoords(spots: { lat: number; lng: number }[], dates: string[]): Promise<DayWeather[][] | null> {
+  if (!spots.length || !dates.length) return null;
+  const sortedDates = [...new Set(dates)].sort();
   const params = new URLSearchParams({
-    latitude: sample.map((c) => c.spot.lat).join(','),
-    longitude: sample.map((c) => c.spot.lng).join(','),
+    latitude: spots.map((s) => s.lat).join(','),
+    longitude: spots.map((s) => s.lng).join(','),
     hourly: 'apparent_temperature,precipitation_probability,precipitation,wind_gusts_10m',
     timezone: 'Asia/Taipei',
-    start_date: dates[0],
-    end_date: dates[dates.length - 1],
+    start_date: sortedDates[0],
+    end_date: sortedDates[sortedDates.length - 1],
   });
   try {
     const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`, { signal: AbortSignal.timeout(8000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = (await res.json()) as HourlyForecast | HourlyForecast[];
-    const days = (Array.isArray(body) ? body : [body]).map((f) => summarizeWeather(f, dates));
+    const days = (Array.isArray(body) ? body : [body]).map((f) => summarizeWeather(f, sortedDates));
     return days.some((d) => d.length) ? days : null;
   } catch (err) {
     console.error('[line-webhook] 天氣查詢失敗', err instanceof Error ? err.message : 'unknown');
@@ -341,17 +482,29 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
   }
 }
 
-async function fetchGuides(db: SupabaseClient, id?: number): Promise<GuideRow[]> {
-  const query = db
-    .from('dating_map_guides')
-    .select(
-      'id,title,summary,duration,region,seasons,scenes,trip_key,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by))'
-    )
-    .in('duration', ['half', 'day'])
-    .order('id');
-  const { data, error } = await (id == null ? query : query.eq('id', id));
+async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWeather[][] | null> {
+  return fetchWeatherCoords(sample.map((c) => c.spot), dates);
+}
+
+const GUIDE_SELECT =
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by))';
+
+async function fetchGuides(
+  db: SupabaseClient,
+  opts: { id?: number; mode?: 'day' | 'multi' | 'all' } = {}
+): Promise<GuideRow[]> {
+  const mode = opts.id != null ? 'all' : (opts.mode ?? 'day');
+  let query = db.from('dating_map_guides').select(GUIDE_SELECT);
+  if (opts.id != null) {
+    query = query.eq('id', opts.id);
+  } else if (mode === 'day') {
+    query = query.in('duration', ['half', 'day']);
+  } else if (mode === 'multi') {
+    query = query.or('duration.eq.multi,trip_key.not.is.null');
+  }
+  const { data, error } = await query.order('sort_order', { ascending: true, nullsFirst: false }).order('id');
   if (error) throw error;
-  if (!data?.length && id == null) throw new Error('讀不到懶人包，請確認 DATING_MAP_PASSPHRASE');
+  if (!data?.length && opts.id == null && mode === 'day') throw new Error('讀不到懶人包，請確認 DATING_MAP_PASSPHRASE');
   return ((data ?? []) as unknown as GuideRow[]).map((g) => ({ ...g, stops: [...g.stops].sort((a, b) => a.seq - b.seq) }));
 }
 
@@ -421,9 +574,66 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours };
 }
 
+/** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
+export async function suggestMulti(
+  db: SupabaseClient,
+  req: { shown: number[]; when?: SuggestWhen },
+  now: Date = new Date()
+): Promise<MultiTrip | null> {
+  const when: SuggestWhen = req.when ?? 'tmr';
+  const startDate = targetDates(when, now)[0];
+  const season = MONTH_SEASON[Number(startDate.slice(5, 7)) - 1];
+  const trips = buildMultiTrips(await fetchGuides(db, { mode: 'multi' }));
+  if (!trips.length) return null;
+  const { trip, notice } = pickMultiTrip(trips, season, req.shown);
+
+  const firstDay = trip.dayNums.find((d): d is number => d != null) ?? 1;
+  const meta = trip.guides.map((guide, i) => {
+    const places = guide.stops.map((s) => s.place).filter(isLocated);
+    const spot = places.find((p) => p.is_indoor !== true) ?? places[0] ?? null;
+    const km = places.length ? Math.max(...places.map((p) => distanceKm(ORIGIN, p))) : null;
+    const dayNum = trip.dayNums[i];
+    const offset = dayNum != null ? Math.max(0, dayNum - firstDay) : 0;
+    const date = shiftDate(startDate, offset);
+    const route = trip.routes[i];
+    const dayLabel =
+      dayNum != null && trip.totalDays != null
+        ? `第 ${dayNum}／${trip.totalDays} 天${route ? `・路線 ${route}` : ''}`
+        : null;
+    return { guide, dayLabel, km, spot, date };
+  });
+
+  // 只向 Open-Meteo 查有座標且落在預報 7 天內的參考天氣
+  const weatherTargets = meta
+    .map((m, i) => ({ index: i, spot: m.spot, date: m.date }))
+    .filter((t): t is { index: number; spot: LocatedPlace; date: string } => t.spot != null);
+  const forecastDates = [...new Set(weatherTargets.map((t) => t.date))].sort().slice(0, 7);
+  const forecasts = weatherTargets.length
+    ? await fetchWeatherCoords(
+        weatherTargets.map((t) => t.spot),
+        forecastDates
+      )
+    : null;
+  const weatherByIdx = new Map<number, DayWeather | null>();
+  weatherTargets.forEach((t, pos) => {
+    const dayWeather = forecasts?.[pos]?.find((w) => w.date === t.date) ?? null;
+    weatherByIdx.set(t.index, dayWeather);
+  });
+
+  return {
+    repId: trip.repId,
+    tripKey: trip.tripKey,
+    seasons: trip.seasons,
+    liked: trip.liked,
+    totalDays: trip.totalDays,
+    days: meta.map((m, i) => ({ ...m, weather: weatherByIdx.get(i) ?? null })),
+    notice,
+  };
+}
+
 /** 每週推播用：指定哪條、哪天，照樣查天氣與營業時間；找不到那條懶人包時丟錯 */
 export async function planFor(db: SupabaseClient, wanted: { guide: number; date: string }[], now: Date = new Date()): Promise<Plan[]> {
-  const guides = await fetchGuides(db);
+  const guides = await fetchGuides(db, { mode: 'day' });
   const candidates = wanted.map(({ guide }) => {
     const row = guides.find((g) => g.id === guide);
     const candidate = row && toCandidate(row);
@@ -442,7 +652,7 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
 }
 
 export async function fetchGuide(db: SupabaseClient, id: number): Promise<GuideRow | null> {
-  return (await fetchGuides(db, id))[0] ?? null;
+  return (await fetchGuides(db, { id }))[0] ?? null;
 }
 
 /** 已看過的懶人包加上這條；postback 有長度上限，只留最近的 */

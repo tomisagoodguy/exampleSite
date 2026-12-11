@@ -257,7 +257,17 @@ On the 🍴 找吃的 tab, the page SHALL let the member choose between 📍 目
 
 ### Requirement: Member can ask for another outing suggestion
 
-The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `明天去哪玩`, `週末去哪玩`, `這週末去哪玩`, `這週去哪玩`, `換一個`, `要室內的`, `室內的`, `週末室內的`, `近一點`, `遠一點`, `動態的` or `靜態的`, or taps the matching card button. By default, suggestions SHALL target tomorrow (Asia/Taipei) for weather forecasts, opening hours, backups and nearby food; weekend commands, push cards, or toggling to weekend in 🎯 挑類型 SHALL target the upcoming weekend dates instead, and subsequent 🔄 換一個 / 🎯 挑類型 taps SHALL preserve the current date mode. The reply SHALL be a card with the target day's weather at the destination, every stop with a map link when it has coordinates, and the buttons 🔄 換一個, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. It SHALL NOT write to the database except for the monthly lookup counter. Cards sent by a push SHALL carry the same buttons.
+The bot SHALL reply with one outing from the saved guides when a member sends exactly `去哪玩`, `明天去哪玩`, `週末去哪玩`, `這週末去哪玩`, `這週去哪玩`, `換一個`, `要室內的`, `室內的`, `週末室內的`, `近一點`, `遠一點`, `動態的`, `靜態的`, `多日行程`, `多日的`, `多日去哪玩`, `兩天一夜` or `過夜`, or taps the matching card button. By default, single-day suggestions SHALL target tomorrow (Asia/Taipei) for weather forecasts, opening hours, backups and nearby food; weekend commands, push cards, or toggling to weekend in 🎯 挑類型 SHALL target the upcoming weekend dates instead, and subsequent 🔄 換一個 / 🎯 挑類型 taps SHALL preserve the current date mode. Single-day suggestions SHALL reply with a card showing the target day's weather at the destination, every stop with a map link when it has coordinates, and the buttons 🔄 換一個, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. Multi-day requests (`✈️ 多日行程` or multi-day commands) SHALL select from saved guides with `duration = 'multi'` or a `trip_key` (including islands and distant regions), grouping guides that share a `trip_key` into one Flex Carousel ordered by day/route (or one card for a standalone multi-day guide), prioritizing guides matching the current season (or year-round) with a fallback notice when none match, showing reference weather without querying Google opening hours, and offering 🔄 換一趟, 📖 詳細, 🎯 挑類型 and 🍴 找吃的. It SHALL NOT write to the database except for the monthly lookup counter. Cards sent by a push SHALL carry the same buttons.
+
+#### Scenario: Tap for a multi-day trip
+
+- **WHEN** a member taps 🎯 挑類型 and then ✈️ 多日行程 (or sends `多日行程`)
+- **THEN** the bot replies with a complete multi-day trip (a Carousel of days when sharing `trip_key`, or a single multi-day card) showing its season suitability, stops with map links, and 🔄 換一趟 / 📖 詳細 / 🎯 挑類型 / 🍴 找吃的 buttons without querying Google Places opening hours
+
+#### Scenario: Tap for another multi-day trip
+
+- **WHEN** a member taps 🔄 換一趟 on a multi-day trip card
+- **THEN** the bot replies with a multi-day trip not yet shown in that button chain (or wraps around with a notice once all trips have been seen)
 
 #### Scenario: Tap for another one
 
