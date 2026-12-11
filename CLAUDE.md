@@ -255,7 +255,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
   - 密碼：`CTBC_PDF_PASSWORD`（身分證字號，各家共用）、`FUBON_SEC_PDF_PASSWORD`（身分證字號＋生日月日），本機 `.env` 與雲端環境都要設
   - `flow` 只有 `income`／`expense` 算收支；`transfer`＝自己帳戶互轉（連加儲值、LINE Bank／國泰轉入）與繳卡費，避免跟個人卡、公帳重複；`unknown`＝待確認，不算收支。阿康說明後用 SQL 改：`update dating_map_bank_tx set flow='income', kind='other_income' where id=…`（合法 `kind` 見 `data.ts` `BANK_TX_KIND`）
   - **沒有對帳單的餘額用推算**（`check` 的 JSON 多兩個欄位，算完寫進同一張餘額表）：
-    - `holdings`：玉山證券月對帳單沒寄時，用「交易明細通知」信的庫存股數×月底收盤價，加上未交割款 `unsettled`（買進為負，不扣會和存款重複算）。存成 `esun`／`證券`／`securities`。收盤價用 `bank-statements.py price --date <月底> <代號…>` 查。**出借中的股票不在庫存表上**：股數變少卻沒有賣出紀錄，就沿用前一封信的股數
+    - `holdings`：玉山證券月對帳單沒寄時，用「交易明細通知」信的庫存股數×月底收盤價，加上未交割款 `unsettled`（買進為負，不扣會和存款重複算）。存成 `esun`／`證券`／`securities`。收盤價用 `bank-statements.py price --date <月底> <代號…>` 查；雲端環境的網路設定要放行 `www.twse.com.tw`、`www.tpex.org.tw`，否則回 403。**出借中的股票不在庫存表上**：股數變少卻沒有賣出紀錄，就沿用前一封信的股數
     - `loans`：中信信貸沒有每月餘額通知，照本息平均攤還推算，存成 `ctbc`／`信貸`。貸款條件只寫在排程 prompt，不進 repo
     - 玉山存款＝最近一筆餘額＋每日帳務通知的進出；通知可能漏，拿到對帳單或使用者給的實際餘額就以那個為準
   - **中信台幣活存是兩人的公帳，不要匯入**；中信外幣活存照舊
