@@ -5,8 +5,10 @@ import { foodMenu, goMenu, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
+  computeMidpoint,
   foodAt,
   foodNearHome,
+  getRecentLocations,
   getSavedLocation,
   isValidCoord,
   locationLabel,
@@ -16,6 +18,8 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
+import { ORIGIN } from './suggest.ts';
+import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
 import { eventReply, isEventStep, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
@@ -221,6 +225,11 @@ const locationButton = (label = '📍 分享目前位置'): QuickReplyItem => ({
   action: { type: 'location', label },
 });
 
+const messageButton = (label: string, text: string): QuickReplyItem => ({
+  type: 'action',
+  action: { type: 'message', label, text },
+});
+
 /**
  * 同一個 Supabase 專案還跑著別的重查詢，尖峰時連幾十筆的小表都會撞到 anon 的 3 秒 statement timeout（57014）。
  * 只給唯讀查詢用：等一下再查一次，寫入不重試以免重複記帳。
@@ -395,17 +404,21 @@ async function replyMonth(db: SupabaseClient, replyToken: string, today: string)
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1), s: 'eat' });
+  const midBtn = messageButton('🤝 兩人中間', '約中間');
+  const blindBtn = messageButton('🎲 隨便盲抽', '隨便吃');
   if (recent) {
     const keep = button(`📍 找${recent.label}`, { ...foodAt('cafe', [recent.lat, recent.lng], recent.label, 1), s: 'eat' });
     await reply(
       replyToken,
       `📍 要找哪裡附近的吃的？\n點下面分享目前位置，或繼續找${recent.label === '目前位置' ? '剛剛的位置' : `「${recent.label}」`}附近`,
-      [locationButton('📍 更新目前位置'), keep, home]
+      [locationButton('📍 更新目前位置'), keep, midBtn, blindBtn, home]
     );
     return;
   }
   await reply(replyToken, '📍 你現在在哪？\n點下面分享目前位置，我幫你找附近現在有開的店', [
     locationButton('📍 分享目前位置'),
+    midBtn,
+    blindBtn,
     home,
   ]);
 }
@@ -421,10 +434,10 @@ async function handleFoodKind(
   const recent = await getSavedLocation(db, actor);
   if (recent) {
     const message = await outingMessage(db, foodAt(kind, [recent.lat, recent.lng], recent.label, undefined, price));
-    await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')]);
     return;
   }
-  await setPendingFood(db, actor, kind, price);
+  await setPendingFood(db, actor, { mode: 'food', kind, price });
   const wanted = price ? `${PRICE_TIER[price].short} ${FOOD[kind].label}` : FOOD[kind].label;
   await reply(
     replyToken,
@@ -433,7 +446,111 @@ async function handleFoodKind(
   );
 }
 
-/** 收到 LINE 位置訊息：存成 30 分鐘有效定位；有 5 分鐘內待找類型就直接出餐廳，否則出類型選單 */
+/** 附近美食單家盲抽：30 分鐘內有定位直接抽，否則記下盲抽意圖並問定位 */
+async function handleBlindFood(
+  db: SupabaseClient,
+  replyToken: string,
+  actor: string,
+  kind?: FoodKind,
+  price?: PriceTier
+): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  if (recent) {
+    const step = blindFoodAt([recent.lat, recent.lng], recent.label, { kind, price });
+    const message = await outingMessage(db, step);
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '中間隨便吃')]);
+    return;
+  }
+  await setPendingFood(db, actor, { mode: 'rnd', kind, price });
+  const desc = [price ? PRICE_TIER[price].short : '', kind ? FOOD[kind].label : ''].filter(Boolean).join(' ');
+  const label = desc ? `「${desc}」` : '吃的';
+  const homeBlind = blindFoodAt([ORIGIN.lat, ORIGIN.lng], '士林站', { kind, price, clr: 1 });
+  await reply(
+    replyToken,
+    `🎲 要幫你在哪裡附近盲抽 1 家${label}？\n點下面分享目前位置就馬上幫你抽`,
+    [locationButton('📍 分享目前位置'), button('🏠 士林站附近', homeBlind)]
+  );
+}
+
+/** 兩人中間點找吃的／盲抽：抓 60 分鐘內雙方定位計算地理中點，缺誰就引導誰分享定位 */
+async function handleMidFood(
+  db: SupabaseClient,
+  replyToken: string,
+  actor: string,
+  opts: { blind?: boolean; kind?: FoodKind; price?: PriceTier } = {}
+): Promise<void> {
+  const locations = await getRecentLocations(db);
+  const mid = computeMidpoint(actor, locations);
+  const pendingMode = opts.blind ? 'midrnd' : 'mid';
+  const retryText = (() => {
+    const priceWord = opts.price ? PRICE_TIER[opts.price].short : '';
+    const kindWord = opts.kind ? FOOD[opts.kind].label.replace(/^\S+\s+/, '') : '';
+    if (opts.blind) return `中間${priceWord}隨便吃${kindWord}`;
+    if (kindWord) return `中間${priceWord}${kindWord}`;
+    return priceWord ? `中間${priceWord}` : '約中間';
+  })();
+
+  if (mid.status === 'none') {
+    await setPendingFood(db, actor, { mode: pendingMode, kind: opts.kind, price: opts.price });
+    await reply(
+      replyToken,
+      '📍 兩個人在 1 小時內都還沒傳位置喔！\n先點下面分享你的位置，等另一半也分享後，就能直接找兩人中間點吃飯',
+      [locationButton('📍 分享目前位置')]
+    );
+    return;
+  }
+  if (mid.status === 'need_self') {
+    await setPendingFood(db, actor, { mode: pendingMode, kind: opts.kind, price: opts.price });
+    await reply(
+      replyToken,
+      `📍 已收到 ${mid.other.actor} 的位置（${mid.other.label}），還差你的！\n點下面分享目前位置，立刻算兩人中間點`,
+      [locationButton('📍 分享目前位置')]
+    );
+    return;
+  }
+  if (mid.status === 'need_other') {
+    await reply(
+      replyToken,
+      `📍 已收到你的位置（${mid.mine.label}），還在等另一半分享位置！\n請對方點「分享目前位置」後，再按下方按鈕找兩人中間`,
+      [locationButton('📍 更新我的位置'), messageButton('📍 找兩人中間', retryText)]
+    );
+    return;
+  }
+  if (mid.status === 'too_far') {
+    await reply(
+      replyToken,
+      `📍 ${mid.mine.actor}（${mid.mine.label}）跟 ${mid.other.actor}（${mid.other.label}）相距約 ${Math.round(mid.km)} 公里，太遠了不適合約中間點喔！`,
+      [locationButton('📍 更新我的位置'), messageButton('🍴 找自己附近', '找吃的')]
+    );
+    return;
+  }
+
+  const center: [number, number] = [mid.lat, mid.lng];
+  if (opts.blind) {
+    const step = blindFoodAt(center, mid.label, { kind: opts.kind, price: opts.price });
+    const message = await outingMessage(db, step);
+    await replyMessage(replyToken, message, [
+      locationButton('📍 更新我的位置'),
+      messageButton('📍 兩人中間選單', '約中間'),
+    ]);
+    return;
+  }
+  if (opts.kind) {
+    const message = await outingMessage(db, foodAt(opts.kind, center, mid.label, undefined, opts.price));
+    await replyMessage(replyToken, message, [
+      locationButton('📍 更新我的位置'),
+      messageButton('📍 兩人中間選單', '約中間'),
+    ]);
+    return;
+  }
+  await replyMessage(
+    replyToken,
+    foodMenu({ p: center, n: mid.label, pr: opts.price }, { subtitle: mid.note, showMidMap: true }),
+    [locationButton('📍 更新我的位置')]
+  );
+}
+
+/** 收到 LINE 位置訊息：存成近期定位；若有 5 分鐘內待找意圖（找吃的／盲抽／兩人中間）直接接續 */
 async function onLocation(replyToken: string, actor: string, msg: LineMessage): Promise<void> {
   if (!isValidCoord(msg.latitude, msg.longitude)) return;
   const lat = roundCoord(msg.latitude!);
@@ -441,10 +558,33 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
   const label = locationLabel(msg.title, msg.address);
   const db = dbFor(actor);
   const { pending } = await setSavedLocation(db, actor, { lat, lng, label });
-  const message = pending
-    ? await outingMessage(db, foodAt(pending.kind, [lat, lng], label, undefined, pending.price))
-    : foodMenu({ p: [lat, lng], n: label });
-  await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
+
+  if (pending?.mode === 'mid' || pending?.mode === 'midrnd') {
+    await handleMidFood(db, replyToken, actor, {
+      blind: pending.mode === 'midrnd',
+      kind: pending.kind,
+      price: pending.price,
+    });
+    return;
+  }
+  if (pending?.mode === 'rnd') {
+    const step = blindFoodAt([lat, lng], label, { kind: pending.kind, price: pending.price });
+    await replyMessage(replyToken, await outingMessage(db, step), [
+      locationButton('📍 換個位置'),
+      messageButton('🤝 找兩人中間', '中間隨便吃'),
+    ]);
+    return;
+  }
+  if (pending?.mode === 'food' && pending.kind) {
+    const message = await outingMessage(db, foodAt(pending.kind, [lat, lng], label, undefined, pending.price));
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')]);
+    return;
+  }
+
+  await replyMessage(replyToken, foodMenu({ p: [lat, lng], n: label }), [
+    locationButton('📍 換個位置'),
+    messageButton('🤝 找兩人中間', '約中間'),
+  ]);
 }
 
 async function replyWish(replyToken: string, res: WishReply): Promise<void> {
@@ -474,6 +614,12 @@ async function onText(
   }
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
+  if (parsed.type === 'food_blind') await handleBlindFood(db, replyToken, actor, parsed.kind, parsed.price);
+  if (parsed.type === 'mid_ask') await handleMidFood(db, replyToken, actor, { price: parsed.price });
+  if (parsed.type === 'mid_kind') await handleMidFood(db, replyToken, actor, { kind: parsed.kind, price: parsed.price });
+  if (parsed.type === 'mid_blind') await handleMidFood(db, replyToken, actor, { blind: true, kind: parsed.kind, price: parsed.price });
+  if (parsed.type === 'pick') await replyMessage(replyToken, pickMessage(parsed.options), [messageButton('🎲 附近隨便吃', '隨便吃')]);
+  if (parsed.type === 'pick_help') await reply(replyToken, PICK_USAGE, [messageButton('🎲 附近隨便吃', '隨便吃')]);
   if (parsed.type === 'draft') await askCategory(db, replyToken, actor, messageId, parsed.draft);
   if (parsed.type === 'form' && Deno.env.get('LINE_LIFF_ID')) await reply(replyToken, '點下面的按鈕記一筆 👇');
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
@@ -491,7 +637,11 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep;
+  const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
+  if (isPickStep(data)) {
+    await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
+    return;
+  }
   if (isWishStep(data)) {
     await replyWish(replyToken, await runWish(dbFor(actor), passphrase(), actor, data, todayInTaipei()));
     return;
@@ -503,10 +653,10 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
   }
   if (isOutingStep(data)) {
     const db = dbFor(actor);
-    const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price';
+    const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data);
-    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置')] : [WISH_LIST_BUTTON]);
+    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
     return;
   }
   if (data.w !== actor) return;

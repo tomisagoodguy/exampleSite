@@ -46,8 +46,11 @@ export interface FoodStep {
   clr?: 1;
 }
 
+export type PendingMode = 'food' | 'mid' | 'rnd' | 'midrnd';
+
 export interface PendingFood {
-  kind: FoodKind;
+  mode: PendingMode;
+  kind?: FoodKind;
   price?: PriceTier;
 }
 
@@ -56,6 +59,31 @@ export interface SavedLocation {
   lng: number;
   label: string;
 }
+
+export interface ActorLocation extends SavedLocation {
+  actor: string;
+  locAt: string;
+}
+
+export type MidpointResult =
+  | { status: 'none' }
+  | { status: 'need_other'; mine: ActorLocation }
+  | { status: 'need_self'; other: ActorLocation }
+  | { status: 'too_far'; mine: ActorLocation; other: ActorLocation; km: number }
+  | {
+      status: 'ok';
+      lat: number;
+      lng: number;
+      label: string;
+      mine: ActorLocation;
+      other: ActorLocation;
+      halfKm: number;
+      totalKm: number;
+      note: string;
+    };
+
+const MIDPOINT_MAX_KM = 100;
+const MIDPOINT_WINDOW_MIN = 60;
 
 const LABEL_CLIP = 16;
 const GENERIC_TITLES = new Set(['位置資訊', '我的位置', '目前位置', 'Location', 'My Location', 'Pinned Location']);
@@ -107,17 +135,46 @@ export const foodAt = (c: FoodKind, p: [number, number], n: string, clr?: 1, pr?
 export const foodNearHome = (c: FoodKind, clr?: 1, pr?: PriceTier): FoodStep =>
   foodAt(c, [ORIGIN.lat, ORIGIN.lng], '士林站', clr, pr);
 
-/** 編碼進 pending_kind（最長 japanese:high 13 字，不超過資料庫 20 字限制） */
-export function encodePendingFood(kind: FoodKind, price?: PriceTier): string {
-  return price ? `${kind}:${price}` : kind;
+/**
+ * 編碼進 pending_kind（最長 mr:japanese:high 16 字，不超過資料庫 20 字限制）
+ * - food: {kind} 或 {kind}:{price}（向下相容既有資料）
+ * - mid: m / m:{kind} / m:{kind}:{price}
+ * - rnd: r / r:{price} / r:{kind} / r:{kind}:{price}
+ * - midrnd: mr / mr:{price} / mr:{kind} / mr:{kind}:{price}
+ */
+export function encodePendingFood(pending: PendingFood): string | null {
+  const { mode, kind, price } = pending;
+  if (mode === 'food') {
+    if (!kind) return null;
+    return price ? `${kind}:${price}` : kind;
+  }
+  const prefix = mode === 'mid' ? 'm' : mode === 'rnd' ? 'r' : 'mr';
+  return [prefix, kind, price].filter(Boolean).join(':');
 }
 
 export function decodePendingFood(raw: string | null | undefined): PendingFood | null {
   if (!raw) return null;
-  const [kind, price] = raw.split(':');
-  if (!Object.hasOwn(FOOD, kind)) return null;
-  if (price && !Object.hasOwn(PRICE_TIER, price)) return { kind: kind as FoodKind };
-  return price ? { kind: kind as FoodKind, price: price as PriceTier } : { kind: kind as FoodKind };
+  const parts = raw.trim().split(':').filter(Boolean);
+  if (!parts.length) return null;
+
+  const first = parts[0];
+  if (first === 'm' || first === 'r' || first === 'mr') {
+    const mode: PendingMode = first === 'm' ? 'mid' : first === 'r' ? 'rnd' : 'midrnd';
+    let kind: FoodKind | undefined;
+    let price: PriceTier | undefined;
+    for (const part of parts.slice(1)) {
+      if (!kind && Object.hasOwn(FOOD, part)) kind = part as FoodKind;
+      else if (!price && Object.hasOwn(PRICE_TIER, part)) price = part as PriceTier;
+    }
+    return { mode, ...(kind ? { kind } : {}), ...(price ? { price } : {}) };
+  }
+
+  // 既有格式：{kind} 或 {kind}:{price}
+  if (!Object.hasOwn(FOOD, first)) return null;
+  const kind = first as FoodKind;
+  const second = parts[1];
+  const price = second && Object.hasOwn(PRICE_TIER, second) ? (second as PriceTier) : undefined;
+  return { mode: 'food', kind, ...(price ? { price } : {}) };
 }
 
 /** 讀取操作者 30 分鐘內分享過的定位；查不到或失敗回 null */
@@ -132,7 +189,66 @@ export async function getSavedLocation(db: SupabaseClient, actor: string): Promi
   return { lat: row.lat!, lng: row.lng!, label: clipLabel(row.label || '目前位置') };
 }
 
-/** 儲存定位並回傳（同時消費）5 分鐘內的待找食物類型 */
+/** 讀取所有成員近期定位（預設 60 分鐘內），供兩人中間點計算 */
+export async function getRecentLocations(
+  db: SupabaseClient,
+  windowMinutes = MIDPOINT_WINDOW_MIN
+): Promise<ActorLocation[]> {
+  const { data, error } = await db.rpc('dating_map_line_get_all_locations', {
+    p_window_minutes: windowMinutes,
+  });
+  if (error) {
+    console.error('[line-webhook] 讀取多人定位失敗', error.message);
+    return [];
+  }
+  const rows = (data as { actor?: string; lat?: number; lng?: number; label?: string; loc_at?: string }[] | null) ?? [];
+  return rows.flatMap((row) =>
+    row.actor && isValidCoord(row.lat, row.lng)
+      ? [
+          {
+            actor: row.actor,
+            lat: row.lat!,
+            lng: row.lng!,
+            label: clipLabel(row.label || '目前位置'),
+            locAt: row.loc_at ?? '',
+          },
+        ]
+      : []
+  );
+}
+
+/** 依兩位成員近期定位計算地理中點；缺一人或距離過遠回傳明確狀態 */
+export function computeMidpoint(actor: string, locations: ActorLocation[]): MidpointResult {
+  const mine = locations.find((l) => l.actor === actor);
+  const other = locations.find((l) => l.actor !== actor);
+  if (!mine && !other) return { status: 'none' };
+  if (mine && !other) return { status: 'need_other', mine };
+  if (!mine && other) return { status: 'need_self', other };
+
+  const totalKm = km(mine!, other!.lat, other!.lng);
+  if (totalKm > MIDPOINT_MAX_KM) {
+    return { status: 'too_far', mine: mine!, other: other!, km: totalKm };
+  }
+
+  const lat = roundCoord((mine!.lat + other!.lat) / 2);
+  const lng = roundCoord((mine!.lng + other!.lng) / 2);
+  const halfKm = totalKm / 2;
+  const distDesc = halfKm < 0.5 ? '兩人就在附近' : `各約 ${halfKm.toFixed(1)} 公里`;
+  const note = `${mine!.actor}（${mine!.label}）× ${other!.actor}（${other!.label}）・${distDesc}`;
+  return {
+    status: 'ok',
+    lat,
+    lng,
+    label: '兩人中間',
+    mine: mine!,
+    other: other!,
+    halfKm,
+    totalKm,
+    note,
+  };
+}
+
+/** 儲存定位並回傳（同時消費）5 分鐘內的待找意圖 */
 export async function setSavedLocation(
   db: SupabaseClient,
   actor: string,
@@ -152,16 +268,16 @@ export async function setSavedLocation(
   return { ok: true, pending: decodePendingFood(raw) };
 }
 
-/** 記錄或清除待定位的食物類型（5 分鐘內傳位置會直接查該類型） */
+/** 記錄或清除待定位的找吃的／中間點／盲抽意圖（5 分鐘內傳位置會直接接續） */
 export async function setPendingFood(
   db: SupabaseClient,
   actor: string,
-  kind: FoodKind | null,
-  price?: PriceTier
+  pending: PendingFood | null
 ): Promise<void> {
+  const encoded = pending ? encodePendingFood(pending) : null;
   const { error } = await db.rpc('dating_map_line_set_pending_food', {
     p_actor: actor,
-    p_kind: kind ? encodePendingFood(kind, price) : null,
+    p_kind: encoded,
   });
   if (error) console.error('[line-webhook] 更新待找類型失敗', error.message);
 }
@@ -377,7 +493,12 @@ function toRestaurant(
   };
 }
 
-export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = new Date()): Promise<FoodResult | { failure: string }> {
+export async function findFood(
+  db: SupabaseClient,
+  step: FoodStep,
+  now: Date = new Date(),
+  pageSize: number = FOOD_PAGE
+): Promise<FoodResult | { failure: string }> {
   const taipei = new Date(now.getTime() + 8 * 3600_000);
   const today = taipei.toISOString().slice(0, 10);
   // 舊卡片上的日期過了就看今天
@@ -481,7 +602,7 @@ export async function findFood(db: SupabaseClient, step: FoodStep, now: Date = n
   const order = (r: Restaurant) => savedBoost(r) + (r.hours.state === 'open' ? 1 : 0) + score(r);
   found.sort((a, b) => order(b) - order(a));
   const start = step.o < found.length ? step.o : 0;
-  const next = start + FOOD_PAGE;
+  const next = start + pageSize;
   return {
     items: found.slice(start, next),
     date,

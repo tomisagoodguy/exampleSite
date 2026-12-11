@@ -116,3 +116,28 @@ begin
     pending_at = excluded.pending_at;
 end;
 $$;
+
+create or replace function public.dating_map_line_get_all_locations(p_window_minutes integer default 60)
+returns table(actor text, lat double precision, lng double precision, label text, loc_at timestamptz)
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $$
+declare
+  v_minutes integer;
+begin
+  if not public.dating_map_request_authorized() then
+    raise exception '密碼錯誤';
+  end if;
+
+  v_minutes := greatest(1, least(coalesce(p_window_minutes, 60), 180));
+
+  return query
+  select s.actor, s.lat, s.lng, coalesce(s.label, '目前位置'), s.loc_at
+  from public.dating_map_line_food_state s
+  where s.lat is not null
+    and s.lng is not null
+    and s.loc_at >= now() - make_interval(mins => v_minutes)
+  order by s.loc_at desc;
+end;
+$$;

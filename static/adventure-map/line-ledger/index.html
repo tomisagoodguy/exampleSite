@@ -106,7 +106,8 @@
   #tabs .chip[aria-checked="true"] { background: var(--adv-coral); }
   #ideas .chip { min-height: 56px; }
   #eat-loc { margin-bottom: 10px; }
-  #eat-loc .chip { min-height: 44px; }
+  #loc-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #eat-loc .chip { min-height: 44px; font-size: 13px; }
   #eat-price { margin-bottom: 10px; }
   #price-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   #price-modes .chip { min-height: 44px; font-size: 13px; }
@@ -241,6 +242,7 @@
   const SHILIN = { lat: 25.0936, lng: 121.5262, label: '士林站' };
   const LOC_MODES = [
     { key: 'gps', label: '📍 目前位置' },
+    { key: 'mid', label: '🤝 兩人中間' },
     { key: 'shilin', label: '🏠 士林站' },
   ];
   const PRICE_MODES = [
@@ -282,6 +284,7 @@
         { label: '🍣 日式', text: '日式' },
         { label: '🍖 燒肉', text: '燒肉' },
         { label: '🍰 甜點', text: '甜點' },
+        { label: '🎲 隨便盲抽', text: '隨便吃' },
       ],
     },
   };
@@ -412,6 +415,19 @@
       retry.hidden = true;
       return;
     }
+    if (state.locMode === 'mid') {
+      if (state.geoState === 'loading') {
+        $('idea-hint').textContent = '🤝 正在取得你的位置以計算兩人中間點…';
+        retry.hidden = true;
+      } else if (state.geoState === 'ok') {
+        $('idea-hint').textContent = `🤝 已取得你的位置，點下方直接找兩人中間點${price && price.prefix ? `（${price.prefix}）` : ''}`;
+        retry.hidden = false;
+      } else {
+        $('idea-hint').textContent = '🤝 找兩人 1 小時內定位的中間點；缺誰定位 Bot 會引導分享';
+        retry.hidden = false;
+      }
+      return;
+    }
     if (state.geoState === 'loading') {
       $('idea-hint').textContent = '📍 正在取得目前位置…';
       retry.hidden = true;
@@ -464,7 +480,7 @@
   }
 
   function onLocModeChange() {
-    if (state.locMode === 'gps' && state.geoState === 'idle') {
+    if ((state.locMode === 'gps' || state.locMode === 'mid') && state.geoState === 'idle') {
       requestGeo();
       return;
     }
@@ -473,8 +489,9 @@
 
   async function askIdea(text) {
     if (state.saving) return;
-    const prefix = state.tab === 'eat' ? (PRICE_MODES.find((p) => p.key === state.priceMode)?.prefix ?? '') : '';
-    const command = `${prefix}${text}`;
+    const pricePrefix = state.tab === 'eat' ? (PRICE_MODES.find((p) => p.key === state.priceMode)?.prefix ?? '') : '';
+    const midPrefix = state.tab === 'eat' && state.locMode === 'mid' ? '中間' : '';
+    const command = `${midPrefix}${pricePrefix}${text}`;
     if (!canSendToChat()) {
       setStatus(`這裡傳不進聊天室，請回 LINE 聊天室直接打「${command}」`, 'error');
       return;

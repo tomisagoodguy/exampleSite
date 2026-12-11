@@ -4,6 +4,7 @@ import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
 import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
+import { parsePickInput } from './pick.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -29,6 +30,12 @@ export type Parsed =
   | { type: 'balance' }
   | { type: 'food_ask' }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
+  | { type: 'food_blind'; kind?: FoodKind; price?: PriceTier }
+  | { type: 'mid_ask'; price?: PriceTier }
+  | { type: 'mid_kind'; kind: FoodKind; price?: PriceTier }
+  | { type: 'mid_blind'; kind?: FoodKind; price?: PriceTier }
+  | { type: 'pick'; options: string[] }
+  | { type: 'pick_help' }
   | { type: 'outing'; step: OutingStep }
   | { type: 'outing_menu' }
   | { type: 'events'; step: EventStep }
@@ -78,6 +85,22 @@ const COMMANDS: Record<string, Parsed> = {
   日式: food('japanese'),
   燒肉: food('bbq'),
   甜點: food('dessert'),
+  約中間: { type: 'mid_ask' },
+  找中間: { type: 'mid_ask' },
+  中間點: { type: 'mid_ask' },
+  中間吃什麼: { type: 'mid_ask' },
+  中間找吃的: { type: 'mid_ask' },
+  兩人中間: { type: 'mid_ask' },
+  隨便吃: { type: 'food_blind' },
+  隨便吃什麼: { type: 'food_blind' },
+  盲抽吃的: { type: 'food_blind' },
+  吃什麼: { type: 'food_blind' },
+  今天吃什麼: { type: 'food_blind' },
+  午餐吃什麼: { type: 'food_blind' },
+  晚餐吃什麼: { type: 'food_blind' },
+  宵夜吃什麼: { type: 'food_blind' },
+  中間隨便吃: { type: 'mid_blind' },
+  約中間隨便吃: { type: 'mid_blind' },
   最近活動: ev('all'),
   有什麼活動: ev('all'),
   活動: ev('all'),
@@ -180,18 +203,67 @@ const PRICE_WORDS: Record<string, PriceTier> = {
   慶祝: 'high',
 };
 
-/** 支援「平價火鍋」「中價 咖啡廳」「燒肉 高檔」這類寫法，不影響帶金額的記帳文字 */
-function parseFoodWithPrice(trimmed: string): Parsed | null {
+/** 從去掉前綴後的殘餘字串中抽出可選的「價位」與「料理種類」，必須整段完全匹配才算 */
+function matchFoodAndPrice(rest: string): { kind?: FoodKind; price?: PriceTier } | null {
+  const s = rest.trim();
+  if (!s) return {};
+  if (Object.hasOwn(FOOD_WORDS, s)) return { kind: FOOD_WORDS[s] };
+  if (Object.hasOwn(PRICE_WORDS, s)) return { price: PRICE_WORDS[s] };
   for (const [pw, price] of Object.entries(PRICE_WORDS)) {
     for (const [fw, kind] of Object.entries(FOOD_WORDS)) {
-      if (trimmed === `${pw}${fw}` || trimmed === `${fw}${pw}`) {
-        return { type: 'food_kind', kind, price };
-      }
-      const parts = trimmed.split(/\s+/);
+      if (s === `${pw}${fw}` || s === `${fw}${pw}`) return { kind, price };
+      const parts = s.split(/\s+/);
       if (parts.length === 2 && ((parts[0] === pw && parts[1] === fw) || (parts[0] === fw && parts[1] === pw))) {
-        return { type: 'food_kind', kind, price };
+        return { kind, price };
       }
     }
+  }
+  return null;
+}
+
+/**
+ * 解析兩人中間點與盲抽組合寫法：
+ * - 中間點：「中間吃火鍋」「約中間 火鍋」「中間平價火鍋」「中間隨便吃」「中間平價隨便吃」「約中間 隨便吃」
+ * - 盲抽：「平價隨便吃」「隨便吃火鍋」「平價隨便吃火鍋」「高檔吃什麼」
+ */
+function parseMidOrBlindFood(trimmed: string): Parsed | null {
+  // 1) 中間點系列
+  const midMatch = /^(?:約中間|找中間|兩人中間|中間點|中間)\s*(.*)$/.exec(trimmed);
+  if (midMatch) {
+    let rest = midMatch[1].trim();
+    const isBlind = /(?:隨便吃|盲抽|吃什麼)/.test(rest);
+    if (isBlind) {
+      rest = rest.replace(/(?:隨便吃|盲抽吃的|盲抽|吃什麼)/g, ' ').replace(/\s+/g, ' ').trim();
+      const matched = matchFoodAndPrice(rest);
+      if (matched) return { type: 'mid_blind', ...matched };
+      return null;
+    }
+    rest = rest.replace(/^(?:吃|找)\s*/, '').trim();
+    const matched = matchFoodAndPrice(rest);
+    if (!matched) return null;
+    if (matched.kind) return { type: 'mid_kind', kind: matched.kind, ...(matched.price ? { price: matched.price } : {}) };
+    return { type: 'mid_ask', ...(matched.price ? { price: matched.price } : {}) };
+  }
+
+  // 2) 盲抽系列（非中間點）
+  if (/(?:隨便吃|盲抽|吃什麼)/.test(trimmed)) {
+    const rest = trimmed
+      .replace(/(?:今天|午餐|晚餐|宵夜)?(?:隨便吃什麼|隨便吃|盲抽吃的|盲抽|吃什麼)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!rest) return { type: 'food_blind' };
+    const matched = matchFoodAndPrice(rest);
+    if (matched) return { type: 'food_blind', ...matched };
+  }
+
+  return null;
+}
+
+/** 支援「平價火鍋」「中價 咖啡廳」「燒肉 高檔」這類寫法，不影響帶金額的記帳文字 */
+function parseFoodWithPrice(trimmed: string): Parsed | null {
+  const matched = matchFoodAndPrice(trimmed);
+  if (matched?.kind && matched.price) {
+    return { type: 'food_kind', kind: matched.kind, price: matched.price };
   }
   return null;
 }
@@ -227,6 +299,10 @@ export function parseText(text: string, today: string): Parsed | null {
   // 在記帳之前比，「想去101」才不會被當成 101 元
   const wish = parseWish(trimmed);
   if (wish) return wish;
+  const midOrBlind = parseMidOrBlindFood(trimmed);
+  if (midOrBlind) return midOrBlind;
+  const pick = parsePickInput(trimmed);
+  if (pick) return pick;
   const pricedFood = parseFoodWithPrice(trimmed);
   if (pricedFood) return pricedFood;
 

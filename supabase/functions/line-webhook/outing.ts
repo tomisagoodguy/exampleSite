@@ -1,7 +1,8 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, typeMenu, type Message, type OutingStep } from './cards.ts';
+import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, PRICE_TIER, findFood, isValidCoord } from './food.ts';
+import { findBlindFood } from './pick.ts';
 import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
 const PICKS_MAX = 5;
@@ -20,11 +21,12 @@ export function isOutingStep(data: unknown): data is OutingStep {
   if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info') return isId(d.g);
-  if (d.s === 'eat' || d.s === 'food' || d.s === 'price') {
+  if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
     return (
       Object.hasOwn(FOOD, String(d.c)) && isCoord(d.p) && typeof d.n === 'string' &&
       (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0 &&
       (d.pr === undefined || Object.hasOwn(PRICE_TIER, String(d.pr))) &&
+      (d.any === undefined || d.any === 1) &&
       (d.clr === undefined || d.clr === 1)
     );
   }
@@ -54,6 +56,10 @@ export async function outingMessage(db: SupabaseClient, step: OutingStep, now: D
     case 'food': {
       const result = await findFood(db, step, now);
       return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : foodMessage(step, result);
+    }
+    case 'blind': {
+      const result = await findBlindFood(db, step, now);
+      return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : blindFoodMessage(step, result, now);
     }
   }
 }
