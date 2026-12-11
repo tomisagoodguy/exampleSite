@@ -258,9 +258,18 @@ function proposedCard(place: PlaceEntry): string {
   `;
 }
 
+/** 剛用 ⬆️⬇️ 移過的行程卡：重畫後操作列保持展開，連按幾次才不用每次再點「⋯」 */
+let keepActionsOpenId: number | null = null;
+
 function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): string {
   const config = CATEGORY_CONFIG[place.category];
   const isDone = place.status === 'done';
+  const actionsOpen = keepActionsOpenId === place.id ? ' adv-card-actions--open' : '';
+  // 拖曳排序在手機觸控上不一定拖得動，同一天 2 站以上另給往前／往後移的按鈕
+  const moveButtons = dayTotal > 1
+    ? `<button class="adv-card-btn adv-card-btn--icon adv-card-btn--ghost" data-action="move-up" data-id="${place.id}" title="往前移一站" aria-label="往前移一站"${position === 1 ? ' disabled' : ''}>⬆️</button>
+        <button class="adv-card-btn adv-card-btn--icon adv-card-btn--ghost" data-action="move-down" data-id="${place.id}" title="往後移一站" aria-label="往後移一站"${position === dayTotal ? ' disabled' : ''}>⬇️</button>`
+    : '';
 
   return `
     <div class="adv-card adv-card--draggable ${isDone ? 'adv-card--done' : ''}"
@@ -278,7 +287,8 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${photoStripHTML([place.id])}
-      <div class="adv-card-actions adv-card-actions--collapsible" id="adv-more-actions-${place.id}">
+      <div class="adv-card-actions adv-card-actions--collapsible${actionsOpen}" id="adv-more-actions-${place.id}">
+        ${moveButtons}
         ${place.lat != null && place.lng != null
           ? `<a class="adv-card-btn adv-card-btn--icon" href="https://www.google.com/maps?q=${navQuery(place)}" target="_blank" rel="noopener" title="導航">🗺️</a>`
           : ''
@@ -313,6 +323,20 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'delete') actions.onDelete(place);
       else if (action === 'reschedule') actions.onReschedule(place);
       else if (action === 'share') actions.onShare(place);
+      else if (action === 'move-up' || action === 'move-down') {
+        const group = el.closest<HTMLElement>('.adv-day-cards');
+        if (!group) return;
+        const ids = Array.from(group.querySelectorAll<HTMLElement>('.adv-card--draggable')).map(
+          (card) => parseInt(card.dataset.id || '0')
+        );
+        const from = ids.indexOf(place.id);
+        const to = action === 'move-up' ? from - 1 : from + 1;
+        if (from < 0 || to < 0 || to >= ids.length) return;
+        [ids[from], ids[to]] = [ids[to], ids[from]];
+        keepActionsOpenId = place.id;
+        vibrate(8);
+        actions.onReorder(group.dataset.day || UNSCHEDULED_KEY, ids);
+      }
       else if (action === 'expand') {
         const detail = el.closest('.adv-row-wrap')?.querySelector<HTMLElement>('.adv-row-detail');
         if (detail) detail.hidden = !detail.hidden;
@@ -320,6 +344,7 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'toggle-actions') {
         const row = document.getElementById(`adv-more-actions-${place.id}`);
         if (row) row.classList.toggle('adv-card-actions--open');
+        if (keepActionsOpenId === place.id && !row?.classList.contains('adv-card-actions--open')) keepActionsOpenId = null;
       }
     });
   });

@@ -18,7 +18,7 @@
   padding: 0 9px;
   border: 2px solid var(--adv-ink);
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.74rem;
   line-height: 1.5;
   color: #fff;
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
@@ -27,19 +27,19 @@
 
 .adv-card-name {
   font-family: var(--adv-font);
-  font-size: 1rem;
+  font-size: 1.06rem;
   color: var(--adv-ink);
   margin-bottom: 2px;
 }
 
 .adv-card-meta {
-  font-size: 0.76rem;
+  font-size: 0.84rem;
   color: var(--adv-muted);
   margin-bottom: 2px;
 }
 
 .adv-card-note {
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   color: var(--adv-ink);
   line-height: 1.6;
   margin: 6px 0;
@@ -49,7 +49,7 @@
 }
 
 .adv-card-by {
-  font-size: 0.76rem;
+  font-size: 0.8rem;
   color: var(--adv-muted);
   margin-bottom: 6px;
 }
@@ -65,7 +65,7 @@
   padding: 2px 12px;
   border-radius: 999px;
   font-family: var(--adv-font);
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   cursor: pointer;
   border: 2px solid var(--adv-ink);
   background: var(--adv-card);
@@ -115,7 +115,7 @@
   background: var(--adv-card);
   color: var(--adv-ink);
   font-family: var(--adv-font);
-  font-size: 0.78rem;
+  font-size: 0.85rem;
   cursor: pointer;
   text-align: center;
 }
@@ -188,7 +188,7 @@
 }
 
 .adv-row-name {
-  font-size: 0.88rem;
+  font-size: 0.95rem;
   color: var(--adv-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -197,14 +197,14 @@
 
 .adv-row-meta {
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: 0.8rem;
   color: var(--adv-muted);
   white-space: nowrap;
 }
 
 .adv-row-added {
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   color: var(--adv-green);
   white-space: nowrap;
 }
@@ -238,7 +238,7 @@
   background: var(--adv-coral);
   color: var(--adv-on-flat);
   font-family: var(--adv-font);
-  font-size: 0.76rem;
+  font-size: 0.85rem;
   cursor: pointer;
 }
 
@@ -379,7 +379,7 @@
 }
 
 .adv-day-header {
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   color: var(--adv-on-flat);
   margin-bottom: 8px;
   padding: 4px 6px 4px 12px;
@@ -537,6 +537,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* 行程卡第一站的 ⬆️、最後一站的 ⬇️ */
+.adv-card-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+  pointer-events: none;
 }
 
 .adv-card-btn--icon {
@@ -1158,7 +1165,7 @@ body.adv-tripmap-open {
 }
 
 .adv-guide-summary {
-  font-size: 0.82rem;
+  font-size: 0.9rem;
   color: var(--adv-muted);
   line-height: 1.6;
   margin-top: 2px;
@@ -1219,7 +1226,7 @@ body.adv-tripmap-open {
   align-items: center;
   gap: 4px;
   font-family: inherit;
-  font-size: 0.8rem;
+  font-size: 0.86rem;
   color: var(--adv-ink);
   background: var(--adv-card);
   border: 2px solid var(--adv-ink);
@@ -2007,22 +2014,6 @@ button.adv-ach-place small {
   }
 }
 
-/* ─── 桌面字級：原本為手機調的 11–13px 在大螢幕偏小 ─── */
-@media (min-width: 900px) {
-  .adv-chip { font-size: 0.9rem; }
-  .adv-guide-season { font-size: 0.86rem; }
-  .adv-row-name { font-size: 0.95rem; }
-  .adv-row-meta { font-size: 0.78rem; }
-  .adv-row-btn { font-size: 0.82rem; }
-  .adv-card-name { font-size: 1.06rem; }
-  .adv-card-meta { font-size: 0.82rem; }
-  .adv-card-note { font-size: 0.88rem; }
-  .adv-card-btn { font-size: 0.82rem; }
-  .adv-guide-summary { font-size: 0.88rem; }
-  .adv-day-header { font-size: 0.9rem; }
-  .adv-intro__text { font-size: 0.9rem; }
-  .adv-search-input { font-size: 0.95rem; }
-}
 
 /* ─── 台灣縣市地圖選擇器（願望清單、懶人包的「🗺️ 地圖選」） ─── */
 .adv-cmap-mount[hidden] {
@@ -3850,4 +3841,13 @@ button.adv-ach-place small {
 
 .adv-lf-drink {
   margin-top: 8px;
+}
+
+/* 觸控裝置：頁面上（不在表單裡）的下拉選單與輸入框至少 16px，iPhone 點下去才不會整頁放大 */
+@media (pointer: coarse) {
+  .adv-tripmap__select,
+  .adv-cmap-select,
+  .adv-ledger-bank input {
+    font-size: 16px;
+  }
 }

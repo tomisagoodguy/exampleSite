@@ -462,7 +462,8 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   border: 3px solid var(--adv-ink);
   background: var(--adv-card);
   color: var(--adv-ink);
-  font-size: 0.92rem;
+  /* 16px 起跳：iPhone 點小於 16px 的欄位會整頁自動放大 */
+  font-size: 1rem;
   font-family: inherit;
   box-sizing: border-box;
 }
@@ -568,7 +569,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   background: var(--adv-card);
   color: var(--adv-ink);
   font-family: var(--adv-font);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s ease;
@@ -938,7 +939,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-intro__text {
   flex: 1;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.9rem;
   line-height: 1.6;
   color: var(--adv-ink);
 }
@@ -1260,7 +1261,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   /* 六個子分頁一排，「願望清單」不能折成兩行 */
   .adv-tab {
     padding: 4px 2px 2px;
-    font-size: 0.7rem;
+    font-size: 0.76rem;
     white-space: nowrap;
   }
 
@@ -1288,6 +1289,40 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     font-size: 0.62rem;
     line-height: 14px;
     border: 2px solid var(--adv-ink);
+  }
+}
+
+
+/* ─── 手機：往下捲時收起底部分頁列（index.ts setupTabbarAutoHide 切換 html.adv-bar-hidden） ─── */
+@media (max-width: 899px) {
+  .adv-tabbar {
+    transition: transform 0.25s ease;
+  }
+
+  .adv-fab,
+  .adv-back-top {
+    transition: bottom 0.25s ease, transform 0.15s ease, opacity 0.2s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+
+  /* 多推 8px，連分頁列上緣的陰影也一起藏起來 */
+  .adv-bar-hidden .adv-tabbar {
+    transform: translateY(calc(100% + 8px));
+  }
+
+  .adv-bar-hidden .adv-fab {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .adv-bar-hidden .adv-back-top {
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 899px) and (prefers-reduced-motion: reduce) {
+  .adv-tabbar,
+  .adv-fab,
+  .adv-back-top {
+    transition: none;
   }
 }
 
