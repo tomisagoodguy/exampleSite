@@ -33,7 +33,13 @@ export interface Place {
   lng: number | null;
   is_indoor: boolean | null;
   liked_by: string[] | null;
+  /** 網站的狀態：proposed／confirmed＝想做清單，done＝去過 */
+  status?: string | null;
 }
+
+/** 想做清單裡的（網站「提案中」或已排進行程） */
+export const isWish = (p: Place | null): boolean => p?.status === 'proposed' || p?.status === 'confirmed';
+export const isDone = (p: Place | null): boolean => p?.status === 'done';
 
 export interface Stop {
   seq: number;
@@ -101,6 +107,10 @@ export interface Candidate {
   liked: boolean;
   /** 查天氣用的站：優先第一個戶外站 */
   spot: LocatedPlace;
+  /** 在想做清單裡的站名，有的話優先推 */
+  wish: string[];
+  /** 有對到地點的站裡去過的比例；全部去過的不會進候選 */
+  doneShare: number;
 }
 
 /** 白天 8–18 點 */
@@ -138,6 +148,10 @@ const BACKUP_TRIES = 3;
 const LATEST_START_HOUR = 15;
 /** 分數差這麼多以內算一樣適合，從中隨機，才不會每次都同一條 */
 const SCORE_TIE = 0.3;
+/** 有想做清單的路線排序加分；比隨機（0–1）大，所以一定排在前面 */
+const WISH_BOOST = 1;
+/** 去過一部分的路線減分，整條都去過的直接排除 */
+const DONE_PENALTY = 0.5;
 /** 隨手一按不該推薦的：要事先申請的山，以及攀岩、拉繩、溯溪這類看經驗、雨後更危險的路線 */
 const NOT_CASUAL =
   /入山證|入園證|入山申請|入園申請|申請入山|申請入園|山莊|抽籤|拉繩|繩索|攀繩|垂降|攀爬|攀岩|岩場|溯溪|野溪|登山經驗/;
@@ -201,7 +215,8 @@ export function toCandidates(guides: GuideRow[], season: string): Candidate[] {
     if (guide.trip_key || guide.region === 'islands') return [];
     if (guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
-    return toCandidate(guide) ?? [];
+    const candidate = toCandidate(guide);
+    return candidate && candidate.doneShare < 1 ? candidate : [];
   });
 }
 
@@ -210,6 +225,10 @@ interface RawMultiTrip {
   tripKey: string | null;
   seasons: string[];
   liked: boolean;
+  /** 想做清單裡的站名 */
+  wish: string[];
+  /** 每一站都去過了 */
+  allDone: boolean;
   totalDays: number | null;
   guides: GuideRow[];
   dayNums: (number | null)[];
@@ -251,12 +270,17 @@ export function buildMultiTrips(guides: GuideRow[]): RawMultiTrip[] {
     });
     const seasons = [...new Set(sorted.flatMap((g) => g.seasons ?? []))];
     const liked = sorted.some((g) => g.stops.some((s) => Boolean(s.place?.liked_by?.length)));
+    const places = sorted.flatMap((g) => g.stops.map((s) => s.place).filter((p): p is Place => p != null));
+    const wish = [...new Set(places.filter(isWish).map((p) => p.name))];
+    const allDone = places.length > 0 && places.every(isDone);
     const totalDays = isTrip ? new Set(parsed.map((p) => p.day)).size : null;
     all.push({
       repId: sorted[0].id,
       tripKey: list[0].trip_key,
       seasons,
       liked,
+      wish,
+      allDone,
       totalDays,
       guides: sorted,
       dayNums: parsed.map((p) => p.day),
@@ -265,7 +289,10 @@ export function buildMultiTrips(guides: GuideRow[]): RawMultiTrip[] {
   }
 
   const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g))));
-  return safe.length ? safe : all;
+  const base = safe.length ? safe : all;
+  // 整趟都去過的不再推；全部都去過才留著，至少有東西可看
+  const fresh = base.filter((t) => !t.allDone);
+  return fresh.length ? fresh : base;
 }
 
 export function pickMultiTrip(
@@ -295,7 +322,7 @@ export function pickMultiTrip(
       notice = notice ?? '目前只有這趟多日行程';
     }
   }
-  const scored = pool.map((trip) => ({ trip, rank: random() + (trip.liked ? 0.15 : 0) }));
+  const scored = pool.map((trip) => ({ trip, rank: random() + (trip.liked ? 0.15 : 0) + (trip.wish.length ? WISH_BOOST : 0) }));
   scored.sort((a, b) => b.rank - a.rank);
   return { trip: scored[0].trip, notice };
 }
@@ -322,6 +349,8 @@ function toCandidate(guide: GuideRow): Candidate | null {
     outdoor: outdoor.map((s) => s.label),
     liked: places.some((p) => Boolean(p.liked_by?.length)),
     spot: located.find((p) => p.is_indoor !== true) ?? located[0],
+    wish: [...new Set(places.filter(isWish).map((p) => p.name))],
+    doneShare: places.filter(isDone).length / places.length,
   };
 }
 
@@ -363,7 +392,8 @@ export function sampleCandidates(
   }
   if (req.kind === 'far') pool = [...pool].sort((a, b) => a.km - b.km).slice(0, SAMPLE * 2);
 
-  const order = new Map(pool.map((c) => [c, random() + (c.liked ? 0.15 : 0)]));
+  // 有想做清單的站一定排進要查天氣的那幾條，而且同樣適合時先推；去過一部分的往後放
+  const order = new Map(pool.map((c) => [c, random() + (c.liked ? 0.15 : 0) + (c.wish.length ? WISH_BOOST : 0) - c.doneShare * DONE_PENALTY]));
   const shuffled = [...pool].sort((a, b) => order.get(b)! - order.get(a)!);
   const indoorFirst = [...shuffled].sort((a, b) => b.indoorShare - a.indoorShare);
   const sample = req.kind === 'in'
@@ -487,7 +517,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status))';
 
 async function fetchGuides(
   db: SupabaseClient,
@@ -514,8 +544,9 @@ async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, h
   const { lat, lng } = c.spot;
   const { data, error } = await db
     .from('dating_map_places')
-    .select('id,name,category,lat,lng,is_indoor,liked_by')
+    .select('id,name,category,lat,lng,is_indoor,liked_by,status')
     .eq('is_indoor', true)
+    .neq('status', 'done')
     .in('category', ['food', 'cafe', 'museum', 'shop', 'diy'])
     .gte('lat', lat - 0.05).lte('lat', lat + 0.05)
     .gte('lng', lng - 0.05).lte('lng', lng + 0.05)
@@ -549,6 +580,27 @@ export interface Plan {
   pick: Pick;
   backup: Backup | null;
   hours: HoursLookup;
+  /** 想做清單裡這次沒排到的（最多幾個），只在第一次推薦時給 */
+  wishLeft?: string[];
+}
+
+const WISH_LEFT_MAX = 3;
+
+/** 清單裡不在這條路線上的；沒有現成路線、或這次天氣季節不合 */
+async function fetchWishLeft(db: SupabaseClient, picked: Candidate): Promise<string[]> {
+  const { data, error } = await db
+    .from('dating_map_places')
+    .select('name')
+    .in('status', ['proposed', 'confirmed'])
+    .order('visit_date', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: true })
+    .limit(20);
+  if (error) {
+    console.error('[line-webhook] 想做清單查詢失敗', error.message);
+    return [];
+  }
+  const inPick = new Set(picked.wish);
+  return [...new Set((data ?? []).map((p: { name: string }) => p.name))].filter((n) => !inPick.has(n)).slice(0, WISH_LEFT_MAX);
 }
 
 const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -571,7 +623,8 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     note = forecasts ? `這個範圍${when === 'wknd' ? '這週末' : '明天'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
-  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours };
+  const wishLeft = req.shown.length ? [] : await fetchWishLeft(db, picked.candidate);
+  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours, wishLeft };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */

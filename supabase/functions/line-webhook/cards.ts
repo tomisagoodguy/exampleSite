@@ -2,8 +2,10 @@
 import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import {
+  isDone,
   isLocated,
   isWet,
+  isWish,
   SUGGEST_LABEL,
   withShown,
   type GuideRow,
@@ -126,8 +128,9 @@ function stopRow(s: Stop, index: number, date: string, hours: HoursLookup): Flex
   const place = isLocated(s.place) ? s.place : null;
   const open = place ? openText(place, date, hours, s.time_text) : {};
   const info = [s.time_text, open.info].filter(Boolean).join('・');
+  const tag = isWish(s.place) ? '　📝 想做清單' : isDone(s.place) ? '　🏁 去過' : '';
   return mapRow([
-    text(`${index + 1}. ${s.label}`, { weight: 'bold', size: 'md' }),
+    text(`${index + 1}. ${s.label}${tag}`, { weight: 'bold', size: 'md' }),
     ...(info ? [text(info, { color: C.soft, margin: 'xs' })] : []),
     ...(open.warn ? [text(open.warn, { color: C.coral, margin: 'xs' })] : []),
   ], place && mapUrl(place));
@@ -155,6 +158,7 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
     text(guide.title, { weight: 'bold', size: 'xl' }),
     text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),
+    ...(c.wish.length ? [note(`📝 有你們想做清單的：${c.wish.join('、')}`, C.green)] : []),
   ];
   if (w) {
     const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
@@ -176,6 +180,9 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
       text(`🏠 備案：${backup.place.name}`),
       text([`離${c.spot.name}約 ${Math.max(0.1, backup.km).toFixed(1)} 公里`, open.info].filter(Boolean).join('・'), { size: 'xs', color: C.soft, margin: 'xs' }),
     ], mapUrl(backup.place)));
+  }
+  if (plan.wishLeft?.length) {
+    body.push(text(`📝 清單裡的${plan.wishLeft.join('、')}這次沒排到（沒有現成路線或天氣不合），按「換一個」或到網站排進懶人包`, { size: 'xs', color: C.soft, margin: 'lg' }));
   }
   const pack = packing(plan);
   if (pack) body.push(text(`🎒 ${pack}`, { margin: 'lg' }));
@@ -212,8 +219,9 @@ export function plansMessage(plans: Plan[], whys: (string | undefined)[], shown:
 
 function multiStopRow(s: Stop, index: number): Flex {
   const place = isLocated(s.place) ? s.place : null;
+  const tag = isWish(s.place) ? '　📝 想做清單' : isDone(s.place) ? '　🏁 去過' : '';
   return mapRow([
-    text(`${index + 1}. ${s.label}`, { weight: 'bold', size: 'md' }),
+    text(`${index + 1}. ${s.label}${tag}`, { weight: 'bold', size: 'md' }),
     ...(s.time_text ? [text(s.time_text, { color: C.soft, margin: 'xs' })] : []),
   ], place && mapUrl(place));
 }

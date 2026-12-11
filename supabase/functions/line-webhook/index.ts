@@ -19,6 +19,7 @@ import {
 import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
 import { eventReply, isEventStep, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
+import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -165,7 +166,11 @@ const IDEA_BUTTONS: QuickReplyItem[] = [
   { type: 'action', action: { type: 'message', label: '🗺️ 去哪玩', text: '去哪玩' } },
   { type: 'action', action: { type: 'message', label: '🎪 最近活動', text: '最近活動' } },
   { type: 'action', action: { type: 'message', label: '🍴 找吃的', text: '找吃的' } },
+  { type: 'action', action: { type: 'message', label: '📝 想做清單', text: '想做清單' } },
 ];
+
+/** 去哪玩的卡片底下也放一顆，挑行程時順手看清單 */
+const WISH_LIST_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📝 想做清單', text: '想做清單' } };
 
 /** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
 function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyItem[] {
@@ -202,7 +207,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -442,6 +447,10 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
   await replyMessage(replyToken, message, [locationButton('📍 換個位置')]);
 }
 
+async function replyWish(replyToken: string, res: WishReply): Promise<void> {
+  await reply(replyToken, res.text, res.buttons.map((b) => button(b.label, b.data)));
+}
+
 async function onText(
   replyToken: string,
   actor: string,
@@ -453,7 +462,11 @@ async function onText(
   if (!parsed) return;
 
   const db = dbFor(actor);
-  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step));
+  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
+  if (parsed.type === 'wish') {
+    await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
+  }
   if (parsed.type === 'events') {
     const res = await eventReply(db, parsed.step);
     await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
@@ -477,7 +490,11 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const data = JSON.parse(raw) as Postback | OutingStep | EventStep;
+  const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep;
+  if (isWishStep(data)) {
+    await replyWish(replyToken, await runWish(dbFor(actor), passphrase(), actor, data, todayInTaipei()));
+    return;
+  }
   if (isEventStep(data)) {
     const res = await eventReply(dbFor(actor), data);
     await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
@@ -488,7 +505,7 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data);
-    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置')] : undefined);
+    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置')] : [WISH_LIST_BUTTON]);
     return;
   }
   if (data.w !== actor) return;
