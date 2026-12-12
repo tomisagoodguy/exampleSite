@@ -3852,9 +3852,9 @@ button.adv-ach-place small {
   }
 }
 
-/* ─── 最近雙北活動（願望清單頂部折疊區） ─── */
+/* ─── 🎪 活動分頁（events.ts renderRecentEvents） ─── */
 .adv-ev-body {
-  padding: 10px 12px 12px;
+  padding: 4px 0 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3896,18 +3896,6 @@ button.adv-ach-place small {
 .adv-ev-chip__cnt {
   opacity: 0.72;
   font-size: 0.76rem;
-}
-
-.adv-ev-new-btn {
-  padding: 5px 12px;
-  border: 2px solid var(--adv-ink);
-  border-radius: 999px;
-  background: var(--adv-coral);
-  color: var(--adv-on-flat);
-  font-size: 0.82rem;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 .adv-ev-list {
@@ -4072,4 +4060,43 @@ button.adv-ach-place small {
   .adv-ev-form-row {
     grid-template-columns: 1fr;
   }
+}
+
+/* 活動排序：快結束的／離我近的 */
+.adv-ev-sort {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--adv-card);
+}
+
+.adv-ev-sort__btn {
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.adv-ev-sort__btn + .adv-ev-sort__btn {
+  border-left: 2px solid var(--adv-ink);
+}
+
+.adv-ev-sort__btn.is-active {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
+.adv-ev-dist {
+  color: var(--adv-green);
+  font-weight: 700;
+}
+
+.adv-ev-dist--unknown {
+  color: var(--adv-muted);
+  font-weight: 400;
 }

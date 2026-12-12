@@ -98,6 +98,7 @@
     <button class="adv-deskbar__btn" data-desk-target="guides">📚 行程懶人包 <span class="adv-section-count" data-section="guides">0</span></button>
     <button class="adv-deskbar__btn" data-desk-target="achievements">🏆 成就 <span class="adv-section-count" data-section="achievements">0</span></button>
     <button class="adv-deskbar__btn" data-desk-target="trips">✈️ 旅行 <span class="adv-section-count" data-section="trips">0</span></button>
+    <button class="adv-deskbar__btn" data-desk-target="events">🎪 活動 <span class="adv-section-count" data-section="events">0</span></button>
     <span class="adv-deskbar__sep" aria-hidden="true"></span>
     <button class="adv-deskbar__btn adv-deskbar__btn--ledger" data-desk-target="ledger">💰 記帳</button>
   </nav>
@@ -143,7 +144,6 @@
           <span class="adv-section-count" data-section="idea">0</span>
         </div>
       </div>
-      <div id="adv-idea-events" hidden></div>
       <div id="adv-idea-recent" hidden></div>
       <div class="adv-guide-seasons" id="adv-idea-tiers" role="group" aria-label="依出門成本分組願望清單"></div>
       <div class="adv-cmap-mount" id="adv-idea-map" hidden></div>
@@ -216,6 +216,18 @@
       <div class="adv-card-list adv-guide-list" id="adv-section-trips"></div>
     </div>
 
+    {{/* 活動：雙北近期展覽、市集、花季、演出（dating_map_events），可依離我遠近排序 */}}
+    <div class="adv-section adv-section--guides" data-tab="events">
+      <div class="adv-section-header">
+        <span>🎪 最近雙北活動</span>
+        <div class="adv-section-header__right">
+          <button type="button" class="adv-card-btn adv-card-btn--primary adv-guide-new-btn" id="adv-ev-new">＋ 新增活動</button>
+          <span class="adv-section-count" data-section="events">0</span>
+        </div>
+      </div>
+      <div id="adv-events-mount"></div>
+    </div>
+
     {{/* 公帳：兩人每月各存一萬的共同帳，內容由 ledger.ts 依月份產生（流水／月曆／核對／回顧） */}}
     <div class="adv-section adv-section--guides" data-tab="ledger">
       <div class="adv-section-header">
@@ -270,6 +282,11 @@
       <span class="adv-tab__icon">✈️</span>
       旅行
       <span class="adv-section-count adv-tab__badge" data-section="trips">0</span>
+    </button>
+    <button class="adv-tab" data-tab-target="events">
+      <span class="adv-tab__icon">🎪</span>
+      活動
+      <span class="adv-section-count adv-tab__badge" data-section="events">0</span>
     </button>
     </div>
     <div class="adv-tabbar__sub adv-tabbar__sub--ledger">

@@ -346,7 +346,107 @@ function normalizeCultureItems(items: CultureItem[], sourceCat: number, today: s
   return out;
 }
 
-export async function syncEvents(db: SupabaseClient, now: Date = new Date()): Promise<{ fetched: number; upserted: number; byCategory: Record<string, number> }> {
+// ─── 同步時替沒座標的活動補座標（ArcGIS，免金鑰） ───
+type SyncPayload = Omit<SyncItem, '_rank'>;
+const ARCGIS_FIND = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
+const GEOCODE_MIN_SCORE = 90;
+const GEOCODE_MAX_PER_SYNC = 30;
+const GEOCODE_CONCURRENCY = 4;
+const GEOCODE_TIMEOUT_MS = 5000;
+/** 北北基範圍；同名地點（例如高雄的同名場館）落在框外就不採用 */
+const NBK_BOX = { minLat: 24.6, maxLat: 25.35, minLng: 121.25, maxLng: 122.05 };
+/** 只命中縣市／鄉鎮／郵遞區這種面的結果不採用：地址只寫「臺北市」會落在市中心，距離排序就錯了 */
+const COARSE_ADDR_TYPES = new Set(['Locality', 'Region', 'Zone', 'Postal', 'PostalLoc', 'PostalExt', 'Country']);
+
+function inNbk(lat: number, lng: number): boolean {
+  return lat >= NBK_BOX.minLat && lat <= NBK_BOX.maxLat && lng >= NBK_BOX.minLng && lng <= NBK_BOX.maxLng;
+}
+
+async function arcgisFind(query: string): Promise<{ lat: number; lng: number } | null> {
+  const params = new URLSearchParams({
+    f: 'json',
+    SingleLine: query,
+    countryCode: 'TWN',
+    langCode: 'zh',
+    maxLocations: '1',
+    outFields: 'Addr_type',
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEOCODE_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${ARCGIS_FIND}?${params}`, { signal: controller.signal });
+    if (!res.ok) throw new Error(`ArcGIS ${res.status}`);
+    const data = (await res.json()) as {
+      candidates?: { score: number; location: { x: number; y: number }; attributes?: { Addr_type?: string } }[];
+    };
+    const best = data.candidates?.[0];
+    if (!best || best.score < GEOCODE_MIN_SCORE) return null;
+    if (COARSE_ADDR_TYPES.has(best.attributes?.Addr_type ?? '')) return null;
+    const { y: lat, x: lng } = best.location;
+    if (!inNbk(lat, lng)) return null;
+    return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 先地址、再場地名；查不到或失敗回 null，不讓同步失敗 */
+async function geocodeEvent(item: SyncPayload): Promise<{ lat: number; lng: number } | null> {
+  const queries = [...new Set([item.address?.trim(), item.venue?.trim()].filter((q): q is string => !!q))];
+  for (const q of queries) {
+    try {
+      const hit = await arcgisFind(q);
+      if (hit) return hit;
+    } catch (err) {
+      console.warn('[events-sync] 補座標失敗', q, err instanceof Error ? err.message : String(err));
+    }
+  }
+  return null;
+}
+
+/** 對來源與資料庫都沒座標的活動補座標（依結束日由近到遠，最多 GEOCODE_MAX_PER_SYNC 筆）；回傳補到幾筆 */
+async function fillMissingCoords(db: SupabaseClient, items: SyncPayload[]): Promise<number> {
+  const missing = items.filter((it) => it.lat == null || it.lng == null);
+  if (!missing.length) return 0;
+
+  const { data, error } = await db
+    .from('dating_map_events')
+    .select('external_id')
+    .eq('source', 'iculture')
+    .not('lat', 'is', null)
+    .in('external_id', missing.map((it) => it.external_id));
+  if (error) {
+    console.warn('[events-sync] 讀不到現有座標，這次不補', error.message);
+    return 0;
+  }
+  const hasCoord = new Set((data ?? []).map((r: { external_id: string }) => r.external_id));
+
+  const todo = missing
+    .filter((it) => !hasCoord.has(it.external_id) && (it.address || it.venue))
+    .sort((a, b) => a.end_date.localeCompare(b.end_date))
+    .slice(0, GEOCODE_MAX_PER_SYNC);
+
+  let filled = 0;
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length) {
+      const item = todo[next++];
+      const hit = await geocodeEvent(item);
+      if (hit) {
+        item.lat = hit.lat;
+        item.lng = hit.lng;
+        filled += 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(GEOCODE_CONCURRENCY, todo.length) }, worker));
+  return filled;
+}
+
+export async function syncEvents(
+  db: SupabaseClient,
+  now: Date = new Date()
+): Promise<{ fetched: number; upserted: number; geocoded: number; byCategory: Record<string, number> }> {
   const today = todayInTaipei(now);
   const categories = [6, 5, 17, 7, 15, 1];
   const lists = await Promise.all(categories.map((cat) => fetchCultureCategory(cat)));
@@ -365,8 +465,10 @@ export async function syncEvents(db: SupabaseClient, now: Date = new Date()): Pr
   }
 
   if (!payload.length) {
-    return { fetched: 0, upserted: 0, byCategory };
+    return { fetched: 0, upserted: 0, geocoded: 0, byCategory };
   }
+
+  const geocoded = await fillMissingCoords(db, payload);
 
   const { data, error } = await db.rpc('dating_map_upsert_events', {
     p_source: 'iculture',
@@ -374,7 +476,7 @@ export async function syncEvents(db: SupabaseClient, now: Date = new Date()): Pr
     p_today: today,
   });
   if (error) throw error;
-  return { fetched: payload.length, upserted: Number(data ?? 0), byCategory };
+  return { fetched: payload.length, upserted: Number(data ?? 0), geocoded, byCategory };
 }
 
 // ─── 查詢、排序與 LINE 卡片 ───

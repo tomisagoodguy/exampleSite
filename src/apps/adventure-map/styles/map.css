@@ -654,7 +654,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     display: none;
   }
 
-  .adv-page:is([data-active-tab="guides"], [data-active-tab="achievements"], [data-active-tab="trips"], [data-active-tab="ledger"]) .adv-plan-col {
+  .adv-page:is([data-active-tab="guides"], [data-active-tab="achievements"], [data-active-tab="trips"], [data-active-tab="events"], [data-active-tab="ledger"]) .adv-plan-col {
     display: none;
   }
 }
@@ -975,10 +975,11 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 
 }
 
-/* 懶人包、成就、旅行不吃分類／地區／雨天篩選，切到這幾頁就收起來（手機、桌面都適用），只留它們自己的篩選 */
+/* 懶人包、成就、旅行、活動不吃分類／地區／雨天篩選，切到這幾頁就收起來（手機、桌面都適用），只留它們自己的篩選 */
 .adv-page[data-active-tab="guides"] :is(#adv-filter-mount, #adv-attr-mount, #adv-region-mount),
 .adv-page[data-active-tab="achievements"] :is(#adv-filter-mount, #adv-attr-mount, #adv-region-mount),
-.adv-page[data-active-tab="trips"] :is(#adv-filter-mount, #adv-attr-mount, #adv-region-mount) {
+.adv-page[data-active-tab="trips"] :is(#adv-filter-mount, #adv-attr-mount, #adv-region-mount),
+.adv-page[data-active-tab="events"] :is(#adv-filter-mount, #adv-attr-mount, #adv-region-mount) {
   display: none !important;
 }
 
@@ -1068,6 +1069,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   .adv-page[data-active-tab="guides"] .adv-board .adv-section[data-tab]:not([data-tab="guides"]),
   .adv-page[data-active-tab="achievements"] .adv-board .adv-section[data-tab]:not([data-tab="achievements"]),
   .adv-page[data-active-tab="trips"] .adv-board .adv-section[data-tab]:not([data-tab="trips"]),
+  .adv-page[data-active-tab="events"] .adv-board .adv-section[data-tab]:not([data-tab="events"]),
   .adv-page[data-active-tab="ledger"] .adv-board .adv-section[data-tab]:not([data-tab="ledger"]) {
     display: none;
   }
@@ -1258,7 +1260,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     transform: scale(0.95);
   }
 
-  /* 六個子分頁一排，「願望清單」不能折成兩行 */
+  /* 七個子分頁一排，「願望清單」不能折成兩行 */
   .adv-tab {
     padding: 4px 2px 2px;
     font-size: 0.76rem;

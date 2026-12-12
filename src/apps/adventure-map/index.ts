@@ -51,7 +51,7 @@ import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
-import { renderRecentEvents, openEventModal, type EventFilter } from './events';
+import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
 import {
   fetchPlaces,
   fetchEvents,
@@ -149,10 +149,28 @@ function chunkFailed(err: unknown): null {
   return null;
 }
 
+/** 按下「📍 離我近的」才向瀏覽器要定位；拒絕、逾時或不支援都回 null */
+function readCurrentPosition(): Promise<LatLng | null> {
+  if (!('geolocation' in navigator)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (err) => {
+        console.warn('定位失敗', err.code, err.message);
+        resolve(null);
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+    );
+  });
+}
+
 class DatingMapApp {
   private allPlaces: PlaceEntry[] = [];
   private events: EventEntry[] = [];
   private currentEventFilter: EventFilter = 'all';
+  private currentEventSort: EventSort = 'default';
+  /** 「📍 離我近的」取得的位置，只留在這次開著的頁面，不存 localStorage */
+  private eventOrigin: LatLng | null = null;
   private guides: Guide[] = [];
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
@@ -555,13 +573,15 @@ class DatingMapApp {
     renderRecentEvents(
       this.events,
       this.currentSearch,
-      rainOnly,
       this.currentEventFilter,
+      this.currentEventSort,
+      this.eventOrigin,
       {
         onFilterChange: (next) => {
           this.currentEventFilter = next;
           this.renderAll();
         },
+        onSortChange: (next) => this.changeEventSort(next),
         onAddEvent: () => this.addEvent(),
         onDeleteEvent: (ev) => this.removeEvent(ev),
         onSaveToIdea: (ev) => this.saveEventToIdea(ev),
@@ -1056,6 +1076,23 @@ class DatingMapApp {
       showToast('已刪除');
       await this.refresh();
     }
+  }
+
+  private async changeEventSort(next: EventSort) {
+    if (next === 'default' || this.eventOrigin) {
+      this.currentEventSort = next;
+      this.renderAll();
+      return;
+    }
+    const origin = await readCurrentPosition();
+    if (origin) {
+      this.eventOrigin = origin;
+      this.currentEventSort = 'nearby';
+    } else {
+      this.currentEventSort = 'default';
+      showToast('讀不到你的位置，先照結束日排');
+    }
+    this.renderAll();
   }
 
   private async loadEvents() {

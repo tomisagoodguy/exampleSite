@@ -43,7 +43,7 @@ create policy dating_map_events_select
 
 grant select on public.dating_map_events to anon, authenticated;
 
--- 批次寫入／更新活動（Open Data 同步與每週排程共用）；同時清理同 source 過期超過 7 天的舊資料
+-- 批次寫入／更新活動（Open Data 同步與每週排程共用）；同時清理所有來源過期超過 7 天的舊資料（含手動與 curated）
 create or replace function public.dating_map_upsert_events(
   p_source text,
   p_items jsonb,
@@ -163,8 +163,7 @@ begin
   end loop;
 
   delete from public.dating_map_events
-  where source = p_source
-    and end_date < p_today - 7;
+  where end_date < p_today - 7;
 
   return v_count;
 end;

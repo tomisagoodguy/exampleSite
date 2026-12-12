@@ -1,8 +1,14 @@
-/** 願望清單頂部的「🎪 最近雙北活動」區塊：分類篩選、手動新增／刪除與一鍵收進願望清單 */
+/** 「🎪 活動」分頁：分類篩選、依結束日或離我遠近排序、手動新增／刪除與一鍵收進願望清單 */
 import type { EventCategory, EventEntry, EventInput } from './supabase';
 import { geocodePlace, lookupArea } from './geocode';
 
 export type EventFilter = 'all' | EventCategory;
+/** default＝精選在前再依結束日；nearby＝依離目前位置的直線距離 */
+export type EventSort = 'default' | 'nearby';
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
 
 const CAT_META: Record<EventCategory, { label: string; emoji: string }> = {
   exhibition: { label: '展覽快閃', emoji: '🖼️' },
@@ -14,7 +20,6 @@ const CAT_META: Record<EventCategory, { label: string; emoji: string }> = {
 const FILTER_ORDER: EventFilter[] = ['all', 'exhibition', 'market', 'season', 'music'];
 const INITIAL_LIMIT = 8;
 
-let panelOpen = true;
 let showAll = false;
 
 function escapeHtml(text: string): string {
@@ -63,8 +68,28 @@ function mapHref(ev: EventEntry): string | null {
   return q ? `https://maps.google.com/?q=${encodeURIComponent(q)}` : null;
 }
 
+/** 兩點直線距離（公里，haversine） */
+function distanceKm(a: LatLng, b: LatLng): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+/** 有座標的依距離由近到遠，沒座標的保持原順序排在後面；回傳每筆的距離（沒座標為 null） */
+export function sortByDistance(events: EventEntry[], origin: LatLng): { ev: EventEntry; km: number | null }[] {
+  const withKm = events.map((ev) => ({
+    ev,
+    km: ev.lat != null && ev.lng != null ? distanceKm(origin, { lat: ev.lat, lng: ev.lng }) : null,
+  }));
+  const known = withKm.filter((x) => x.km != null).sort((a, b) => (a.km as number) - (b.km as number));
+  return [...known, ...withKm.filter((x) => x.km == null)];
+}
+
 export interface EventHandlers {
   onFilterChange: (next: EventFilter) => void;
+  onSortChange: (next: EventSort) => void;
   onAddEvent: () => void;
   onDeleteEvent: (ev: EventEntry) => void;
   onSaveToIdea: (ev: EventEntry) => void;
@@ -73,17 +98,22 @@ export interface EventHandlers {
 export function renderRecentEvents(
   events: EventEntry[],
   search: string,
-  rainOnly: boolean,
   filter: EventFilter,
+  sort: EventSort,
+  origin: LatLng | null,
   handlers: EventHandlers
 ): void {
-  const mount = document.getElementById('adv-idea-events');
+  const mount = document.getElementById('adv-events-mount');
   if (!mount) return;
 
   const today = todayTaipei();
+  const ongoing = events.filter((ev) => ev.end_date >= today).length;
+  document.querySelectorAll('.adv-section-count[data-section="events"]').forEach((el) => {
+    el.textContent = String(ongoing);
+  });
+
   const q = search.trim().toLowerCase();
   const searched = events.filter((ev) => {
-    if (rainOnly && !ev.is_indoor) return false;
     if (!q) return true;
     return [ev.title, ev.venue, ev.area, ev.address, ev.summary]
       .filter(Boolean)
@@ -91,9 +121,6 @@ export function renderRecentEvents(
   });
 
   const filtered = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
-
-  // 即使目前篩選無資料，只要非搜尋空態或原本就有活動（或使用者想手動加），仍顯示區塊
-  mount.hidden = false;
 
   const counts: Record<EventFilter, number> = {
     all: searched.length,
@@ -103,7 +130,21 @@ export function renderRecentEvents(
     music: searched.filter((e) => e.category === 'music').length,
   };
 
-  const visible = showAll ? filtered : filtered.slice(0, INITIAL_LIMIT);
+  const nearby = sort === 'nearby' && origin != null;
+  // 依距離排時全部列出，避免近的被「先列幾筆」截掉
+  const ranked: { ev: EventEntry; km: number | null }[] = nearby
+    ? sortByDistance(filtered, origin)
+    : filtered.map((ev) => ({ ev, km: null }));
+  const visibleRows = nearby || showAll ? ranked : ranked.slice(0, INITIAL_LIMIT);
+  const visible = visibleRows.map((x) => x.ev);
+
+  const sortHTML = (['default', 'nearby'] as EventSort[])
+    .map((key) => {
+      const active = (key === 'nearby') === nearby;
+      const label = key === 'default' ? '🗓️ 快結束的' : '📍 離我近的';
+      return `<button type="button" class="adv-ev-sort__btn${active ? ' is-active' : ''}" data-ev-sort="${key}" aria-pressed="${active}">${label}</button>`;
+    })
+    .join('');
 
   const chipHTML = FILTER_ORDER.map((key) => {
     const label = key === 'all' ? '全部' : `${CAT_META[key].emoji} ${CAT_META[key].label}`;
@@ -111,9 +152,9 @@ export function renderRecentEvents(
     return `<button type="button" class="adv-ev-chip${active ? ' is-active' : ''}" data-ev-cat="${key}" aria-pressed="${active}">${label} <span class="adv-ev-chip__cnt">${counts[key]}</span></button>`;
   }).join('');
 
-  const rowsHTML = visible.length
-    ? visible
-        .map((ev) => {
+  const rowsHTML = visibleRows.length
+    ? visibleRows
+        .map(({ ev, km }) => {
           const meta = CAT_META[ev.category];
           const period = ev.start_date === ev.end_date
             ? shortDate(ev.start_date)
@@ -122,6 +163,11 @@ export function renderRecentEvents(
           const costTag = ev.is_free ? '🆓 免費' : ev.cost ? `🎫 ${ev.cost}` : '🎫 售票';
           const url = safeHref(ev.url);
           const mHref = mapHref(ev);
+          const distTag = nearby
+            ? km != null
+              ? `<span class="adv-ev-dist">📏 ${km.toFixed(1)} km</span>`
+              : '<span class="adv-ev-dist adv-ev-dist--unknown">📏 位置未知</span>'
+            : '';
           return `
             <article class="adv-ev-item" data-ev-id="${ev.id}">
               <div class="adv-ev-item__top">
@@ -132,6 +178,7 @@ export function renderRecentEvents(
                 <span class="adv-ev-item__cat">${meta.emoji} ${meta.label}</span>
               </div>
               <div class="adv-ev-item__meta">
+                ${distTag}
                 <span>📅 ${escapeHtml(period)}</span>
                 <span>📍 ${escapeHtml(place)}</span>
                 <span>${ev.is_indoor ? '🏠 室內' : '☀️ 戶外'}</span>
@@ -150,29 +197,22 @@ export function renderRecentEvents(
     : `<p class="adv-ev-empty">${q ? '沒有符合搜尋的近期活動' : '這類目前沒有活動，可以點右上「＋ 新增活動」記下來'}</p>`;
 
   const moreBtn =
-    filtered.length > INITIAL_LIMIT
+    !nearby && filtered.length > INITIAL_LIMIT
       ? `<button type="button" class="adv-ev-more" id="adv-ev-more">${showAll ? '收起部分活動' : `展開全部 ${filtered.length} 個活動`}</button>`
       : '';
 
   mount.innerHTML = `
-    <details class="adv-idea-recent adv-idea-events" ${panelOpen ? 'open' : ''}>
-      <summary class="adv-idea-group-head">
-        <span class="adv-idea-group-name">🎪 最近雙北活動</span>
-        <span class="adv-idea-group-count">${filtered.length}</span>
-      </summary>
-      <div class="adv-ev-body">
-        <div class="adv-ev-toolbar">
-          <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
-          <button type="button" class="adv-ev-new-btn" id="adv-ev-new">＋ 新增活動</button>
-        </div>
-        <div class="adv-ev-list">${rowsHTML}</div>
-        ${moreBtn}
+    <div class="adv-ev-body">
+      <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
+      <div class="adv-ev-toolbar">
+        <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
       </div>
-    </details>`;
+      <div class="adv-ev-list">${rowsHTML}</div>
+      ${moreBtn}
+    </div>`;
 
-  const details = mount.querySelector('details') as HTMLDetailsElement;
-  details.addEventListener('toggle', () => {
-    panelOpen = details.open;
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-sort]').forEach((btn) => {
+    btn.addEventListener('click', () => handlers.onSortChange(btn.dataset.evSort as EventSort));
   });
 
   mount.querySelectorAll<HTMLButtonElement>('[data-ev-cat]').forEach((btn) => {
@@ -182,11 +222,12 @@ export function renderRecentEvents(
     });
   });
 
-  mount.querySelector('#adv-ev-new')?.addEventListener('click', () => handlers.onAddEvent());
+  const newBtn = document.getElementById('adv-ev-new');
+  if (newBtn) newBtn.onclick = () => handlers.onAddEvent();
 
   mount.querySelector('#adv-ev-more')?.addEventListener('click', () => {
     showAll = !showAll;
-    renderRecentEvents(events, search, rainOnly, filter, handlers);
+    renderRecentEvents(events, search, filter, sort, origin, handlers);
   });
 
   const byId = new Map(visible.map((e) => [e.id, e]));
