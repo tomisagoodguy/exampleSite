@@ -34,3 +34,6 @@ photos-inbox/**/處理失敗.txt
 assets/jsconfig.json
 .spectra/
 openspec/.vector-search.db*
+
+# Supabase CLI 暫存（部署時產生）
+supabase/.temp/
