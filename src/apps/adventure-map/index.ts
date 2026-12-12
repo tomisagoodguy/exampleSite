@@ -171,6 +171,8 @@ class DatingMapApp {
   private currentEventSort: EventSort = 'default';
   /** 「📍 離我近的」取得的位置，只留在這次開著的頁面，不存 localStorage */
   private eventOrigin: LatLng | null = null;
+  private wantedEventSort: EventSort = 'default';
+  private pendingOrigin: Promise<LatLng | null> | null = null;
   private guides: Guide[] = [];
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
@@ -1079,17 +1081,25 @@ class DatingMapApp {
   }
 
   private async changeEventSort(next: EventSort) {
+    // 記住使用者最後按的是哪個；定位還在問的時候改按「快結束的」，回來的定位不能把它蓋掉
+    this.wantedEventSort = next;
     if (next === 'default' || this.eventOrigin) {
       this.currentEventSort = next;
       this.renderAll();
       return;
     }
-    const origin = await readCurrentPosition();
+    // 連按兩次只要一次定位，失敗也只跳一次 toast
+    if (this.pendingOrigin) return;
+    this.pendingOrigin = readCurrentPosition();
+    const origin = await this.pendingOrigin;
+    this.pendingOrigin = null;
+    if (origin) this.eventOrigin = origin;
+    if (this.wantedEventSort !== 'nearby') return;
     if (origin) {
-      this.eventOrigin = origin;
       this.currentEventSort = 'nearby';
     } else {
       this.currentEventSort = 'default';
+      this.wantedEventSort = 'default';
       showToast('讀不到你的位置，先照結束日排');
     }
     this.renderAll();
