@@ -37,7 +37,7 @@
 
 ### 同步時在寫入前補座標
 
-在 `syncEvents` 呼叫 `dating_map_upsert_events` 之前：先查 `dating_map_events` 中 `source = 'iculture'` 且已有座標的 `external_id`，排除掉；剩下沒座標的依 `end_date` 由近到遠取前 30 筆，逐一（並行 4）查 ArcGIS，先地址、再場地名，分數 ≥ 90 且落在北北基框（緯度 24.6–25.35、經度 121.25–122.05）才寫進 payload 的 `lat` / `lng`。因為 upsert 用 `coalesce`，查到的座標之後不會被沒座標的來源資料蓋掉，所以不用改 SQL、也不用新 RPC。每筆查詢 5 秒逾時；查詢失敗只記 `console.warn`。回傳統計多一個 `geocoded`。不選「寫入後再用 RPC 更新」，因為那要新開一支寫座標的 RPC，權限面更大。
+在 `syncEvents` 呼叫 `dating_map_upsert_events` 之前：先查 `dating_map_events` 中 `source = 'iculture'` 且已有座標的 `external_id`，排除掉；剩下沒座標的依 `end_date` 由近到遠取前 30 筆，逐一（並行 4）查 ArcGIS，先地址、再場地名，分數 ≥ 90、落在北北基框（緯度 24.6–25.35、經度 121.25–122.05），而且 `Addr_type` 不是縣市／鄉鎮／郵遞區這種面的比對（`Locality`、`Region`、`Zone`、`Postal*`、`Country`）才寫進 payload。最後這條是上線後抽查補上的：地址只寫「臺北市」的活動被定位到市中心，會讓距離排序出錯 的 `lat` / `lng`。因為 upsert 用 `coalesce`，查到的座標之後不會被沒座標的來源資料蓋掉，所以不用改 SQL、也不用新 RPC。每筆查詢 5 秒逾時；查詢失敗只記 `console.warn`。回傳統計多一個 `geocoded`。不選「寫入後再用 RPC 更新」，因為那要新開一支寫座標的 RPC，權限面更大。
 
 ### 過期清理不分來源
 
@@ -55,7 +55,7 @@
 
 - [七顆子分頁在小螢幕擠] → 實測 390px 截圖，放不下就縮短標籤
 - [ArcGIS 以場地名查到同名地點] → 北北基框＋分數門檻擋掉；框內同名仍可能錯，接受（只影響排序）
-- [並行查詢拉長同步時間] → 上限 30 筆、並行 4、每筆 5 秒逾時，最壞約 40 秒，在 Edge Function 時限內（估計值，以部署後 `events-sync` 實際耗時確認）
+- [並行查詢拉長同步時間] → 上限 30 筆、並行 4、每筆 5 秒逾時，每筆最多查地址、場地名兩次，最壞約 30 × 2 × 5 秒 ÷ 4 ≈ 75 秒，在 Edge Function 時限內（估計值；2026-12-12 手動觸發補 29 筆成功，沒有量耗時）。排程 `line-events-sync` 的 `timeout_milliseconds` 是 45 秒，超過時只是 `net._http_response` 記成逾時，函式本身照常跑完；之後每天只補新增的少數幾筆，實際不會接近上限
 - [`curated` 寫入 `[]` 也會觸發清理] → 這是預期行為，清理本來就該全表做
 - [補座標比例] → 29 筆裡能補多少未知（文化部資料多半有地址，預期過半，以部署後查詢確認）
 

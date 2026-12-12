@@ -44,7 +44,7 @@ The events tab SHALL offer two sort orders: the default order (featured first, t
 
 ### Requirement: Fill missing event coordinates during daily sync
 
-The daily Open Data sync SHALL, before calling `dating_map_upsert_events`, look up coordinates for synced events whose source data has no coordinates and whose stored row also has no coordinates. The lookup SHALL query ArcGIS `findAddressCandidates` with the address first and the venue name second, accept only a candidate with score at least 90 that falls inside the Taipei/New Taipei/Keelung bounding box, and pass the result as `lat` / `lng` in the upsert payload. At most 30 lookups SHALL run per sync. A failed or rejected lookup SHALL leave the event without coordinates and SHALL NOT fail the sync. The sync response SHALL report how many coordinates were filled.
+The daily Open Data sync SHALL, before calling `dating_map_upsert_events`, look up coordinates for synced events whose source data has no coordinates and whose stored row also has no coordinates. The lookup SHALL query ArcGIS `findAddressCandidates` with the address first and the venue name second, accept only a candidate with score at least 90 that falls inside the Taipei/New Taipei/Keelung bounding box and whose ArcGIS `Addr_type` is not an area-level match (`Locality`, `Region`, `Zone`, `Postal`, `PostalLoc`, `PostalExt`, `Country`), and pass the result as `lat` / `lng` in the upsert payload. At most 30 lookups SHALL run per sync. A failed or rejected lookup SHALL leave the event without coordinates and SHALL NOT fail the sync. The sync response SHALL report how many coordinates were filled.
 
 #### Scenario: Event with address but no coordinates
 
@@ -55,6 +55,11 @@ The daily Open Data sync SHALL, before calling `dating_map_upsert_events`, look 
 
 - **WHEN** ArcGIS returns a score 100 candidate located in Kaohsiung for a venue name
 - **THEN** the event is stored without coordinates and the sync still succeeds
+
+#### Scenario: Area-level hit is rejected
+
+- **WHEN** an event's address is only 「臺北市」 and ArcGIS returns a score 100 candidate with `Addr_type` `Locality`
+- **THEN** the event is stored without coordinates
 
 #### Scenario: Stored coordinates are not looked up again
 
