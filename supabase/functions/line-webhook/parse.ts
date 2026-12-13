@@ -42,7 +42,8 @@ export type Parsed =
   | { type: 'wish_list' }
   | { type: 'light_up' }
   | { type: 'transit' }
-  | { type: 'wish'; a: WishAction; q: string };
+  | { type: 'wish'; a: WishAction; q: string }
+  | { type: 'rain_check' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -146,6 +147,14 @@ const COMMANDS: Record<string, Parsed> = {
   還沒去過哪裡: { type: 'light_up' },
   '還沒去過哪?': { type: 'light_up' },
   '還沒去過哪？': { type: 'light_up' },
+  // ☔ 雨天 B 計畫：當場檢查明天排好的出遊（rain.ts）
+  明天會下雨嗎: { type: 'rain_check' },
+  '明天會下雨嗎?': { type: 'rain_check' },
+  '明天會下雨嗎？': { type: 'rain_check' },
+  B計畫: { type: 'rain_check' },
+  b計畫: { type: 'rain_check' },
+  'B 計畫': { type: 'rain_check' },
+  雨天備案: { type: 'rain_check' },
 };
 
 const METHOD_WORDS = new Map(
