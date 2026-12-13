@@ -4148,3 +4148,119 @@ button.adv-ach-place small {
   color: var(--adv-muted);
   font-weight: 400;
 }
+
+/* 懶人包分頁頂部的節慶＋天氣卡（occasions.ts renderOccasionCard） */
+.adv-occasion-mount[hidden] {
+  display: none;
+}
+
+.adv-occ {
+  display: grid;
+  gap: 10px;
+  margin: 0 2px 12px;
+  padding: 12px 14px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-occ-weather {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.88rem;
+  color: var(--adv-ink);
+}
+
+.adv-occ-weather--off {
+  color: var(--adv-muted);
+}
+
+.adv-occ-weather__label {
+  font-family: var(--adv-font);
+  color: var(--adv-muted);
+}
+
+.adv-occ-day {
+  padding: 2px 8px;
+  border: 2px solid var(--adv-line);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.adv-occ-day.is-rainy {
+  border-color: var(--adv-ink);
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
+.adv-occ-item {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 2px dashed var(--adv-line);
+}
+
+.adv-occ-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.adv-occ-badge {
+  padding: 2px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-family: var(--adv-font);
+  font-size: 0.95rem;
+}
+
+.adv-occ-badge--rain {
+  background: var(--adv-water);
+}
+
+.adv-occ-when {
+  font-size: 0.88rem;
+  color: var(--adv-coral-deep);
+}
+
+.adv-occ-guides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-occ-guide,
+.adv-occ-more {
+  max-width: 100%;
+  padding: 4px 12px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-paper);
+  color: var(--adv-ink);
+  font-family: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-occ-guide:hover,
+.adv-occ-more:hover {
+  background: var(--adv-soft);
+}
+
+.adv-occ-more {
+  border-style: dashed;
+  color: var(--adv-muted);
+}
+
+.adv-occ-empty {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--adv-muted);
+}

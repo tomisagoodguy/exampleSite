@@ -135,7 +135,41 @@ export interface Guide {
   proposed_by: string | null;
   /** 寫入時間（ISO），用來標「🆕 新的」 */
   created_at: string;
+  /** 適合的節慶，元素是 dating_map_occasions.key；空陣列代表沒有節慶限定 */
+  occasions: string[];
   stops: GuideStop[];
+}
+
+/** 節慶時令表的一列：一個節慶的某一年；推薦期間＝start_date − lead_days 到 end_date */
+export interface Occasion {
+  key: string;
+  label: string;
+  emoji: string;
+  kind: 'festival' | 'bloom';
+  start_date: string;
+  end_date: string;
+  lead_days: number;
+}
+
+export async function fetchOccasions(): Promise<Occasion[]> {
+  const { data, error } = await supabase
+    .from('dating_map_occasions')
+    .select('key,label,emoji,kind,start_date,end_date,lead_days')
+    .order('start_date', { ascending: true });
+
+  if (error) throw error;
+  return (data || []) as Occasion[];
+}
+
+/** 整組換掉一條懶人包的節慶標記；不在節慶表裡的 key 由 RPC 拒絕 */
+export async function setGuideOccasions(passphrase: string, id: number, occasions: string[]): Promise<void> {
+  const { error } = await supabase.rpc('dating_map_set_guide_occasions', {
+    p_passphrase: passphrase,
+    p_id: id,
+    p_occasions: occasions,
+  });
+
+  if (error) throw error;
 }
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -153,6 +187,7 @@ export async function fetchGuides(): Promise<Guide[]> {
     ...g,
     seasons: g.seasons || [],
     scenes: g.scenes || [],
+    occasions: g.occasions || [],
     stops: [...(g.stops || [])].sort((a, b) => a.seq - b.seq),
   }));
 }
@@ -170,11 +205,13 @@ export interface GuideInput {
   duration: GuideDuration;
   /** 依陣列順序存成 seq 1, 2, 3… */
   stops: GuideStopInput[];
+  /** 節慶標記；不走 dating_map_save_guide，存檔後另外呼叫 setGuideOccasions */
+  occasions: string[];
 }
 
 /** 新增（id 為 null）或修改懶人包；各站整組換掉 */
-export async function saveGuide(passphrase: string, id: number | null, input: GuideInput, proposedBy: string | null): Promise<void> {
-  const { error } = await supabase.rpc('dating_map_save_guide', {
+export async function saveGuide(passphrase: string, id: number | null, input: GuideInput, proposedBy: string | null): Promise<number> {
+  const { data, error } = await supabase.rpc('dating_map_save_guide', {
     p_passphrase: passphrase,
     p_id: id,
     p_title: input.title,
@@ -190,6 +227,7 @@ export async function saveGuide(passphrase: string, id: number | null, input: Gu
   });
 
   if (error) throw error;
+  return Number(data ?? id);
 }
 
 /** 刪除懶人包；各站跟著刪，地點本身不動 */

@@ -1,0 +1,140 @@
+-- 節慶時令表與懶人包節慶標記（change: guide-occasion-weather）
+-- 網站、LINE 去哪玩、每週排程都讀這張表；新增年份或調整花季直接改資料
+-- 推薦期間：start_date - lead_days <= 今天 <= end_date
+
+create table if not exists public.dating_map_occasions (
+  id bigint generated always as identity primary key,
+  key text not null,
+  label text not null,
+  emoji text not null,
+  kind text not null check (kind in ('festival', 'bloom')),
+  start_date date not null,
+  end_date date not null,
+  lead_days integer not null default 0 check (lead_days >= 0),
+  constraint dating_map_occasions_range check (end_date >= start_date),
+  constraint dating_map_occasions_key_start unique (key, start_date)
+);
+
+alter table public.dating_map_occasions enable row level security;
+
+do $$
+begin
+  if not exists (select 1 from pg_policies where tablename = 'dating_map_occasions' and policyname = 'dating_map_occasions_read') then
+    create policy dating_map_occasions_read on public.dating_map_occasions
+      for select using ((select public.dating_map_request_authorized()));
+  end if;
+end $$;
+
+grant select on public.dating_map_occasions to anon, authenticated;
+
+-- 種子資料：節日提前 21 天（約三週）開始推，花季提前 7 天
+-- 農曆節日：2027 年對照人事行政總處 116 年辦公日曆；2028 年後官方尚未公告，依農曆換算（2028 年閏五月，端午取第一個五月初五）
+-- 花季是北部大致花期（估計值），實際花況不同時用 SQL 調整
+insert into public.dating_map_occasions (key, label, emoji, kind, start_date, end_date, lead_days)
+select v.key, v.label, v.emoji, v.kind, v.s::date, v.e::date, v.lead
+from (values
+  ('xmas', '聖誕', '🎄', 'festival', '2026-12-24', '2026-12-25', 21),
+  ('xmas', '聖誕', '🎄', 'festival', '2027-12-24', '2027-12-25', 21),
+  ('xmas', '聖誕', '🎄', 'festival', '2028-12-24', '2028-12-25', 21),
+  ('xmas', '聖誕', '🎄', 'festival', '2029-12-24', '2029-12-25', 21),
+  ('xmas', '聖誕', '🎄', 'festival', '2030-12-24', '2030-12-25', 21),
+  ('newyear', '跨年', '🎆', 'festival', '2026-12-31', '2027-01-01', 21),
+  ('newyear', '跨年', '🎆', 'festival', '2027-12-31', '2028-01-01', 21),
+  ('newyear', '跨年', '🎆', 'festival', '2028-12-31', '2029-01-01', 21),
+  ('newyear', '跨年', '🎆', 'festival', '2029-12-31', '2030-01-01', 21),
+  ('newyear', '跨年', '🎆', 'festival', '2030-12-31', '2031-01-01', 21),
+  ('valentine', '情人節', '💝', 'festival', '2027-02-14', '2027-02-14', 21),
+  ('valentine', '情人節', '💝', 'festival', '2028-02-14', '2028-02-14', 21),
+  ('valentine', '情人節', '💝', 'festival', '2029-02-14', '2029-02-14', 21),
+  ('valentine', '情人節', '💝', 'festival', '2030-02-14', '2030-02-14', 21),
+  ('lantern', '元宵', '🏮', 'festival', '2027-02-20', '2027-02-20', 21),
+  ('lantern', '元宵', '🏮', 'festival', '2028-02-09', '2028-02-09', 21),
+  ('lantern', '元宵', '🏮', 'festival', '2029-02-27', '2029-02-27', 21),
+  ('lantern', '元宵', '🏮', 'festival', '2030-02-17', '2030-02-17', 21),
+  ('dragonboat', '端午', '🐉', 'festival', '2027-06-09', '2027-06-09', 21),
+  ('dragonboat', '端午', '🐉', 'festival', '2028-05-28', '2028-05-28', 21),
+  ('dragonboat', '端午', '🐉', 'festival', '2029-06-16', '2029-06-16', 21),
+  ('dragonboat', '端午', '🐉', 'festival', '2030-06-05', '2030-06-05', 21),
+  ('midautumn', '中秋', '🥮', 'festival', '2027-09-15', '2027-09-15', 21),
+  ('midautumn', '中秋', '🥮', 'festival', '2028-10-03', '2028-10-03', 21),
+  ('midautumn', '中秋', '🥮', 'festival', '2029-09-22', '2029-09-22', 21),
+  ('midautumn', '中秋', '🥮', 'festival', '2030-09-12', '2030-09-12', 21),
+  ('maple', '楓葉', '🍁', 'bloom', '2026-11-20', '2027-01-10', 7),
+  ('maple', '楓葉', '🍁', 'bloom', '2027-11-20', '2028-01-10', 7),
+  ('maple', '楓葉', '🍁', 'bloom', '2028-11-20', '2029-01-10', 7),
+  ('maple', '楓葉', '🍁', 'bloom', '2029-11-20', '2030-01-10', 7),
+  ('maple', '楓葉', '🍁', 'bloom', '2030-11-20', '2031-01-10', 7),
+  ('sakura', '櫻花', '🌸', 'bloom', '2027-01-20', '2027-03-20', 7),
+  ('sakura', '櫻花', '🌸', 'bloom', '2028-01-20', '2028-03-20', 7),
+  ('sakura', '櫻花', '🌸', 'bloom', '2029-01-20', '2029-03-20', 7),
+  ('sakura', '櫻花', '🌸', 'bloom', '2030-01-20', '2030-03-20', 7),
+  ('firefly', '螢火蟲', '✨', 'bloom', '2027-04-01', '2027-05-15', 7),
+  ('firefly', '螢火蟲', '✨', 'bloom', '2028-04-01', '2028-05-15', 7),
+  ('firefly', '螢火蟲', '✨', 'bloom', '2029-04-01', '2029-05-15', 7),
+  ('firefly', '螢火蟲', '✨', 'bloom', '2030-04-01', '2030-05-15', 7),
+  ('tung', '桐花', '🌼', 'bloom', '2027-04-15', '2027-05-15', 7),
+  ('tung', '桐花', '🌼', 'bloom', '2028-04-15', '2028-05-15', 7),
+  ('tung', '桐花', '🌼', 'bloom', '2029-04-15', '2029-05-15', 7),
+  ('tung', '桐花', '🌼', 'bloom', '2030-04-15', '2030-05-15', 7),
+  ('silvergrass', '芒花', '🌾', 'bloom', '2027-10-15', '2027-11-30', 7),
+  ('silvergrass', '芒花', '🌾', 'bloom', '2028-10-15', '2028-11-30', 7),
+  ('silvergrass', '芒花', '🌾', 'bloom', '2029-10-15', '2029-11-30', 7),
+  ('silvergrass', '芒花', '🌾', 'bloom', '2030-10-15', '2030-11-30', 7)
+) as v(key, label, emoji, kind, s, e, lead)
+on conflict (key, start_date) do nothing;
+
+-- 懶人包的適合節慶（每個元素是 dating_map_occasions.key）
+alter table public.dating_map_guides
+  add column if not exists occasions text[] not null default '{}';
+
+create or replace function public.dating_map_set_guide_occasions(
+  p_passphrase text,
+  p_id bigint,
+  p_occasions text[]
+)
+returns public.dating_map_guides
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $$
+declare
+  v_keys text[];
+  v_bad text;
+  v_row public.dating_map_guides;
+begin
+  if not public.dating_map_check_passphrase(p_passphrase) then
+    raise exception '密碼錯誤';
+  end if;
+
+  select coalesce(array_agg(distinct k order by k), '{}')
+    into v_keys
+    from unnest(coalesce(p_occasions, '{}')) as k
+    where k is not null and k <> '';
+
+  select k into v_bad
+    from unnest(v_keys) as k
+    where not exists (select 1 from public.dating_map_occasions o where o.key = k)
+    limit 1;
+  if v_bad is not null then
+    raise exception '沒有這個節慶：%', v_bad;
+  end if;
+
+  update public.dating_map_guides set occasions = v_keys
+  where id = p_id
+  returning * into v_row;
+
+  if v_row.id is null then
+    raise exception '找不到這條懶人包';
+  end if;
+
+  return v_row;
+end;
+$$;
+
+revoke all on function public.dating_map_set_guide_occasions(text, bigint, text[]) from public;
+grant execute on function public.dating_map_set_guide_occasions(text, bigint, text[]) to anon, authenticated;
+
+-- 上線時標記的既有路線（主題就是該節慶／花季的）
+update public.dating_map_guides set occasions = '{silvergrass}' where id in (11, 12, 13, 14);
+update public.dating_map_guides set occasions = '{sakura}' where id = 141;
+update public.dating_map_guides set occasions = '{maple}' where id = 150;

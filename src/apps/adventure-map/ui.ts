@@ -18,7 +18,7 @@ import {
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
-  Achievement, AchievementInput, Trip, TripInput,
+  Achievement, AchievementInput, Trip, TripInput, Occasion,
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
@@ -810,6 +810,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
           ${guide.scenes.length ? `<span class="adv-guide-tag">${guide.scenes.map((s) => SCENE_LABEL[s]).join(' ')}</span>` : ''}
           ${guide.duration && !tripDay ? `<span class="adv-guide-tag">${DURATION_LABEL[guide.duration]}</span>` : ''}
           ${guide.seasons.length ? `<span class="adv-guide-tag adv-guide-tag--season">${guide.seasons.map((s) => SEASON_LABEL[s]).join(' ')}</span>` : ''}
+          ${guide.occasions.map((k) => `<span class="adv-guide-tag adv-guide-tag--season">${esc(occasionTagText(k))}</span>`).join('')}
           ${guide.tags.map((t) => `<span class="adv-guide-tag">#${esc(t)}</span>`).join('')}
           ${guide.proposed_by ? `<span class="adv-guide-tag">🙋 ${esc(guide.proposed_by)} 提案</span>` : ''}
           <span class="adv-guide-count">${guide.stops.length} 站 · ${located} 站有座標</span>
@@ -892,11 +893,27 @@ export interface GuideFilter {
   season: 'all' | 'anytime' | Season;
   scene: 'all' | Scene;
   duration: 'all' | GuideDuration;
+  /** 節慶 key（dating_map_occasions.key） */
+  occasion: 'all' | string;
 }
 
-export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all' };
+export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all' };
+
+type OccasionKind = Pick<Occasion, 'key' | 'label' | 'emoji' | 'kind'>;
+/** 節慶標籤資料（每個 key 一筆），由 index.ts 讀到節慶表後傳入；讀不到就是空陣列，節慶篩選與表單勾選都不出現 */
+let occasionKindList: OccasionKind[] = [];
+
+export function setOccasionKinds(list: OccasionKind[]): void {
+  occasionKindList = list;
+}
+
+function occasionTagText(key: string): string {
+  const o = occasionKindList.find((x) => x.key === key);
+  return o ? `${o.emoji} ${o.label}` : key;
+}
 
 function matchOwn(guide: Guide, f: GuideFilter): boolean {
+  if (f.occasion !== 'all' && !guide.occasions.includes(f.occasion)) return false;
   if (f.season === 'anytime' && guide.seasons.length) return false;
   if (f.season !== 'all' && f.season !== 'anytime' && !guide.seasons.includes(f.season)) return false;
   if (f.scene !== 'all' && !guide.scenes.includes(f.scene)) return false;
@@ -922,6 +939,25 @@ function tripDayLabel(guide: Guide, all: Guide[]): string {
 /** 懶人包的地圖選法：與季節／場景／天數疊加，依各站地點所在縣市篩選 */
 let guideMapOn = false;
 let guideCounty: string | null = null;
+
+/** 節慶卡點路線前呼叫：關掉地圖選，避免目標路線被縣市篩掉 */
+export function clearGuideMapFilter(): void {
+  guideMapOn = false;
+  guideCounty = null;
+}
+
+/** 捲到某條懶人包並展開（重畫之後呼叫） */
+export function focusGuide(id: number): void {
+  const card = document.querySelector<HTMLElement>(`.adv-guide-card[data-guide-id="${id}"]`);
+  if (!card) return;
+  const head = card.querySelector<HTMLElement>('.adv-guide-head');
+  const detail = document.getElementById(`adv-guide-detail-${id}`);
+  if (detail && detail.hidden) {
+    detail.hidden = false;
+    head?.setAttribute('aria-expanded', 'true');
+  }
+  card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 /** 一條路線經過的縣市（由各站地點的 area 取） */
 function guideCounties(guide: Guide, placeById: Map<number, PlaceEntry>): Set<string> {
@@ -970,7 +1006,9 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}">${label}<span class="adv-guide-season-count">${count}</span></button>`;
   };
   const sep = '<span class="adv-guide-filter-sep" aria-hidden="true"></span>';
-  const noneActive = current.season === 'all' && current.scene === 'all' && current.duration === 'all';
+  const noneActive = current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all';
+  // 只列至少一條路線有標的節慶
+  const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
 
   bar.innerHTML = [
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
@@ -982,6 +1020,7 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     ...(Object.entries(SCENE_LABEL) as [Scene, string][]).map(([v, l]) => chip('scene', v, l)),
     sep,
     ...(Object.entries(DURATION_LABEL) as [GuideDuration, string][]).map(([v, l]) => chip('duration', v, l)),
+    ...(usedOccasions.length ? [sep, ...usedOccasions.map((o) => chip('occasion', o.key, `${o.emoji} ${esc(o.label)}`))] : []),
   ].join('');
 
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
@@ -2059,6 +2098,7 @@ export function openGuideModal(
       : [emptyStop(), emptyStop()];
     const seasons = new Set<Season>(existing?.seasons || []);
     const scenes = new Set<Scene>(existing?.scenes || []);
+    const occasions = new Set<string>(existing?.occasions || []);
     let duration: GuideDuration | null = existing?.duration || null;
 
     const regions = Array.from(new Set(guides.map((g) => g.region).filter((r): r is string => !!r)));
@@ -2082,6 +2122,8 @@ export function openGuideModal(
       <div class="adv-gf-toggles">${toggles('scene', SCENE_LABEL, (v) => scenes.has(v as Scene))}</div>
       <label>季節（季節性明顯才選，不選＝全年皆宜）</label>
       <div class="adv-gf-toggles">${toggles('season', SEASON_LABEL, (v) => seasons.has(v as Season))}</div>
+      ${occasionKindList.length ? `<label>節慶（這條路線的重點就是這個節慶才選，選了就只在節慶前後推薦）</label>
+      <div class="adv-gf-toggles">${toggles('occasion', Object.fromEntries(occasionKindList.map((o) => [o.key, `${o.emoji} ${esc(o.label)}`])), (v) => occasions.has(v))}</div>` : ''}
       <label>行程</label>
       <div id="adv-gf-stops"></div>
       <button type="button" class="adv-card-btn adv-gf-add" id="adv-gf-add">＋ 加一站</button>
@@ -2196,7 +2238,7 @@ export function openGuideModal(
           });
           return;
         }
-        const set = (group === 'scene' ? scenes : seasons) as Set<string>;
+        const set = (group === 'scene' ? scenes : group === 'occasion' ? occasions : seasons) as Set<string>;
         if (set.has(value)) set.delete(value);
         else set.add(value);
         btn.classList.toggle('is-active', set.has(value));
@@ -2240,6 +2282,7 @@ export function openGuideModal(
         scenes: [...scenes],
         duration,
         stops: filled,
+        occasions: [...occasions],
       });
     });
   });

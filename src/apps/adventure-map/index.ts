@@ -19,6 +19,9 @@ import {
   renderGuides,
   GuideFilter,
   GUIDE_FILTER_ALL,
+  setOccasionKinds,
+  clearGuideMapFilter,
+  focusGuide,
   renderAchievements,
   achievementUnlock,
   AchievementFilter,
@@ -52,6 +55,7 @@ import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
+import { renderOccasionCard, occasionKinds } from './occasions';
 import {
   fetchPlaces,
   fetchEvents,
@@ -59,6 +63,9 @@ import {
   deleteEvent,
   type EventEntry,
   fetchGuides,
+  fetchOccasions,
+  setGuideOccasions,
+  type Occasion,
   Guide,
   fetchAchievements,
   setAchievement,
@@ -174,6 +181,8 @@ class DatingMapApp {
   private wantedEventSort: EventSort = 'default';
   private pendingOrigin: Promise<LatLng | null> | null = null;
   private guides: Guide[] = [];
+  /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
+  private occasions: Occasion[] = [];
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
   private currentAchFilter: AchievementFilter = 'all';
@@ -212,7 +221,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
 
     this.renderAll();
     this.setupFab();
@@ -605,6 +614,7 @@ class DatingMapApp {
       onShare: (p) => this.sharePlace(p),
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
+    setOccasionKinds(occasionKinds(this.occasions));
     renderGuides(
       this.filterGuides(),
       this.allPlaces,
@@ -619,6 +629,7 @@ class DatingMapApp {
         onDelete: (g) => this.deleteGuide(g),
       }
     );
+    this.renderOccasion();
     renderAchievements(
       this.achievements,
       this.filterAchievements(),
@@ -1172,6 +1183,37 @@ class DatingMapApp {
     showToast(`已將「${ev.title}」收進願望清單`);
   }
 
+  private async loadOccasions() {
+    try {
+      this.occasions = await fetchOccasions();
+    } catch (err) {
+      console.error('讀取節慶表失敗', err);
+      this.occasions = [];
+    }
+  }
+
+  /** 懶人包分頁頂部的節慶＋天氣卡；天氣查完只重畫這張卡 */
+  private renderOccasion() {
+    renderOccasionCard({
+      occasions: this.occasions,
+      guides: this.filterGuides(),
+      places: this.allPlaces,
+      onPick: (id) => {
+        this.currentGuideFilter = GUIDE_FILTER_ALL;
+        clearGuideMapFilter();
+        this.renderAll();
+        focusGuide(id);
+      },
+      onFilter: (key) => {
+        this.currentGuideFilter = { ...GUIDE_FILTER_ALL, occasion: key };
+        clearGuideMapFilter();
+        this.renderAll();
+        document.getElementById('adv-guide-seasons')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      rerender: () => this.renderOccasion(),
+    });
+  }
+
   private async loadGuides() {
     try {
       this.guides = await fetchGuides();
@@ -1187,11 +1229,15 @@ class DatingMapApp {
     if (!input) return;
 
     const identity = g ? null : await this.ensureIdentity();
-    const saved = await this.withPassphrase((pw) => saveGuide(pw, g?.id ?? null, input, identity).then(() => true));
-    if (saved) {
-      showToast(g ? '已儲存修改' : `📚 提案懶人包：${input.title}`);
-      await this.refresh();
-    }
+    const savedId = await this.withPassphrase((pw) => saveGuide(pw, g?.id ?? null, input, identity));
+    if (savedId == null) return;
+    // 節慶另外存；分開呼叫，失敗重試時才不會把懶人包再新增一次
+    const before = [...(g?.occasions ?? [])].sort().join(',');
+    const occasionsOk =
+      [...input.occasions].sort().join(',') === before ||
+      (await this.withPassphrase((pw) => setGuideOccasions(pw, savedId, input.occasions).then(() => true))) === true;
+    showToast(occasionsOk ? (g ? '已儲存修改' : `📚 提案懶人包：${input.title}`) : '懶人包已存，但節慶沒存成功，請再改一次');
+    await this.refresh();
   }
 
   private async deleteGuide(g: Guide) {
@@ -1710,7 +1756,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
     this.renderAll();
   }
 }
