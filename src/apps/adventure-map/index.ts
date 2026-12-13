@@ -79,6 +79,7 @@ import {
   Achievement,
   fetchTrips,
   Trip,
+  type TripInput,
   proposePlace,
   recordEventSignal,
   updatePlace,
@@ -1316,6 +1317,66 @@ class DatingMapApp {
     }
   }
 
+  /** 🧳 長假規劃器（tripplanner.ts，按下才載入）；寫入走下面兩個方法 */
+  private async openTripPlanner() {
+    const planner = await import('./tripplanner').catch(chunkFailed);
+    if (!planner) return;
+    planner.openTripPlanner({
+      guides: this.guides,
+      places: this.allPlaces,
+      occasions: this.occasions,
+      onSchedule: (days) => this.scheduleTripDays(days),
+      onSaveTrip: (input) => this.savePlannedTrip(input),
+      onOpenGuide: (id) => {
+        this.currentGuideFilter = GUIDE_FILTER_ALL;
+        clearGuideMapFilter();
+        this.renderAll();
+        focusGuide(id);
+      },
+    });
+  }
+
+  /** 長假規劃器「📅 排進行程」：每天的懶人包各站依序定案到那天；已在行程中、或前幾天已排過的地點跳過 */
+  private async scheduleTripDays(days: { guide: Guide; date: string }[]) {
+    const seen = new Set<number>();
+    const plan = days.map(({ guide, date }) => {
+      const todo = guide.stops
+        .map((s) => this.allPlaces.find((p) => p.id === s.place_id))
+        .filter((p): p is PlaceEntry => p != null && (p.status === 'idea' || p.status === 'proposed'))
+        .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
+      return { date, todo };
+    });
+    const count = plan.reduce((n, d) => n + d.todo.length, 0);
+    if (!count) {
+      showToast('這幾天的地點都已經在行程裡了');
+      return;
+    }
+
+    const ok = await this.withPassphrase(async (pw) => {
+      for (const { date, todo } of plan) {
+        const start = this.nextSortOrderForDay(date);
+        for (const [i, place] of todo.entries()) {
+          await updatePlace({ passphrase: pw, id: place.id, status: 'confirmed', visit_date: date, sort_order: start + i });
+        }
+      }
+      return true;
+    });
+    if (ok) {
+      showToast(`已排進 ${plan.length} 天、共 ${count} 站`);
+      await this.refresh();
+    }
+  }
+
+  /** 長假規劃器「✈️ 存成旅行卡片」：同「＋ 新增旅行」，只存卡片欄位 */
+  private async savePlannedTrip(input: TripInput) {
+    const identity = await this.ensureIdentity();
+    const saved = await this.withPassphrase((pw) => saveTrip(pw, null, input, identity));
+    if (saved) {
+      showToast(`✈️ 新增旅行：${input.title}`);
+      await this.refresh();
+    }
+  }
+
   /** 地點搜尋框：debounce 後依名稱/地址/捷運站/備註做本地篩選 */
   private setupSearch() {
     const input = document.getElementById('adv-search-input') as HTMLInputElement | null;
@@ -1482,6 +1543,7 @@ class DatingMapApp {
     fab?.addEventListener('click', () => this.createProposal());
     document.getElementById('adv-guide-new')?.addEventListener('click', () => this.editGuide());
     document.getElementById('adv-trip-new')?.addEventListener('click', () => this.editTrip());
+    document.getElementById('adv-trip-planner')?.addEventListener('click', () => this.openTripPlanner());
     document.getElementById('adv-ledger-new')?.addEventListener('click', () => this.addExpense());
     document.getElementById('adv-tabbar-ledger-new')?.addEventListener('click', () => this.addExpense());
     document.getElementById('adv-ledger-cats')?.addEventListener('click', () => this.manageLedgerCategories());

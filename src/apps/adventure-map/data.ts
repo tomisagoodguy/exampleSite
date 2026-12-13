@@ -377,3 +377,153 @@ export function guideDay(title: string): { day: number; route: string } | null {
   const m = /Day\s*(\d+)(?:\s*路線\s*([A-Z]))?/.exec(title);
   return m ? { day: Number(m[1]), route: m[2] || '' } : null;
 }
+
+// ───────────────────────── 🧳 長假規劃器（tripplanner.ts）─────────────────────────
+
+/** 長假規劃器的交通方式：大眾運輸或自己開車 */
+export type TripTransportPref = 'public' | 'drive';
+
+/**
+ * 長假規劃器的交通規則表：依這趟主要住的「縣市＋鄉鎮區」由上往下比對，第一條命中就用。
+ * 金額全是**估算**（2026 年底的大略行情，不是實際票價），只拿來跟預算比大概夠不夠：
+ * - `publicPerPerson`：從台北出發的大眾運輸來回，每人
+ * - `localPerDay`：搭大眾運輸到了以後，當地租機車／租車或接駁的一天（兩人共用）
+ * - `drivePerCar`：開車來回的油錢＋過路費（一台車）；`drive` 為 null 表示開車去不了（離島），改用大眾運輸
+ * - `hours`：單程大約幾小時，用來算「長途跋涉」扣分
+ */
+export interface TripTransportRule {
+  key: string;
+  label: string;
+  /** 縣市或「縣市＋鄉鎮區」開頭，任一相符即命中 */
+  match: string[];
+  public: string;
+  drive: string | null;
+  publicPerPerson: number;
+  localPerDay: number;
+  drivePerCar: number;
+  hours: number;
+}
+
+export const TRIP_TRANSPORT_RULES: TripTransportRule[] = [
+  {
+    key: 'liuqiu',
+    label: '🚢 小琉球',
+    match: ['屏東縣琉球鄉'],
+    public: '高鐵到左營 → 客運到東港 → 搭船；島上租機車',
+    drive: null,
+    publicPerPerson: 2800,
+    localPerDay: 400,
+    drivePerCar: 0,
+    hours: 3.5,
+  },
+  {
+    key: 'green-orchid',
+    label: '🚢 綠島・蘭嶼',
+    match: ['台東縣綠島鄉', '台東縣蘭嶼鄉'],
+    public: '台鐵到台東 → 富岡漁港搭船（或小飛機）；島上租機車',
+    drive: null,
+    publicPerPerson: 3200,
+    localPerDay: 500,
+    drivePerCar: 0,
+    hours: 6,
+  },
+  {
+    key: 'outer-islands',
+    label: '✈️ 澎金馬',
+    match: ['澎湖縣', '金門縣', '連江縣'],
+    public: '松山機場飛過去；當地租機車或包車',
+    drive: null,
+    publicPerPerson: 4500,
+    localPerDay: 600,
+    drivePerCar: 0,
+    hours: 2,
+  },
+  {
+    key: 'hualien',
+    label: '🚆 花蓮',
+    match: ['花蓮縣'],
+    public: '台鐵（太魯閣、普悠瑪）到花蓮 → 當地租機車或租車',
+    drive: '蘇花改開過去，單程約 3 小時，記得看路況',
+    publicPerPerson: 1000,
+    localPerDay: 600,
+    drivePerCar: 2000,
+    hours: 2.5,
+  },
+  {
+    key: 'taitung',
+    label: '🚆 台東',
+    match: ['台東縣'],
+    public: '台鐵（普悠瑪）到台東或池上 → 當地租機車或租車',
+    drive: '南迴或蘇花改都要 5–6 小時，建議至少 3 天',
+    publicPerPerson: 1600,
+    localPerDay: 600,
+    drivePerCar: 3500,
+    hours: 4.5,
+  },
+  {
+    key: 'yilan',
+    label: '🚌 宜蘭',
+    match: ['宜蘭縣'],
+    public: '國道客運到礁溪／羅東，或台鐵 → 當地租機車',
+    drive: '國 5 雪隧，假日回程會塞',
+    publicPerPerson: 400,
+    localPerDay: 500,
+    drivePerCar: 600,
+    hours: 1.2,
+  },
+  {
+    key: 'tzm',
+    label: '🚆 桃竹苗',
+    match: ['桃園市', '新竹縣', '新竹市', '苗栗縣'],
+    public: '台鐵或高鐵到市區 → 客運或租車進山',
+    drive: '開車最方便，山區景點分散',
+    publicPerPerson: 600,
+    localPerDay: 800,
+    drivePerCar: 800,
+    hours: 1.3,
+  },
+  {
+    key: 'central',
+    label: '🚄 中部',
+    match: ['台中市', '彰化縣', '南投縣', '雲林縣'],
+    public: '高鐵到台中 → 當地租車（南投山區一定要開車）',
+    drive: '國 1／國 3 直下，南投山路要預留時間',
+    publicPerPerson: 1500,
+    localPerDay: 1200,
+    drivePerCar: 2200,
+    hours: 2.5,
+  },
+  {
+    key: 'south',
+    label: '🚄 西部遠程',
+    match: ['嘉義縣', '嘉義市', '台南市', '高雄市', '屏東縣'],
+    public: '高鐵直下 → 當地租機車或租車',
+    drive: '單程 4–5 小時，兩人輪流開比較安全',
+    publicPerPerson: 2800,
+    localPerDay: 800,
+    drivePerCar: 3800,
+    hours: 3.5,
+  },
+  {
+    key: 'near',
+    label: '🚇 近程',
+    match: ['台北市', '新北市', '基隆市'],
+    public: '捷運＋公車或客運',
+    drive: '開車，假日停車位要先查',
+    publicPerPerson: 200,
+    localPerDay: 0,
+    drivePerCar: 400,
+    hours: 0.8,
+  },
+];
+
+/** 一間雙人房一晚（估算，平日與假日平均） */
+export const TRIP_STAY_PER_NIGHT = 2800;
+/** 兩人一天三餐＋點心（估算） */
+export const TRIP_FOOD_PER_DAY = 1500;
+
+/** 依「縣市＋鄉鎮區」找交通規則；比對不到（沒 area）用西部遠程當保守估計 */
+export function tripTransportRule(area: string | null | undefined): TripTransportRule {
+  const a = area || '';
+  return TRIP_TRANSPORT_RULES.find((r) => r.match.some((m) => a.startsWith(m))) ?? TRIP_TRANSPORT_RULES.find((r) => r.key === 'south')!;
+}

@@ -4352,3 +4352,226 @@ button.adv-ach-place small {
   font-size: 0.88rem;
   color: var(--adv-muted);
 }
+
+/* 🧳 長假規劃器（tripplanner.ts openTripPlanner） */
+@media (max-width: 480px) {
+  .adv-section--guides .adv-section-header__right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 6px;
+  }
+}
+
+.adv-modal.adv-modal--planner {
+  max-width: 620px;
+}
+
+.adv-modal--planner .adv-gf-toggles {
+  margin-bottom: 4px;
+}
+
+.adv-tp-go {
+  display: flex;
+  justify-content: flex-end;
+  margin: 14px 0 4px;
+}
+
+.adv-tp-results {
+  display: grid;
+  gap: 14px;
+  margin-top: 10px;
+}
+
+.adv-tp-results:empty {
+  display: none;
+}
+
+.adv-tp-muted {
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-tp-wxwait {
+  margin: 0;
+}
+
+.adv-tp-opt {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-tp-opt__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.adv-tp-opt__head h4 {
+  margin: 0;
+  font-family: var(--adv-font);
+  font-weight: 400;
+  font-size: 1.1rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-opt__rank {
+  padding: 1px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.8rem;
+}
+
+.adv-tp-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-tp-reason {
+  padding: 1px 8px;
+  border: 2px solid var(--adv-line);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-days {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-tp-day {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 2px solid var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-paper);
+}
+
+.adv-tp-day.is-wet {
+  border-color: var(--adv-blue);
+}
+
+.adv-tp-day__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-tp-day__n {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--adv-coral);
+  color: var(--adv-on-flat);
+  font-family: var(--adv-font);
+}
+
+.adv-tp-day__meta,
+.adv-tp-day__line {
+  font-size: 0.85rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-day__line--wet {
+  color: var(--adv-blue);
+}
+
+.adv-tp-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--adv-coral-deep);
+  text-align: left;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.adv-tp-day__title {
+  font-size: 0.95rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-transport {
+  font-size: 0.88rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-budget {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 2px dashed var(--adv-line);
+  border-radius: 14px;
+  font-size: 0.86rem;
+  color: var(--adv-ink);
+}
+
+.adv-tp-budget__title {
+  font-family: var(--adv-font);
+  margin-bottom: 2px;
+}
+
+.adv-tp-budget__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.adv-tp-budget__total {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 2px solid var(--adv-line);
+  font-weight: 700;
+}
+
+.adv-tp-verdict {
+  margin-top: 4px;
+}
+
+.adv-tp-verdict.is-ok {
+  color: var(--adv-green);
+}
+
+.adv-tp-verdict.is-over {
+  color: var(--adv-danger);
+}
+
+.adv-tp-notes {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-tp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-tp-ask ul {
+  margin: 6px 0;
+  padding-left: 1.2em;
+  font-size: 0.88rem;
+}
+
+.adv-tp-ask p {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+}
