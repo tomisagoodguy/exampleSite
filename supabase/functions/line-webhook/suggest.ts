@@ -31,6 +31,8 @@ export interface SuggestRequest {
   when?: SuggestWhen;
   /** 發話者近期定位；未給時以士林站 ORIGIN 計算距離 */
   origin?: SuggestOrigin;
+  /** 發話者（LINE_USER_MAP 的名字）；有給才讀他最近幾天被推過哪些，降低重複 */
+  person?: string;
 }
 
 export interface Place {
@@ -173,17 +175,26 @@ const BACKUP_TRIES = 3;
 const LATEST_START_HOUR = 15;
 /** 分數差這麼多以內算一樣適合，從中隨機，才不會每次都同一條 */
 const SCORE_TIE = 0.3;
-/** 有想做清單的路線排序加分；比隨機（0–1）大，所以一定排在前面 */
+/**
+ * 以下加減分都是「偏好分數」，抽樣時換成權重 e^分數 做加權隨機（candidateOrder）：
+ * 加 1 分約是 2.7 倍機率、加 1.5 分約 4.5 倍，但不會保證每次都排第一，才不會一直推同一條
+ */
+/** 有想做清單的路線（約 2.7 倍機率） */
 const WISH_BOOST = 1;
-/** 節慶期間的節慶路線，比想做清單更優先 */
+/** 節慶期間的節慶路線，比想做清單更優先（約 4.5 倍機率） */
 const OCCASION_BOOST = 1.5;
-/** 去過一部分的路線減分，整條都去過的直接排除 */
+/** 按讚的路線（約 1.16 倍機率） */
+const LIKED_BOOST = 0.15;
+/** 最近推過的路線減分：今天推過扣滿，之後每天少扣一點，RECENT_DAYS 天後不扣 */
+export const RECENT_PENALTY = 2.5;
+export const RECENT_DAYS = 7;
+/** 去過一部分的路線減分（整條去過約 0.6 倍機率），整條都去過的直接排除 */
 const DONE_PENALTY = 0.5;
-/** 距離越遠抽樣排序略微扣分（50 公里處扣 0.3，小於隨機 0–1 與想做清單加分）；far 不套用 */
+/** 距離越遠略微扣分（50 公里處扣 0.3，約 0.74 倍機率）；far 不套用 */
 const DISTANCE_PENALTY = 0.3;
-/** 喜好分數加權（小於願望清單 1 與節慶 1.5）；guideTaste 介於 -1 到 1，最多影響 ±0.5 */
+/** 喜好分數加權（小於想做清單 1 與節慶 1.5）；guideTaste 介於 -1 到 1，最多影響 ±0.5（約 0.6–1.65 倍機率） */
 export const TASTE_BOOST = 0.5;
-/** 省錢月份對便宜路線的加權（小於願望清單 1） */
+/** 省錢月份對便宜路線的加權（小於想做清單 1，約 2.2 倍機率） */
 export const THRIFTY_BOOST = 0.8;
 export const THRIFTY_BADGE = '💸 這個月省一點';
 /** 隨手一按不該推薦的：要事先申請的山，以及攀岩、拉繩、溯溪這類看經驗、雨後更危險的路線 */
@@ -392,7 +403,10 @@ export function pickMultiTrip(
       notice = notice ?? '目前只有這趟多日行程';
     }
   }
-  const scored = pool.map((trip) => ({ trip, rank: random() + (trip.liked ? 0.15 : 0) + (trip.wish.length ? WISH_BOOST : 0) }));
+  const scored = pool.map((trip) => ({
+    trip,
+    rank: weightedKey((trip.liked ? LIKED_BOOST : 0) + (trip.wish.length ? WISH_BOOST : 0), random),
+  }));
   scored.sort((a, b) => b.rank - a.rank);
   return { trip: scored[0].trip, notice };
 }
@@ -441,6 +455,8 @@ function inRange(c: Candidate, { kind, km }: SuggestRequest): boolean {
 export interface RankingContext {
   taste?: ReadonlyMap<string, number>;
   thrifty?: boolean;
+  /** 懶人包 id → 距離上次推給發話者幾天（小數）；沒推過的不在裡面 */
+  recent?: ReadonlyMap<number, number>;
 }
 
 /** 懶人包喜好分數：各站地點去重分類與懶人包場景的平均 weight；view 裡沒有的 key 當 0 */
@@ -470,26 +486,46 @@ export function isCheapGuide(guide: GuideRow): boolean {
   return true;
 }
 
-/** 抽樣排序值：隨機為主，按讚、想做清單、節慶期間、喜好分數與省錢加分，去過一部分與距離扣分（far 不套用距離扣分） */
+/** 最近推過的扣分：ageDays 天前推過，今天推的扣滿 RECENT_PENALTY，線性遞減到 RECENT_DAYS 天後為 0 */
+export function recentPenalty(ageDays: number | undefined): number {
+  if (ageDays == null || !Number.isFinite(ageDays)) return 0;
+  return RECENT_PENALTY * Math.max(0, 1 - Math.max(0, ageDays) / RECENT_DAYS);
+}
+
+/** 偏好分數：按讚、想做清單、節慶期間、喜好分數與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
+export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: RankingContext): number {
+  const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
+  const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
+  const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
+  return (
+    (c.liked ? LIKED_BOOST : 0) +
+    (c.wish.length ? WISH_BOOST : 0) +
+    (c.occasions.length ? OCCASION_BOOST : 0) +
+    tasteTerm +
+    thriftyTerm -
+    c.doneShare * DONE_PENALTY -
+    distPenalty -
+    recentPenalty(ctx?.recent?.get(c.guide.id))
+  );
+}
+
+/**
+ * 加權隨機抽樣的排序鍵（Efraimidis–Spirakis）：u^(1/w)，w = e^score。
+ * 照鍵由大到小排，等於依權重不放回抽樣，被排第一的機率跟 w 成正比；分數高的常排前面但不是每次。
+ */
+export function weightedKey(score: number, random: () => number = Math.random): number {
+  const u = Math.min(1, Math.max(Number.MIN_VALUE, random()));
+  return u ** Math.exp(-score);
+}
+
+/** 抽樣排序值：偏好分數換成權重後加權隨機，越大越先 */
 export function candidateOrder(
   c: Candidate,
   kind: SuggestKind = 'any',
   random: () => number = Math.random,
   ctx?: RankingContext
 ): number {
-  const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
-  const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
-  const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
-  return (
-    random() +
-    (c.liked ? 0.15 : 0) +
-    (c.wish.length ? WISH_BOOST : 0) +
-    (c.occasions.length ? OCCASION_BOOST : 0) +
-    tasteTerm +
-    thriftyTerm -
-    c.doneShare * DONE_PENALTY -
-    distPenalty
-  );
+  return weightedKey(candidateScore(c, kind, ctx), random);
 }
 
 /** 挑出要查天氣的幾條：隨機為主，另外保留幾條室內多的，下雨時才有得選 */
@@ -518,10 +554,11 @@ export function sampleCandidates(
   }
   if (req.kind === 'far') pool = [...pool].sort((a, b) => a.km - b.km).slice(0, SAMPLE * 2);
 
-  // 有想做清單的站一定排進要查天氣的那幾條，而且同樣適合時先推；去過一部分的往後放
+  // 加權隨機：想做清單、節慶等分數高的較常排前面，最近推過的往後放，但每次順序都不同
   const order = new Map(pool.map((c) => [c, candidateOrder(c, req.kind, random, ctx)]));
   const shuffled = [...pool].sort((a, b) => order.get(b)! - order.get(a)!);
-  const indoorFirst = [...shuffled].sort((a, b) => b.indoorShare - a.indoorShare);
+  // 下雨備用的室內路線：室內為主的照同一個隨機順序挑，不再固定拿室內比例最高那幾條
+  const indoorFirst = [...shuffled].sort((a, b) => Number(b.indoorShare >= 0.5) - Number(a.indoorShare >= 0.5));
   const sample = req.kind === 'in'
     ? indoorFirst.slice(0, SAMPLE).sort((a, b) => order.get(b)! - order.get(a)!)
     : [...new Set([...shuffled.slice(0, SAMPLE - 3), ...indoorFirst])].slice(0, SAMPLE);
@@ -831,15 +868,53 @@ async function fetchThrifty(db: SupabaseClient, today: string): Promise<boolean>
   }
 }
 
+/** 發話者最近 RECENT_DAYS 天被推過的懶人包（去哪玩、換一個與每週推播）：id → 距今幾天，取最近一次；讀不到回空 Map */
+async function fetchRecent(db: SupabaseClient, person: string | undefined, now: Date): Promise<Map<number, number>> {
+  const recent = new Map<number, number>();
+  if (!person) return recent;
+  try {
+    const since = new Date(now.getTime() - RECENT_DAYS * 86400_000).toISOString();
+    const { data, error } = await db
+      .from('dating_map_outing_log')
+      .select('guide_id,created_at')
+      .eq('person', person)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) {
+      console.error('[line-webhook] 最近推薦查詢失敗', error.message);
+      return recent;
+    }
+    return recentAges((data ?? []) as { guide_id: number | string; created_at: string }[], now);
+  } catch (err) {
+    console.error('[line-webhook] 最近推薦查詢例外', err instanceof Error ? err.message : 'unknown');
+    return recent;
+  }
+}
+
+/** 推薦紀錄列 → 懶人包 id 對距今天數（同一條取最近一次） */
+export function recentAges(rows: { guide_id: number | string; created_at: string }[], now: Date): Map<number, number> {
+  const ages = new Map<number, number>();
+  for (const row of rows) {
+    const id = Number(row.guide_id);
+    const at = Date.parse(row.created_at);
+    if (!Number.isInteger(id) || Number.isNaN(at)) continue;
+    const age = Math.max(0, (now.getTime() - at) / 86400_000);
+    ages.set(id, Math.min(age, ages.get(id) ?? Infinity));
+  }
+  return ages;
+}
+
 export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date = new Date()): Promise<Plan> {
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
   const today = taipeiToday(now);
-  const [guides, occasions, taste, thrifty] = await Promise.all([
+  const [guides, occasions, taste, thrifty, recent] = await Promise.all([
     fetchGuides(db),
     fetchOccasions(db, dates),
     fetchTaste(db),
     fetchThrifty(db, today),
+    fetchRecent(db, req.person, now),
   ]);
   const { candidates: all, originLabel, originNotice } = resolveCandidates(
     guides,
@@ -849,7 +924,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const rankCtx: RankingContext = { taste, thrifty };
+  const rankCtx: RankingContext = { taste, thrifty, recent };
   const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, today);
