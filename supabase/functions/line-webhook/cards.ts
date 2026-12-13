@@ -2,12 +2,17 @@
 import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
+import { aqiLevel } from './aqi.ts';
+import { tdxConfigured } from './tdx.ts';
 import { dryText, encodeSwap, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
 import {
   isDone,
   isLocated,
   isWet,
+  isWindy,
   isWish,
+  AQI_POOR,
+  type DayWeather,
   SUGGEST_LABEL,
   withShown,
   type GuideRow,
@@ -34,7 +39,9 @@ export type OutingStep =
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | (Omit<FoodStep, 's'> & { s: 'price' })
   | FoodStep
-  | BlindStep;
+  | BlindStep
+  /** tr 即時交通：p 座標、n 地名（卡片第一站或 LINE 定位） */
+  | { s: 'tr'; p: [number, number]; n: string };
 
 export interface FeedbackDueItem {
   log_id: number;
@@ -95,6 +102,13 @@ export function encodeOutingStep(step: OutingStep): string {
   return raw;
 }
 
+/** 即時交通按鈕的 postback；座標取到小數 5 位，地名剪短，避免超過 300 字元 */
+export const transitStep = (p: { lat: number; lng: number; name: string }): OutingStep => ({
+  s: 'tr',
+  p: [Number(p.lat.toFixed(5)), Number(p.lng.toFixed(5))],
+  n: clip(p.name, NAME_MAX),
+});
+
 /** 高 44px 以上才好按；兩顆一排 */
 function button(label: string, step: OutingStep, bg = C.yellow): Flex {
   return column([text(label, { align: 'center', weight: 'bold', wrap: false, adjustMode: 'shrink-to-fit' })], {
@@ -138,17 +152,18 @@ function sayButton(label: string, say: string, bg = C.sky): Flex {
 
 const whenField = (when: SuggestWhen): { w?: SuggestWhen } => (when === 'wknd' ? { w: 'wknd' } : {});
 
-function grid(buttons: Flex[], full?: Flex): Flex {
+function grid(buttons: Flex[], full?: Flex | Flex[]): Flex {
   const rows: Flex[] = [];
   for (let i = 0; i < buttons.length; i += 2) {
     const pair = buttons.slice(i, i + 2);
     rows.push(row(pair.length === 2 ? pair : [...pair, { type: 'filler' }], { spacing: 'sm' }));
   }
-  if (full) rows.push(row([full]));
+  const tail = Array.isArray(full) ? full : full ? [full] : [];
+  if (tail.length) rows.push(row(tail, { spacing: 'sm' }));
   return column(rows, { spacing: 'sm', paddingAll: 'lg', paddingTop: 'md', backgroundColor: C.paper });
 }
 
-const bubble = (body: Flex[], buttons: Flex[], size: string, full?: Flex): Flex => ({
+const bubble = (body: Flex[], buttons: Flex[], size: string, full?: Flex | Flex[]): Flex => ({
   type: 'bubble',
   size,
   body: column(body, { backgroundColor: C.paper, paddingAll: 'xl', paddingBottom: 'md' }),
@@ -198,11 +213,27 @@ function stopRow(s: Stop, index: number, date: string, hours: HoursLookup): Flex
   ], place && mapUrl(place));
 }
 
+/** 天氣小卡內容：降雨、體感、風；有氣象署特報與空品時各加一行 */
+export function weatherLines(w: DayWeather, head: string): { text: string; warn: boolean } {
+  const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
+  const wind = isWindy(w) ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
+  const src = w.source === 'cwa' ? '（氣象署）' : '';
+  const lines = [`${icon} ${head}`, `降雨 ${w.rainChance}%${src}・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`];
+  if (w.alerts?.length) lines.push(`⚠️ 氣象署${w.alerts.join('、')}`);
+  if (w.aqi != null) {
+    const { label, color } = aqiLevel(w.aqi);
+    const face = w.aqi > AQI_POOR ? '😷' : '🍃';
+    lines.push(`${face} 空品${color}・AQI ${Math.round(w.aqi)} ${label}（${w.aqiFrom === 'now' ? '測站現在' : '環境部預報'}）`);
+  }
+  return { text: lines.join('\n'), warn: Boolean(w.alerts?.length) || (w.aqi ?? 0) > AQI_POOR };
+}
+
 function packing({ pick: { weather: w, candidate } }: Plan): string {
   const items: string[] = [];
-  if (!w || w.rainChance >= 30) items.push(w && w.gust >= 50 ? '雨衣（風大傘會翻）' : '傘');
+  if (!w || w.rainChance >= 30) items.push(w && isWindy(w) ? '雨衣（風大傘會翻）' : '傘');
   if (w && w.feelsMin <= 18) items.push('外套');
   if (w && w.feelsMax >= 30 && candidate.outdoor.length) items.push('防曬、水');
+  if (w && (w.aqi ?? 0) > AQI_POOR && candidate.outdoor.length) items.push('口罩');
   return items.join('、');
 }
 
@@ -232,10 +263,9 @@ export function planBubble(
     ...(plan.tasteHint ? [text(plan.tasteHint, { size: 'xs', color: C.soft, margin: 'md' })] : []),
   ];
   if (w) {
-    const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
-    const wind = w.gust >= 50 ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
     const weatherDay = when === 'tmr' ? '明天' : dayText(date);
-    body.push(note(`${icon} ${weatherDay}・${c.spot.name}\n降雨 ${w.rainChance}%・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`));
+    const info = weatherLines(w, `${weatherDay}・${c.spot.name}`);
+    body.push(note(info.text, info.warn ? C.coralBg : C.sky));
   } else {
     body.push(note('🌡 這次查不到天氣，出門前看一下', C.coralBg));
   }
@@ -267,12 +297,16 @@ export function planBubble(
     : text('營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }));
 
   const wf = whenField(when);
+  const first = guide.stops.map((s) => s.place).filter(isLocated)[0];
   return bubble(body, [
     button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf, ...(logId ? { l: logId } : {}) }),
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
-  ], size, storied.length ? button('📖 聽故事', { s: 'story', g: guide.id }, C.green) : undefined);
+  ], size, [
+    ...(first && tdxConfigured() ? [button(`🚌 ${clip(first.name, 10)}即時交通`, transitStep(first), C.sky)] : []),
+    ...(storied.length ? [button('📖 聽故事', { s: 'story', g: guide.id }, C.green)] : []),
+  ]);
 }
 
 export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr', logId?: number): Message => ({
@@ -423,9 +457,8 @@ function multiDayBubble(
     ...(guide.summary ? [note(clip(guide.summary, 140), C.green)] : []),
   ];
   if (w && spot) {
-    const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
-    const wind = w.gust >= 50 ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
-    body.push(note(`${icon} 參考天氣（${dayText(date)}）・${spot.name}\n降雨 ${w.rainChance}%・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`));
+    const info = weatherLines(w, `參考天氣（${dayText(date)}）・${spot.name}`);
+    body.push(note(info.text, info.warn ? C.coralBg : C.sky));
   }
   body.push(line, ...guide.stops.map((s, i) => multiStopRow(s, i)), line);
   body.push(

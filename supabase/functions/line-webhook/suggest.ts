@@ -2,6 +2,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
+import { isRainAlert, isWindAlert } from './cwa.ts';
+import { fetchOfficial, mergeOfficial } from './official.ts';
 import { displayName, guideFeatures, normalizeRows, personGuideTaste, tasteHintLine, type TastePersonRow } from './taste.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
@@ -47,6 +49,8 @@ export interface Place {
   liked_by: string[] | null;
   /** 網站的狀態：proposed／confirmed＝想做清單，done＝去過 */
   status?: string | null;
+  /** 縣市＋鄉鎮區，例如「新北市瑞芳區」；查氣象署預報、特報與空品區用 */
+  area?: string | null;
 }
 
 /** 想做清單裡的（網站「提案中」或已排進行程） */
@@ -148,6 +152,13 @@ export interface DayWeather {
   gust: number;
   feelsMin: number;
   feelsMax: number;
+  /** 降雨機率來源：cwa＝中央氣象署鄉鎮預報，open-meteo＝原本的國外模式 */
+  source?: 'cwa' | 'open-meteo';
+  /** 那天白天有效的氣象署特報，例如「大雨特報」 */
+  alerts?: string[];
+  /** 環境部 AQI；aqiFrom 是預報還是最近測站現在的值 */
+  aqi?: number;
+  aqiFrom?: 'forecast' | 'now';
 }
 
 export interface Option {
@@ -575,14 +586,20 @@ export function sampleCandidates(
   return { sample, notice };
 }
 
-export const isWet = (w: DayWeather) => w.rainChance >= 60 || w.rainMm > 2;
+export const isWet = (w: DayWeather) => w.rainChance >= 60 || w.rainMm > 2 || Boolean(w.alerts?.some(isRainAlert));
+export const isWindy = (w: DayWeather) => w.gust >= 50 || Boolean(w.alerts?.some(isWindAlert));
+/** AQI 超過 150（紅色）戶外為主的不推；101–150（橘色）戶外比例越高扣越多 */
+export const AQI_BAD = 150;
+export const AQI_POOR = 100;
 
 /** 分數越高越適合；不適合回 null。門檻跟每週排程相同 */
 export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | null {
   const mostlyOutdoor = c.indoorShare < 0.5;
-  if (mostlyOutdoor && (isWet(w) || w.gust >= 50)) return null;
+  const air = w.aqi ?? 0;
+  if (mostlyOutdoor && (isWet(w) || isWindy(w) || air > AQI_BAD)) return null;
   const base = isWet(w) ? 1 : w.rainChance >= 30 ? 2 : 3;
-  return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200;
+  const airPenalty = air > AQI_POOR ? 1 - c.indoorShare : 0;
+  return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200 - airPenalty;
 }
 
 /** 依適合程度排好的「哪條＋哪天」。forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的 */
@@ -663,9 +680,18 @@ export function summarizeWeather(forecast: HourlyForecast, dates: string[], from
   });
 }
 
-async function fetchWeatherCoords(spots: { lat: number; lng: number }[], dates: string[]): Promise<DayWeather[][] | null> {
+/** open-meteo 打底，再併入氣象署預報、特報與環境部空品（各自沒金鑰或失敗就略過） */
+async function fetchWeatherCoords(
+  spots: { lat: number; lng: number; area?: string | null }[],
+  dates: string[]
+): Promise<DayWeather[][] | null> {
   if (!spots.length || !dates.length) return null;
   const sortedDates = [...new Set(dates)].sort();
+  const [meteo, official] = await Promise.all([fetchOpenMeteo(spots, sortedDates), fetchOfficial(spots, sortedDates)]);
+  return mergeOfficial(meteo, official, spots, sortedDates, taipeiToday(new Date()));
+}
+
+async function fetchOpenMeteo(spots: { lat: number; lng: number }[], sortedDates: string[]): Promise<DayWeather[][] | null> {
   const params = new URLSearchParams({
     latitude: spots.map((s) => s.lat).join(','),
     longitude: spots.map((s) => s.lng).join(','),
@@ -691,7 +717,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status,area))';
 
 export async function fetchGuides(
   db: SupabaseClient,
@@ -1014,7 +1040,7 @@ export async function suggestMulti(
     return { guide, dayLabel, km, spot, date };
   });
 
-  // 只向 Open-Meteo 查有座標且落在預報 7 天內的參考天氣
+  // 只查有座標且落在預報 7 天內的參考天氣（open-meteo＋氣象署＋空品）
   const weatherTargets = meta
     .map((m, i) => ({ index: i, spot: m.spot, date: m.date }))
     .filter((t): t is { index: number; spot: LocatedPlace; date: string } => t.spot != null);
