@@ -248,3 +248,43 @@ begin
     order by e.job;
 end;
 $$;
+
+-- ============================================================
+-- 3. pg_cron 排程
+-- ============================================================
+-- 停用指令：
+--   select cron.unschedule('line-places-freshness'), cron.unschedule('line-health-check');
+
+-- 每週三 03:00（台北時間 ＝ UTC 週二 19:00）檢查願望清單展期與最多 15 筆商家營業狀態
+select cron.schedule(
+  'line-places-freshness',
+  '0 19 * * 2',
+  $$
+  select net.http_post(
+    url := 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook/freshness',
+    body := '{}'::jsonb,
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-reminder-key', (select decrypted_secret from vault.decrypted_secrets where name = 'line_reminder_key')
+    ),
+    timeout_milliseconds := 55000
+  );
+  $$
+);
+
+-- 每日 09:30（台北時間 ＝ UTC 01:30）檢查排程健康狀態，異常時 LINE 通知主人
+select cron.schedule(
+  'line-health-check',
+  '30 1 * * *',
+  $$
+  select net.http_post(
+    url := 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook/health-check',
+    body := '{}'::jsonb,
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-reminder-key', (select decrypted_secret from vault.decrypted_secrets where name = 'line_reminder_key')
+    ),
+    timeout_milliseconds := 45000
+  );
+  $$
+);

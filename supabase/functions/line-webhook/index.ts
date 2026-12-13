@@ -1060,23 +1060,17 @@ async function handleFeedbackAsk(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  const pass = passphrase();
-  const feedbackDb = dbFor('週一回饋');
-  const { data, error } = await feedbackDb.rpc('dating_map_outing_feedback_due', {
-    p_passphrase: pass,
+  const { data, error } = await dbFor('週一回饋').rpc('dating_map_outing_feedback_due', {
+    p_passphrase: passphrase(),
     p_today: todayInTaipei(),
   });
   if (error) {
     console.error('[line-webhook] 查詢待問回饋失敗', error.message);
-    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', false, `查詢待問失敗：${error.message}`);
     return jsonResponse({ error: 'query', detail: error.message }, 502);
   }
 
   const rows = (data ?? []) as (FeedbackDueItem & { person: string })[];
-  if (!rows.length) {
-    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, '無待問回饋');
-    return jsonResponse({ sent: 0, people: [] });
-  }
+  if (!rows.length) return jsonResponse({ sent: 0, people: [] });
 
   const byPerson = new Map<string, FeedbackDueItem[]>();
   for (const row of rows) {
@@ -1123,16 +1117,8 @@ async function handleFeedbackAsk(req: Request): Promise<Response> {
   }
 
   if (failed.length) {
-    await reportJobRun(
-      feedbackDb,
-      pass,
-      'line-outing-feedback',
-      false,
-      failed.map((f) => `${f.person}:${f.reason}`).join('、')
-    );
     return jsonResponse({ sent: sentPeople.length, people: sentPeople, failed }, 502);
   }
-  await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, `已通知 ${sentPeople.join('、')}`);
   return jsonResponse({ sent: sentPeople.length, people: sentPeople });
 }
 

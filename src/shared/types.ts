@@ -5,6 +5,9 @@ export interface Visit {
 
 export type PlaceStatus = 'idea' | 'proposed' | 'confirmed' | 'done';
 
+/** 願望清單歇業／展期標記：closed 可能已歇業 / paused 暫停營業 / ended 展期已結束 */
+export type StaleReason = 'closed' | 'paused' | 'ended';
+
 /** 破關地圖地區：north 北北基 / tzm 桃竹苗 / taichung 台中 / central_south 中南部 / east 宜花東 / islands 離島 */
 export type Region = 'north' | 'tzm' | 'taichung' | 'central_south' | 'east' | 'islands';
 
@@ -34,6 +37,8 @@ export interface PlaceEntry {
   /** 縣市＋鄉鎮區，例如「新北市瑞芳區」；願望清單依此分組 */
   area?: string | null;
   is_indoor?: boolean | null;
+  stale_reason?: StaleReason | null;
+  stale_checked_at?: string | null;
   visits?: Visit[];
   photos?: string[];
   done_note?: string; // Legacy support

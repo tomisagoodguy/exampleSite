@@ -1,4 +1,4 @@
-import { PlaceEntry, Region } from '../../shared/types';
+import { PlaceEntry, Region, StaleReason } from '../../shared/types';
 import {
   CATEGORY_CONFIG,
   CategoryConfig,
@@ -164,8 +164,27 @@ export interface CardActions {
   onReschedule: (place: PlaceEntry) => void;
   onReorder: (dayKey: string, orderedIds: number[]) => void;
   onShare: (place: PlaceEntry) => void;
+  /** 清除歇業／暫停營業／展期結束標記，90 天內不再重查 */
+  onDismissStale: (place: PlaceEntry) => void;
   /** 一次退回願望清單；scope 是給確認視窗看的說明，例如「提案中」「10/25 的行程」 */
   onBulkReset: (places: PlaceEntry[], scope: string) => void;
+}
+
+const STALE_LABEL: Record<StaleReason, string> = {
+  closed: '⚠️ 可能已歇業',
+  paused: '⏸️ 暫停營業',
+  ended: '📅 展期已結束',
+};
+
+function staleBannerHTML(place: PlaceEntry, compact = false): string {
+  const reason = place.stale_reason;
+  if (!reason || !(reason in STALE_LABEL)) return '';
+  return `
+    <div class="adv-stale-bar adv-stale-bar--${reason}${compact ? ' adv-stale-bar--row' : ''}">
+      <span class="adv-stale-text">${STALE_LABEL[reason]}</span>
+      <button type="button" class="adv-stale-dismiss" data-action="dismiss-stale" data-id="${place.id}">仍在營業</button>
+    </div>
+  `;
 }
 
 export function navQuery(place: PlaceEntry): string {
@@ -220,6 +239,7 @@ function ideaRow(place: PlaceEntry, addedText = ''): string {
         <button class="adv-row-btn" data-action="go" data-id="${place.id}">🙋 想去</button>
         <button class="adv-row-delete" data-action="delete" data-id="${place.id}" title="刪除">🗑</button>
       </div>
+      ${staleBannerHTML(place, true)}
       ${hasNote ? `<div class="adv-row-detail" hidden>${noteHTML(place.note as string)}</div>` : ''}
     </div>
   `;
@@ -245,6 +265,7 @@ function proposedCard(place: PlaceEntry): string {
       </div>
       <div class="adv-card-name">${place.name}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
+      ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       <div class="adv-like-row">
         ${likeButtons}
@@ -288,6 +309,7 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       </div>
       <div class="adv-card-name">${place.name}${isDone ? ' 🏁' : ''}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
+      ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${photoStripHTML([place.id])}
       <div class="adv-card-actions adv-card-actions--collapsible${actionsOpen}" id="adv-more-actions-${place.id}">
@@ -326,6 +348,7 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'delete') actions.onDelete(place);
       else if (action === 'reschedule') actions.onReschedule(place);
       else if (action === 'share') actions.onShare(place);
+      else if (action === 'dismiss-stale') actions.onDismissStale(place);
       else if (action === 'move-up' || action === 'move-down') {
         const group = el.closest<HTMLElement>('.adv-day-cards');
         if (!group) return;

@@ -307,6 +307,63 @@
   line-height: 1.6;
 }
 
+/* 歇業／暫停營業／展期結束警示條：全使用 --adv-* token，日夜自動切換 */
+.adv-stale-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--adv-danger);
+  background: var(--adv-coral-l);
+  color: var(--adv-danger);
+  font-size: 0.84rem;
+}
+
+.adv-stale-bar--paused {
+  border-color: var(--adv-yellow-deep);
+  background: var(--adv-washi);
+  color: var(--adv-yellow-deep);
+}
+
+.adv-stale-bar--ended {
+  border-color: var(--adv-blue);
+  background: var(--adv-water-l);
+  color: var(--adv-blue);
+}
+
+.adv-stale-bar--row {
+  margin: 0 10px 8px 30px;
+  padding: 5px 10px;
+}
+
+.adv-stale-text {
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.adv-stale-dismiss {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  min-height: 28px;
+  border-radius: 999px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.adv-stale-dismiss:hover {
+  background: var(--adv-bamboo);
+  color: var(--adv-on-flat);
+}
+
 /* 願望清單區域分組（<details>）：標題列收合，展開後才有地點列 */
 .adv-idea-recent {
   margin-bottom: 12px;

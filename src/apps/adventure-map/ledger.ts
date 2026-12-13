@@ -11,7 +11,7 @@ import {
   LEDGER_CURRENCY,
   LEDGER_METHOD,
   LEDGER_DRINK_WEEKLY_LIMIT,
-  LEDGER_MONTHLY_BUDGET,
+  getLedgerMonthlyBudget,
   LEDGER_SHOW_SPECIAL,
   LedgerCategory,
   LedgerCategoryConfig,
@@ -1009,7 +1009,8 @@ function budgetRows(entries: LedgerEntry[], month: string): BudgetRow[] {
 
 /** 每月總預算那一條：所有支出合計 */
 function totalBudgetRow(entries: LedgerEntry[], month: string): { budget: number; spent: number } | null {
-  return LEDGER_MONTHLY_BUDGET ? { budget: LEDGER_MONTHLY_BUDGET, spent: sum(expensesIn(entries, month)) } : null;
+  const budget = getLedgerMonthlyBudget();
+  return budget ? { budget, spent: sum(expensesIn(entries, month)) } : null;
 }
 
 const budgetUsedText = (spent: number, budget: number) =>

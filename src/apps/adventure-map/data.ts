@@ -271,8 +271,26 @@ export const LEDGER_CURRENCY: Record<string, { label: string; symbol: string }> 
 /** 單筆支出達這個金額算「大額」：流水標 🔺、回顧另外統計，月中預估時不拿來推算每天的花費速度 */
 export const LEDGER_BIG_EXPENSE = 3000;
 
-/** 每月總預算：所有分類的支出合計（含自己付、退款扣回）；null＝不設。回顧「🎯 預算」最上面一條，用到 90% 起在流水頂端提醒 */
+/** 每月總預算（讀取失敗時的備援常數）：所有分類的支出合計（含自己付、退款扣回）；null＝不設。正式值存於 dating_map_settings.ledger_monthly_budget */
 export const LEDGER_MONTHLY_BUDGET: number | null = 20000;
+
+let activeLedgerMonthlyBudget: number | null = LEDGER_MONTHLY_BUDGET;
+
+/** 讀回的設定套用後以這裡為準；讀不到時回傳備援常數 LEDGER_MONTHLY_BUDGET */
+export function getLedgerMonthlyBudget(): number | null {
+  return activeLedgerMonthlyBudget;
+}
+
+/** 套用 dating_map_settings；沒讀到 ledger_monthly_budget 就保留備援值 */
+export function applyLedgerSettings(rows: { key: string; value: unknown }[]) {
+  const row = rows.find((r) => r.key === 'ledger_monthly_budget');
+  if (!row) return;
+  if (row.value === null) {
+    activeLedgerMonthlyBudget = null;
+  } else if (typeof row.value === 'number' && Number.isFinite(row.value) && row.value > 0) {
+    activeLedgerMonthlyBudget = row.value;
+  }
+}
 
 /** 公帳卡每月結帳日（1–31，大於當月天數就算月底）：「✅ 核對」依這天把刷卡分成一期一期，對著每期帳單勾 */
 export const LEDGER_CARD_CLOSING_DAY = 6;

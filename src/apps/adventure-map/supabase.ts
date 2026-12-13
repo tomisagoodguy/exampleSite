@@ -763,6 +763,21 @@ export async function fetchLedgerCategories(): Promise<LedgerCategoryRow[]> {
   return (data || []) as LedgerCategoryRow[];
 }
 
+export interface SettingRow {
+  key: string;
+  value: unknown;
+}
+
+/** 讀取系統設定表（例如 ledger_monthly_budget）；表還沒建或讀不到時由呼叫端沿用備援常數 */
+export async function fetchLedgerSettings(): Promise<SettingRow[]> {
+  const { data, error } = await supabase
+    .from('dating_map_settings')
+    .select('key, value');
+
+  if (error) throw error;
+  return (data || []) as SettingRow[];
+}
+
 /** 新增（key 為 null，代號由資料庫產生）或修改；回傳代號 */
 export async function saveLedgerCategory(
   passphrase: string,

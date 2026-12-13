@@ -7,6 +7,7 @@ import {
   AchievementBook,
   AchievementCategory,
   applyLedgerCategories,
+  applyLedgerSettings,
   LEDGER_CATEGORY,
 } from './data';
 import {
@@ -107,6 +108,7 @@ import {
   LedgerEntry,
   LedgerInput,
   fetchLedgerCategories,
+  fetchLedgerSettings,
   saveLedgerCategory,
   deleteLedgerCategory,
   reorderLedgerCategories,
@@ -221,7 +223,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank()]);
 
     this.renderAll();
     this.setupFab();
@@ -511,8 +513,8 @@ class DatingMapApp {
         return;
       }
       // 對方記了一筆只重讀公帳，不用整頁重抓
-      if (table === 'dating_map_ledger' || table === 'dating_map_ledger_categories' || table === 'dating_map_ledger_balances') {
-        await Promise.all([this.loadLedger(), this.loadLedgerCategories()]);
+      if (table === 'dating_map_ledger' || table === 'dating_map_ledger_categories' || table === 'dating_map_ledger_balances' || table === 'dating_map_settings') {
+        await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings()]);
         this.renderAll();
         return;
       }
@@ -871,6 +873,15 @@ class DatingMapApp {
       applyLedgerCategories(await fetchLedgerCategories());
     } catch (err) {
       console.error('讀取公帳分類失敗，使用預設分類', err);
+    }
+  }
+
+  /** 設定表還沒建或讀不到時沿用 data.ts 的備援常數 LEDGER_MONTHLY_BUDGET */
+  private async loadLedgerSettings() {
+    try {
+      applyLedgerSettings(await fetchLedgerSettings());
+    } catch (err) {
+      console.error('讀取公帳設定失敗，使用預設總預算', err);
     }
   }
 
@@ -1756,7 +1767,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank()]);
     this.renderAll();
   }
 }
