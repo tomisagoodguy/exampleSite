@@ -30,12 +30,17 @@ The system SHALL write one row to `dating_map_outing_log` for each guide recomme
 
 ### Requirement: Weekend feedback question
 
-Every Monday at 10:00 Asia/Taipei the system SHALL send each person a LINE message asking about the guides recommended to that person for the previous Saturday or Sunday that have no feedback yet. A guide that was replaced through「換一個」SHALL NOT be asked about. The same guide recommended several times for that weekend SHALL be asked once. At most 3 guides SHALL be asked per person, weekly picks first. Each guide SHALL offer four answers: `loved`「😍 超喜歡」, `ok`「🙂 還好」, `meh`「😐 普通」, `skipped`「❌ 沒去」. When a person has no guide to ask about, the system SHALL send that person nothing.
+Every Monday at 10:00 Asia/Taipei the system SHALL send each person a LINE message asking about the guides recommended to that person for the previous Saturday or Sunday that have no feedback yet. A guide that was replaced through「換一個」SHALL NOT be asked about. The same guide recommended several times for that weekend SHALL be asked once. At most 3 guides SHALL be asked per person, weekly picks first. Each guide SHALL offer four answers: `loved`「😍 超喜歡」, `ok`「🙂 還好」, `meh`「😐 普通」, `skipped`「❌ 沒去」. When a person has no guide to ask about, the system SHALL send that person nothing. The system SHALL mark a log row as asked only after the push to that person succeeds, and SHALL retry unasked rows at 10:00 Asia/Taipei on Tuesday, Wednesday and Thursday of the same week, never asking a guide that was already asked.
 
 #### Scenario: Ask about last weekend's picks
 
 - **WHEN** it is Monday 2027-01-04 10:00 and 阿康 received weekly picks for guides 48 (2027-01-02) and 52 (2027-01-03) without feedback
 - **THEN** 阿康 receives one message listing both guides, each with the four answer buttons
+
+#### Scenario: Retry when the push did not go out
+
+- **WHEN** the Monday push to a person fails (for example the LINE message quota is used up) and on Tuesday at 10:00 pushing works again
+- **THEN** that person receives the question on Tuesday, and a person whose Monday push succeeded is not asked again
 
 #### Scenario: Nothing to ask
 

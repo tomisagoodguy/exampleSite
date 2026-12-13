@@ -1047,7 +1047,10 @@ async function handlePush(req: Request): Promise<Response> {
   );
 }
 
-/** 每週一 10:00 台灣時間由 pg_cron 呼叫：詢問上週末推薦的回饋，沒待問的人不送 */
+/**
+ * 每週一 10:00 台灣時間由 pg_cron 呼叫：詢問上週末推薦的回饋，沒待問的人不送。
+ * 週二到週四同一時間再呼叫一次當補問：推出成功的會標記 asked_at，只有上次沒推出去的（例如 LINE 用量用完）才會再送
+ */
 async function handleFeedbackAsk(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
   const key = Deno.env.get('LINE_REMINDER_KEY');
@@ -1060,17 +1063,23 @@ async function handleFeedbackAsk(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  const { data, error } = await dbFor('週一回饋').rpc('dating_map_outing_feedback_due', {
-    p_passphrase: passphrase(),
+  const pass = passphrase();
+  const feedbackDb = dbFor('週一回饋');
+  const { data, error } = await feedbackDb.rpc('dating_map_outing_feedback_due', {
+    p_passphrase: pass,
     p_today: todayInTaipei(),
   });
   if (error) {
     console.error('[line-webhook] 查詢待問回饋失敗', error.message);
+    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', false, `查詢待問失敗：${error.message}`);
     return jsonResponse({ error: 'query', detail: error.message }, 502);
   }
 
   const rows = (data ?? []) as (FeedbackDueItem & { person: string })[];
-  if (!rows.length) return jsonResponse({ sent: 0, people: [] });
+  if (!rows.length) {
+    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, '無待問回饋');
+    return jsonResponse({ sent: 0, people: [] });
+  }
 
   const byPerson = new Map<string, FeedbackDueItem[]>();
   for (const row of rows) {
@@ -1108,6 +1117,7 @@ async function handleFeedbackAsk(req: Request): Promise<Response> {
         failed.push({ person, reason: `HTTP ${res.status}` });
       } else {
         sentPeople.push(person);
+        await markFeedbackAsked(feedbackDb, pass, items.map((i) => i.log_id));
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'unknown';
@@ -1117,9 +1127,27 @@ async function handleFeedbackAsk(req: Request): Promise<Response> {
   }
 
   if (failed.length) {
+    await reportJobRun(
+      feedbackDb,
+      pass,
+      'line-outing-feedback',
+      false,
+      `${failed.map((f) => `${f.person}:${f.reason}`).join('、')}（明天 10:00 補問，週四為止）`
+    );
     return jsonResponse({ sent: sentPeople.length, people: sentPeople, failed }, 502);
   }
+  await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, `已通知 ${sentPeople.join('、')}`);
   return jsonResponse({ sent: sentPeople.length, people: sentPeople });
+}
+
+/** 標記已推出的回饋詢問；失敗只記 log（最壞是隔天補問時再問一次） */
+async function markFeedbackAsked(db: SupabaseClient, pass: string, logIds: number[]): Promise<void> {
+  try {
+    const { error } = await db.rpc('dating_map_outing_feedback_asked', { p_passphrase: pass, p_log_ids: logIds });
+    if (error) console.error('[line-webhook] 標記已問回饋失敗', error.message);
+  } catch (err) {
+    console.error('[line-webhook] 標記已問回饋例外', err instanceof Error ? err.message : 'unknown');
+  }
 }
 
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
