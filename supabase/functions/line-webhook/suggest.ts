@@ -205,7 +205,7 @@ const ACTIVE_TITLE = /步道|古道|登山|健行|縱走|單車|自行車/;
 /** diy 分類裡坐著就好的 */
 const PASSIVE_DIY = /影城|電影|戲院|live house|拍貼|貓|湯|溫泉/i;
 const CALM_CATEGORY = ['museum', 'cafe', 'food', 'shop', 'walk'];
-const MONTH_SEASON = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'];
+export const MONTH_SEASON = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'];
 
 export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const rad = Math.PI / 180;
@@ -413,7 +413,7 @@ export function pickMultiTrip(
 }
 
 /** 一站座標都沒有的回 null */
-function toCandidate(guide: GuideRow, origin: { lat: number; lng: number } = ORIGIN): Candidate | null {
+export function toCandidate(guide: GuideRow, origin: { lat: number; lng: number } = ORIGIN): Candidate | null {
   const places = guide.stops.map((s) => s.place).filter((p): p is Place => p != null);
   const located = places.filter(isLocated);
   if (!located.length) return null;
@@ -620,7 +620,7 @@ async function firstOpen(options: Option[], hours: HoursLookup): Promise<Option 
   return fallback?.option ?? null;
 }
 
-interface HourlyForecast {
+export interface HourlyForecast {
   hourly: {
     time: string[];
     apparent_temperature: (number | null)[];
@@ -630,12 +630,13 @@ interface HourlyForecast {
   };
 }
 
-export function summarizeWeather(forecast: HourlyForecast, dates: string[]): DayWeather[] {
+/** 預設看白天 8–18 點；雨天 B 計畫看 9–18 點（from、to 為整點，含 from 不含 to） */
+export function summarizeWeather(forecast: HourlyForecast, dates: string[], from = 8, to = 18): DayWeather[] {
   const { hourly } = forecast;
   return dates.flatMap((date) => {
     const hours = hourly.time.flatMap((t, i) => {
       const hour = Number(t.slice(11, 13));
-      return t.startsWith(date) && hour >= 8 && hour < 18 ? [i] : [];
+      return t.startsWith(date) && hour >= from && hour < to ? [i] : [];
     });
     const values = (list: (number | null)[]) => hours.map((i) => list[i]).filter((v): v is number => v != null);
     const chance = values(hourly.precipitation_probability);
@@ -683,7 +684,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 const GUIDE_SELECT =
   'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status))';
 
-async function fetchGuides(
+export async function fetchGuides(
   db: SupabaseClient,
   opts: { id?: number; mode?: 'day' | 'multi' | 'all' } = {}
 ): Promise<GuideRow[]> {
@@ -755,7 +756,7 @@ export interface Plan {
 }
 
 /** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
-async function fetchOccasions(db: SupabaseClient, dates: string[]): Promise<OccasionRow[] | null> {
+export async function fetchOccasions(db: SupabaseClient, dates: string[]): Promise<OccasionRow[] | null> {
   const sorted = [...dates].sort();
   const { data, error } = await db
     .from('dating_map_occasions')
@@ -829,7 +830,7 @@ export function resolveCandidates(
 }
 
 /** 讀取喜好分數 view；失敗時回空 Map，排序不受影響 */
-async function fetchTaste(db: SupabaseClient): Promise<Map<string, number>> {
+export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number>> {
   try {
     const { data, error } = await db.from('dating_map_taste').select('key,weight');
     if (error) {
