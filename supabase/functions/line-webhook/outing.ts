@@ -4,6 +4,7 @@ import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, 
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
+import { transitReport } from './tdx.ts';
 
 const PICKS_MAX = 5;
 const WHY_MAX = 80;
@@ -29,6 +30,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
   }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info') return isId(d.g);
+  if (d.s === 'tr') return isCoord(d.p) && typeof d.n === 'string' && d.n.length <= 40;
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
     return (
       Object.hasOwn(FOOD, String(d.c)) && isCoord(d.p) && typeof d.n === 'string' &&
@@ -126,6 +128,8 @@ export async function outingMessage(
       const result = await findFood(db, step, now);
       return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : foodMessage(step, result);
     }
+    case 'tr':
+      return { type: 'text', text: await transitReport({ lat: step.p[0], lng: step.p[1], name: step.n }, now) };
     case 'blind': {
       const result = await findBlindFood(db, step, now);
       return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : blindFoodMessage(step, result, now);

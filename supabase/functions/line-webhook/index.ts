@@ -22,6 +22,7 @@ import { ORIGIN } from './suggest.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
 import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
+import { transitReport } from './tdx.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
@@ -403,6 +404,17 @@ async function replyMonth(db: SupabaseClient, replyToken: string, today: string)
 }
 
 /** 點「找吃的」時請使用者分享 LINE 當下定位；30 分鐘內有定位則順便提供沿用選項 */
+/** 「附近交通」：用 30 分鐘內的 LINE 定位查 YouBike 與公車；沒有定位先請對方分享 */
+async function replyTransit(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  if (!recent) {
+    await reply(replyToken, '先分享一下目前位置，再打一次「附近交通」，我就查附近的 YouBike 和公車', [locationButton('📍 分享目前位置')]);
+    return;
+  }
+  const text = await transitReport({ lat: recent.lat, lng: recent.lng, name: recent.label });
+  await reply(replyToken, text, [locationButton('📍 換個位置'), messageButton('🚌 再查一次', '附近交通')]);
+}
+
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1), s: 'eat' });
@@ -625,6 +637,7 @@ async function onText(
     const res = await eventReply(db, parsed.step);
     await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
   }
+  if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
   if (parsed.type === 'food_blind') await handleBlindFood(db, replyToken, actor, parsed.kind, parsed.price);

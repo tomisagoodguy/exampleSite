@@ -41,6 +41,7 @@ export type Parsed =
   | { type: 'events'; step: EventStep }
   | { type: 'wish_list' }
   | { type: 'light_up' }
+  | { type: 'transit' }
   | { type: 'wish'; a: WishAction; q: string };
 
 const NOTE_MAX = 60;
@@ -125,6 +126,15 @@ const COMMANDS: Record<string, Parsed> = {
   演唱會: ev('music'),
   室內活動: ev('all', { in: 1 }),
   免費活動: ev('all', { fr: 1 }),
+  附近交通: { type: 'transit' },
+  即時交通: { type: 'transit' },
+  附近公車: { type: 'transit' },
+  公車: { type: 'transit' },
+  YouBike: { type: 'transit' },
+  youbike: { type: 'transit' },
+  Ubike: { type: 'transit' },
+  ubike: { type: 'transit' },
+  微笑單車: { type: 'transit' },
   想做清單: { type: 'wish_list' },
   想去清單: { type: 'wish_list' },
   一起想做清單: { type: 'wish_list' },
@@ -135,7 +145,7 @@ const COMMANDS: Record<string, Parsed> = {
   還沒去過哪: { type: 'light_up' },
   還沒去過哪裡: { type: 'light_up' },
   '還沒去過哪?': { type: 'light_up' },
-  還沒去過哪？: { type: 'light_up' },
+  '還沒去過哪？': { type: 'light_up' },
 };
 
 const METHOD_WORDS = new Map(
