@@ -171,6 +171,7 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
 
   const body: Flex[] = [
     ...(notice ? [text(notice, { size: 'xs', color: C.coral, margin: 'none' })] : []),
+    ...(plan.badges?.length ? [text(plan.badges.join('・'), { weight: 'bold', size: 'sm', color: C.coral, margin: notice ? 'sm' : 'none' })] : []),
     text(guide.title, { weight: 'bold', size: 'xl' }),
     text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),

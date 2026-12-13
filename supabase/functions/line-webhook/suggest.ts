@@ -62,7 +62,20 @@ export interface GuideRow {
   scenes: string[] | null;
   trip_key: string | null;
   sort_order?: number | null;
+  /** 適合的節慶（dating_map_occasions.key）；有標的只在節慶推薦期間推 */
+  occasions?: string[] | null;
   stops: Stop[];
+}
+
+/** 節慶時令表的一列；推薦期間＝start_date − lead_days 到 end_date */
+export interface OccasionRow {
+  key: string;
+  label: string;
+  emoji: string;
+  kind: 'festival' | 'bloom';
+  start_date: string;
+  end_date: string;
+  lead_days: number;
 }
 
 export interface MultiTripDay {
@@ -111,6 +124,8 @@ export interface Candidate {
   wish: string[];
   /** 有對到地點的站裡去過的比例；全部去過的不會進候選 */
   doneShare: number;
+  /** 目標日期內在推薦期間的節慶 key；有的話排序加權 */
+  occasions: string[];
 }
 
 /** 白天 8–18 點 */
@@ -150,6 +165,8 @@ const LATEST_START_HOUR = 15;
 const SCORE_TIE = 0.3;
 /** 有想做清單的路線排序加分；比隨機（0–1）大，所以一定排在前面 */
 const WISH_BOOST = 1;
+/** 節慶期間的節慶路線，比想做清單更優先 */
+const OCCASION_BOOST = 1.5;
 /** 去過一部分的路線減分，整條都去過的直接排除 */
 const DONE_PENALTY = 0.5;
 /** 隨手一按不該推薦的：要事先申請的山，以及攀岩、拉繩、溯溪這類看經驗、雨後更危險的路線 */
@@ -210,13 +227,39 @@ function guideRiskText(guide: GuideRow): string {
   return [guide.title, guide.summary, ...guide.stops.flatMap((s) => [s.label, s.tip])].join(' ');
 }
 
-export function toCandidates(guides: GuideRow[], season: string): Candidate[] {
+/** start_date − lead_days ≤ date ≤ end_date */
+export function occasionActiveOn(o: OccasionRow, date: string): boolean {
+  return date <= o.end_date && shiftDate(o.start_date, -o.lead_days) <= date;
+}
+
+/** 任一目標日期在推薦期間的節慶 key */
+export function activeOccasionKeys(rows: OccasionRow[], dates: string[]): Set<string> {
+  return new Set(rows.filter((o) => dates.some((d) => occasionActiveOn(o, d))).map((o) => o.key));
+}
+
+/** 卡片標籤：這條路線在這天推薦期間內的節慶，例如「🎄 聖誕限定」「🌸 櫻花季」 */
+export function occasionBadges(guide: GuideRow, rows: OccasionRow[], date: string): string[] {
+  const tags = new Set(guide.occasions ?? []);
+  const seen = new Set<string>();
+  return rows
+    .filter((o) => tags.has(o.key) && occasionActiveOn(o, date) && !seen.has(o.key) && (seen.add(o.key), true))
+    .map((o) => `${o.emoji} ${o.label}${o.kind === 'festival' ? '限定' : '季'}`);
+}
+
+/**
+ * activeKeys：目標日期內在推薦期間的節慶。有標節慶的路線只有對得上時才進候選，而且不看季節
+ * （2 月的賞櫻依月份算是冬天）；讀不到節慶表就傳空集合，有標節慶的全部不推
+ */
+export function toCandidates(guides: GuideRow[], season: string, activeKeys: Set<string> = new Set()): Candidate[] {
   return guides.flatMap((guide) => {
     if (guide.trip_key || guide.region === 'islands') return [];
-    if (guide.seasons?.length && !guide.seasons.includes(season)) return [];
+    const tagged = guide.occasions ?? [];
+    const hit = tagged.filter((k) => activeKeys.has(k));
+    if (tagged.length && !hit.length) return [];
+    if (!hit.length && guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
     const candidate = toCandidate(guide);
-    return candidate && candidate.doneShare < 1 ? candidate : [];
+    return candidate && candidate.doneShare < 1 ? { ...candidate, occasions: hit } : [];
   });
 }
 
@@ -351,6 +394,7 @@ function toCandidate(guide: GuideRow): Candidate | null {
     spot: located.find((p) => p.is_indoor !== true) ?? located[0],
     wish: [...new Set(places.filter(isWish).map((p) => p.name))],
     doneShare: places.filter(isDone).length / places.length,
+    occasions: [],
   };
 }
 
@@ -365,6 +409,11 @@ function inRange(c: Candidate, { kind, km }: SuggestRequest): boolean {
   if (kind === 'act') return c.active;
   if (kind === 'calm') return c.calm;
   return kind !== 'in' || c.indoorShare >= 0.5;
+}
+
+/** 抽樣排序值：隨機為主，按讚、想做清單、節慶期間加分，去過一部分的扣分 */
+export function candidateOrder(c: Candidate, random: () => number = Math.random): number {
+  return random() + (c.liked ? 0.15 : 0) + (c.wish.length ? WISH_BOOST : 0) + (c.occasions.length ? OCCASION_BOOST : 0) - c.doneShare * DONE_PENALTY;
 }
 
 /** 挑出要查天氣的幾條：隨機為主，另外保留幾條室內多的，下雨時才有得選 */
@@ -393,7 +442,7 @@ export function sampleCandidates(
   if (req.kind === 'far') pool = [...pool].sort((a, b) => a.km - b.km).slice(0, SAMPLE * 2);
 
   // 有想做清單的站一定排進要查天氣的那幾條，而且同樣適合時先推；去過一部分的往後放
-  const order = new Map(pool.map((c) => [c, random() + (c.liked ? 0.15 : 0) + (c.wish.length ? WISH_BOOST : 0) - c.doneShare * DONE_PENALTY]));
+  const order = new Map(pool.map((c) => [c, candidateOrder(c, random)]));
   const shuffled = [...pool].sort((a, b) => order.get(b)! - order.get(a)!);
   const indoorFirst = [...shuffled].sort((a, b) => b.indoorShare - a.indoorShare);
   const sample = req.kind === 'in'
@@ -517,7 +566,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status))';
 
 async function fetchGuides(
   db: SupabaseClient,
@@ -582,6 +631,22 @@ export interface Plan {
   hours: HoursLookup;
   /** 想做清單裡這次沒排到的（最多幾個），只在第一次推薦時給 */
   wishLeft?: string[];
+  /** 卡片日期在推薦期間的節慶標籤，例如「🎄 聖誕限定」 */
+  badges?: string[];
+}
+
+/** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
+async function fetchOccasions(db: SupabaseClient, dates: string[]): Promise<OccasionRow[] | null> {
+  const sorted = [...dates].sort();
+  const { data, error } = await db
+    .from('dating_map_occasions')
+    .select('key,label,emoji,kind,start_date,end_date,lead_days')
+    .gte('end_date', sorted[0]);
+  if (error) {
+    console.error('[line-webhook] 節慶表查詢失敗', error.message);
+    return null;
+  }
+  return ((data ?? []) as OccasionRow[]).filter((o) => sorted.some((d) => occasionActiveOn(o, d)));
 }
 
 const WISH_LEFT_MAX = 3;
@@ -608,7 +673,8 @@ const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOS
 export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date = new Date()): Promise<Plan> {
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
-  const all = toCandidates(await fetchGuides(db), MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1]);
+  const [guides, occasions] = await Promise.all([fetchGuides(db), fetchOccasions(db, dates)]);
+  const all = toCandidates(guides, MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1], activeOccasionKeys(occasions ?? [], dates));
   if (!all.length) throw new Error('沒有可用的懶人包');
 
   const { sample, notice } = sampleCandidates(all, req);
@@ -624,7 +690,8 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
   const wishLeft = req.shown.length ? [] : await fetchWishLeft(db, picked.candidate);
-  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours, wishLeft };
+  const badges = occasionBadges(picked.candidate.guide, occasions ?? [], picked.date);
+  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours, wishLeft, badges };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -694,13 +761,14 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     return candidate;
   });
   const dates = wanted.map((w) => w.date).sort();
-  const forecasts = await fetchWeather(candidates, [...new Set(dates)]);
+  const [forecasts, occasions] = await Promise.all([fetchWeather(candidates, [...new Set(dates)]), fetchOccasions(db, dates)]);
   const hours = new HoursLookup(db, taipeiToday(now));
   await hours.load(candidates.flatMap(locatedStops));
   return await Promise.all(candidates.map(async (candidate, i) => {
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
-    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours };
+    const badges = occasionBadges(candidate.guide, occasions ?? [], date);
+    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours, badges };
   }));
 }
 

@@ -13,10 +13,10 @@
 
 ## 3. LINE
 
-- [ ] 3.1 依「LINE 端在 toCandidates 判斷節慶並在排序加權」修改 supabase/functions/line-webhook/suggest.ts，完成 Requirement: Occasion-limited candidates in LINE suggestions 與 Requirement: Occasion boost in ranking：`GUIDE_SELECT` 加 `occasions`、新增 `fetchOccasions(db, dates)`、`toCandidates` 只在目標日期有有效節慶時收有標記的路線並略過季節篩選、讀不到節慶表時排除有標記的路線、`Candidate.occasions`、`sampleCandidates` 排序加 `OCCASION_BOOST = 1.5`，天氣排除照舊。驗證：scratchpad 腳本以 `npx tsx` 呼叫 `toCandidates`（7 月日期時標 xmas 的路線不在結果、2027-02-20 時標 sakura 且 seasons=spring 的路線在結果）與 `sampleCandidates`（random 固定 0，spec 範例 A 節慶 1.5、B 清單 1.0、C 按讚 0.15 排成 A、B、C） [after: 1.2]
+- [x] 3.1 依「LINE 端在 toCandidates 判斷節慶並在排序加權」修改 supabase/functions/line-webhook/suggest.ts，完成 Requirement: Occasion-limited candidates in LINE suggestions 與 Requirement: Occasion boost in ranking：`GUIDE_SELECT` 加 `occasions`、新增 `fetchOccasions(db, dates)`、`toCandidates` 只在目標日期有有效節慶時收有標記的路線並略過季節篩選、讀不到節慶表時排除有標記的路線、`Candidate.occasions`、`sampleCandidates` 排序加 `OCCASION_BOOST = 1.5`，天氣排除照舊。驗證：scratchpad 腳本以 `npx tsx` 呼叫 `toCandidates`（7 月日期時標 xmas 的路線不在結果、2027-02-20 時標 sakura 且 seasons=spring 的路線在結果）與 `sampleCandidates`（random 固定 0，spec 範例 A 節慶 1.5、B 清單 1.0、C 按讚 0.15 排成 A、B、C） [after: 1.2]
 - [ ] 3.2 完成 Requirement: Occasion badge on suggestion cards：`Plan` 帶出卡片日期有效的節慶，supabase/functions/line-webhook/cards.ts 在標題上方顯示「🎄 聖誕限定」「🌸 櫻花季」，`planFor`（每週推播 picks）同樣生效；以 `deploy_edge_function` 部署到舊專案 `zvomerdcsxvuymnpuvxk` 的 `line-webhook`。驗證：部署成功；`push` 以 `dryRun: true` 帶一條標 xmas 的路線與 2026-12-19，回傳的卡片 JSON 含「🎄 聖誕限定」 [after: 3.1]
 
 ## 4. 每週排程與文件
 
-- [ ] 4.1 依「每週排程只改 prompt」更新 `trig_01CEc1RgEu8uwQJhb42YuiB8`，完成 Requirement: Weekly schedule curates occasion routes：第 1 節查節慶表（21 天內開始或進行中）、天氣允許時至少推一條該節慶的路線、第 4 節至少試一篇該節慶的文章並寫入 `occasions`、找到的節慶活動以 `dating_map_upsert_events('curated', …)` 寫入、信與報告列出節慶段落。驗證：`RemoteTrigger get` 讀回的 prompt 含上述每一點 [after: 1.2]
-- [ ] 4.2 更新 CLAUDE.md 懶人包、每週去哪玩、LINE 去哪玩段落：節慶表、`occasions`、RPC、節慶卡、節慶篩選、LINE 加權與標籤、排程行為。驗證：內容核對與本 change 的 design 一致 [after: 2.5, 3.2, 4.1]
+- [x] 4.1 依「每週排程只改 prompt」更新 `trig_01CEc1RgEu8uwQJhb42YuiB8`，完成 Requirement: Weekly schedule curates occasion routes：第 1 節查節慶表（21 天內開始或進行中）、天氣允許時至少推一條該節慶的路線、第 4 節至少試一篇該節慶的文章並寫入 `occasions`、找到的節慶活動以 `dating_map_upsert_events('curated', …)` 寫入、信與報告列出節慶段落。驗證：`RemoteTrigger get` 讀回的 prompt 含上述每一點 [after: 1.2]
+- [x] 4.2 更新 CLAUDE.md 懶人包、每週去哪玩、LINE 去哪玩段落：節慶表、`occasions`、RPC、節慶卡、節慶篩選、LINE 加權與標籤、排程行為。驗證：內容核對與本 change 的 design 一致 [after: 2.5, 3.2, 4.1]
