@@ -1,3 +1,16 @@
+This repository uses different licenses for code and content.
+
+- Content: articles and their images under content/ are licensed under
+  Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0),
+  https://creativecommons.org/licenses/by-nc/4.0/
+- Personal photos: files under static/adventure-map/photos/ are
+  Copyright (c) 2026 Tom Chen. All rights reserved.
+- Third-party code: themes/liva-hugo/ keeps its own license.
+- Everything else (source code, templates, scripts, SQL, configuration) is
+  licensed under the MIT License below.
+
+-------------------------------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 Tom Chen

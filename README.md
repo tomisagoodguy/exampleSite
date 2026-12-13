@@ -87,4 +87,11 @@ photos-inbox/   回憶照片收件匣，pre-commit hook 會壓縮並移除 EXIF
 
 ## 授權
 
-MIT。成就清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)（MIT）。
+| 範圍 | 授權 |
+| --- | --- |
+| 程式碼、模板、腳本、SQL、設定 | [MIT](LICENSE) |
+| `content/` 的文章與文中圖片 | [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.zh-hant)：可轉載改寫，須標出處、不得商用 |
+| `static/adventure-map/photos/` 的回憶照片 | 保留所有權利，不得使用 |
+| `themes/liva-hugo/` | 依原主題授權 |
+
+成就清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)（MIT）。
