@@ -74,11 +74,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   `).join(``);return`
     <div class="adv-card adv-card--proposed" style="--cat-color:${n?.color||`#999`}" data-place="${e.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${e.id}" title="更多操作" aria-label="更多操作">⋯</button>
-      <div class="adv-card-tag" style="background:${n?.color||`#999`}">${n?.label||e.category}</div>
+      <div class="adv-card-top-row">
+        <div class="adv-card-tag" style="background:${n?.color||`#999`}">${n?.label||e.category}</div>
+        ${e.proposed_by?`<span class="adv-card-by">🙋 ${Q(e.proposed_by)} 提案</span>`:``}
+      </div>
       <div class="adv-card-name">${e.name}</div>
       ${X(e)?`<div class="adv-card-meta">${X(e)}</div>`:``}
       ${e.note?`<p class="adv-card-note">${$s(e.note)}</p>`:``}
-      ${e.proposed_by?`<div class="adv-card-by">${e.proposed_by} 提案</div>`:``}
       <div class="adv-like-row">
         ${i}
         <button class="adv-card-btn adv-card-btn--primary adv-confirm-btn" data-action="confirm" data-id="${e.id}">✅ 定案</button>

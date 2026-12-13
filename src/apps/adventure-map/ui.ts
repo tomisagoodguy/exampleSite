@@ -238,11 +238,13 @@ function proposedCard(place: PlaceEntry): string {
   return `
     <div class="adv-card adv-card--proposed" style="--cat-color:${config?.color || '#999'}" data-place="${place.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${place.id}" title="更多操作" aria-label="更多操作">⋯</button>
-      <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
+      <div class="adv-card-top-row">
+        <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
+        ${place.proposed_by ? `<span class="adv-card-by">🙋 ${esc(place.proposed_by)} 提案</span>` : ''}
+      </div>
       <div class="adv-card-name">${place.name}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
-      ${place.proposed_by ? `<div class="adv-card-by">${place.proposed_by} 提案</div>` : ''}
       <div class="adv-like-row">
         ${likeButtons}
         <button class="adv-card-btn adv-card-btn--primary adv-confirm-btn" data-action="confirm" data-id="${place.id}">✅ 定案</button>

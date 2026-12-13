@@ -106,6 +106,8 @@
   {{/* ─── 地點搜尋框 ─── */}}
   <div class="adv-search-wrap">
     <input type="search" id="adv-search-input" class="adv-search-input" placeholder="🔍 搜尋地點名稱、地址、捷運站…">
+    {{/* 手機：分類／地區／雨天篩選平常收起來，按這顆才展開（index.ts setupFilterToggle） */}}
+    <button type="button" class="adv-filter-toggle" id="adv-filter-toggle" aria-expanded="false" aria-controls="adv-filter-mount adv-attr-mount">🎚️ 篩選<span class="adv-filter-toggle__n" id="adv-filter-toggle-n" hidden></span></button>
   </div>
   </div>
 
@@ -244,7 +246,7 @@
 
   <div style="height:80px;"></div>
 
-  <button class="adv-fab" id="adv-fab">＋ 新增提案</button>
+  <button class="adv-fab" id="adv-fab" aria-label="新增提案"><span aria-hidden="true">＋</span><span class="adv-fab__label">新增提案</span></button>
 
   {{/* ─── 回到頂部 ─── */}}
   <button class="adv-back-top" id="adv-back-top" aria-label="回到頂部" title="回到頂部">↑</button>

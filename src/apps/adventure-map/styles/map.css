@@ -524,6 +524,93 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 @media (max-width: 899px) {
   .adv-back-top {
     bottom: calc(200px + env(safe-area-inset-bottom, 0px));
+    right: 21px; /* 與 52px 的「＋」中心對齊 */
+  }
+}
+
+
+/* ─── 手機：篩選收起來（index.ts setupFilterToggle 切換 .adv-filters-open），首屏留給清單 ─── */
+.adv-filter-toggle {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .adv-search-wrap {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .adv-search-wrap .adv-search-input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .adv-filter-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 3px solid var(--adv-ink);
+    background: var(--adv-card);
+    color: var(--adv-ink);
+    font-family: var(--adv-font);
+    font-size: 0.95rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .adv-filter-toggle[aria-expanded="true"] {
+    background: var(--adv-water);
+    color: var(--adv-on-flat);
+  }
+
+  /* 有套用中的篩選：數字徽章，收起來也看得出清單被濾過 */
+  .adv-filter-toggle__n {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--adv-coral);
+    color: var(--adv-on-flat);
+    border: 2px solid var(--adv-ink);
+    font-size: 0.75rem;
+    line-height: 16px;
+    text-align: center;
+    box-sizing: border-box;
+  }
+
+  .adv-page:not(.adv-filters-open) :is(#adv-filter-mount, #adv-attr-mount) {
+    display: none;
+  }
+
+  /* 這幾頁本來就不吃分類／地區篩選，按鈕也不用出現 */
+  .adv-page:is([data-active-tab="guides"], [data-active-tab="achievements"], [data-active-tab="trips"], [data-active-tab="events"]) .adv-filter-toggle {
+    display: none;
+  }
+
+  /* Hero 再壓矮：行程鈕縮小、插圖淡一點 */
+  .adv-hero {
+    padding: 10px 14px;
+  }
+
+  .adv-hero .adv-hero__title {
+    font-size: 1.3rem;
+  }
+
+  .adv-hero .adv-hero__next-trip-btn {
+    margin-top: 8px;
+    padding: 5px 12px;
+    font-size: 0.88rem;
+    border-width: 2px;
+    box-shadow: 0 2px 0 var(--adv-drop);
+  }
+
+  .adv-hero .adv-hero__art {
+    width: 120px;
   }
 }
 
@@ -1311,12 +1398,31 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     transform: translateY(calc(100% + 8px));
   }
 
+  /* 往下捲＝在看清單，「＋」跟著分頁列一起藏起來，不再蓋住卡片右下的「定案」 */
   .adv-bar-hidden .adv-fab {
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(16px);
   }
 
   .adv-bar-hidden .adv-back-top {
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* 手機：「新增提案」只留圓形 ＋，文字讀給螢幕閱讀器（aria-label） */
+@media (max-width: 899px) {
+  .adv-fab {
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    justify-content: center;
+    font-size: 1.6rem;
+    line-height: 1;
+  }
+
+  .adv-fab__label {
+    display: none;
   }
 }
 

@@ -139,6 +139,41 @@
   padding-right: 24px;
 }
 
+/* 誰提案跟分類標籤同一列，不再單獨占一行 */
+.adv-card-top-row .adv-card-by {
+  margin-bottom: 0;
+}
+
+.adv-card--proposed .adv-card-top-row {
+  padding-right: 24px;
+}
+
+/* 手機：提案卡壓矮，一屏從 2 張多看到 4–5 張。地址一行、備註最多兩行，點「⋯」或修改才看全文 */
+@media (max-width: 899px) {
+  .adv-card--proposed .adv-card-meta {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .adv-card--proposed .adv-card-note {
+    margin: 2px 0 0;
+    padding: 0;
+    background: none;
+    color: var(--adv-muted);
+    font-size: 0.85rem;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .adv-card--proposed .adv-like-row {
+    margin: 8px 0 0;
+  }
+}
+
 /* ─── Compact row list (願望清單) ─── */
 .adv-row-list {
   gap: 0 !important;

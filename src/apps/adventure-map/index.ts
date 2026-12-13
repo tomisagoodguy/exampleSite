@@ -226,6 +226,7 @@ class DatingMapApp {
     this.setupSearch();
     this.setupBackToTop();
     this.setupTabbarAutoHide();
+    this.setupFilterToggle();
     this.setupPullToRefresh();
     this.setupIntro();
     setupPhotoViewer();
@@ -571,6 +572,7 @@ class DatingMapApp {
       }
     );
     renderRegionCard(this.allPlaces, region);
+    this.updateFilterToggleCount();
     setIslandExtras(this.islandExtras());
     renderRecentEvents(
       this.events,
@@ -1279,6 +1281,32 @@ class DatingMapApp {
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+  }
+
+  /**
+   * 手機的「🎚️ 篩選」：分類／地區／雨天兩排 chip 平常收起來，按了才展開。
+   * 只切 #adv-app-root 的 class，桌面上按鈕不顯示、篩選照常攤開（map.css）
+   */
+  private setupFilterToggle() {
+    const btn = document.getElementById('adv-filter-toggle');
+    const root = document.getElementById('adv-app-root');
+    if (!btn || !root) return;
+    btn.addEventListener('click', () => {
+      const open = root.classList.toggle('adv-filters-open');
+      btn.setAttribute('aria-expanded', String(open));
+    });
+  }
+
+  /** 收起來時也看得出清單被濾過：按鈕上顯示套用中的篩選數 */
+  private updateFilterToggleCount() {
+    const badge = document.getElementById('adv-filter-toggle-n');
+    if (!badge) return;
+    const n =
+      (this.currentCat !== 'all' ? 1 : 0) +
+      (this.currentAttr.region !== 'all' ? 1 : 0) +
+      (this.currentAttr.rainOnly ? 1 : 0);
+    badge.textContent = String(n);
+    badge.hidden = n === 0;
   }
 
   /**
