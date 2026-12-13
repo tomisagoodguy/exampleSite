@@ -1,0 +1,55 @@
+name: Threads 旅遊貼文
+
+# 每週三台北 23:00 抓一次，趕在週四早上的每週去哪玩排程之前。
+# 要先在 repo 的 Settings → Secrets and variables → Actions 加 DATING_MAP_PASSPHRASE（破關地圖密碼）；
+# 沒設的話這個 job 只印提示、不抓。手動跑：Actions → Threads 旅遊貼文 → Run workflow。
+on:
+  schedule:
+    - cron: '0 15 * * 3'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '只抓不寫入（true／false）'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: threads-scrape
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATING_MAP_PASSPHRASE: ${{ secrets.DATING_MAP_PASSPHRASE }}
+    steps:
+      - name: 檢查密碼
+        id: guard
+        run: |
+          if [ -z "$DATING_MAP_PASSPHRASE" ] && [ "${{ inputs.dry_run }}" != "true" ]; then
+            echo "::notice::還沒設 DATING_MAP_PASSPHRASE，這次不抓"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.skip != 'true'
+
+      - uses: astral-sh/setup-uv@v6
+        if: steps.guard.outputs.skip != 'true'
+
+      - name: 安裝 Chromium
+        if: steps.guard.outputs.skip != 'true'
+        run: uv run --with 'playwright>=1.45' playwright install --with-deps chromium
+
+      - name: 抓貼文
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            uv run scripts/threads_scrape.py --dry-run
+          else
+            uv run scripts/threads_scrape.py
+          fi

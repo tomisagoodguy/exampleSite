@@ -5,6 +5,7 @@ import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
 import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
 import { parsePickInput } from './pick.ts';
+import { parseDayRequest, parseRouteRequest, type DayRequest } from './dayplan-parse.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -45,7 +46,9 @@ export type Parsed =
   | { type: 'wish'; a: WishAction; q: string }
   | { type: 'rain_check' }
   | { type: 'duel' }
-  | { type: 'taste_report'; who: 'baby' | 'self' };
+  | { type: 'taste_report'; who: 'baby' | 'self' }
+  | { type: 'day_plan'; req: DayRequest }
+  | { type: 'route'; names: string[] };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -331,6 +334,11 @@ export function parseWish(trimmed: string): Parsed | null {
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 一句話排一天要在記帳之前比：「預算1000」結尾是數字，會被當成一筆 1000 元
+  const route = parseRouteRequest(trimmed);
+  if (route) return { type: 'route', names: route.names };
+  const day = parseDayRequest(trimmed, today);
+  if (day) return { type: 'day_plan', req: day };
   // 在記帳之前比，「想去101」才不會被當成 101 元
   const wish = parseWish(trimmed);
   if (wish) return wish;
