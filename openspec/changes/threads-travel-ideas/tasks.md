@@ -6,7 +6,7 @@
 ## 2. 資料庫（adventure-map）
 
 - [x] 2.1 依 Requirement: Threads posts table 與「寫入走帶密碼的 RPC」寫 `supabase/sql/dating_map_threads_posts.sql`；驗證：本機 PostgreSQL 16 套用兩次不報錯，upsert、略過外部網址、90 天清除、錯密碼被拒都符合 spec
-- [ ] 2.2 在 `ugjqncbaaeghujjpkvnv` 執行該 SQL（等使用者同意）；驗證：不帶密碼 header 查表回 `[]` [after: 2.1]
+- [x] 2.2 在 `ugjqncbaaeghujjpkvnv` 執行該 SQL（使用者 2026-12-13 同意）；驗證：不帶密碼以 anon 查表與 view 都是 0 筆、錯密碼呼叫 RPC 回「密碼錯誤」 [after: 2.1]
 
 ## 3. 排程
 
