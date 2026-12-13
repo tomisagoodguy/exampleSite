@@ -523,8 +523,10 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 
 @media (max-width: 899px) {
   .adv-back-top {
-    bottom: calc(200px + env(safe-area-inset-bottom, 0px));
-    right: 21px; /* 與 52px 的「＋」中心對齊 */
+    /* 放左下：右下是「＋」和卡片的「定案」，疊在那裡會蓋住按鈕 */
+    bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    right: auto;
+    left: 16px;
   }
 }
 
