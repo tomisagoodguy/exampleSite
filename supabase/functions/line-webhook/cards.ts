@@ -18,6 +18,7 @@ import {
   type SuggestKind,
   type SuggestWhen,
 } from './suggest.ts';
+import type { LightUpView } from './lightup.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
@@ -54,6 +55,7 @@ export type Message = { type: 'text'; text: string } | { type: 'flex'; altText: 
 const C = {
   paper: '#FFFCF6', ink: '#3E3A39', soft: '#6F6764', line: '#E6DDD0', sky: '#DDEFF5',
   yellow: '#FFE39A', green: '#D5E8CF', coral: '#B8432F', coralBg: '#FBE3DC', link: '#1F6E8C',
+  lantern: '#F0894B',
 };
 const TEXT_MAX = 4500;
 const ALT_MAX = 300;
@@ -735,4 +737,42 @@ export function detailText(guide: GuideRow, withTips = true): string {
   const full = lines.join('\n');
   if (full.length <= TEXT_MAX) return full;
   return withTips ? detailText(guide, false) : `${full.slice(0, TEXT_MAX - 1)}…`;
+}
+
+/** 「點亮」：🏮 點亮台灣進度、還沒去的縣市、下一塊拼圖；按鈕看那裡的懶人包詳細（沿用「📖 詳細」的 info postback） */
+export function lightUpMessage(view: LightUpView): Message {
+  const count = view.lit.length;
+  const total = count + view.unlit.length;
+  const pct = total ? Math.max(4, Math.round((count / total) * 100)) : 0;
+  const bar = column([column([{ type: 'filler' }], { width: `${pct}%`, height: '10px', backgroundColor: C.lantern, cornerRadius: 'md' })], {
+    backgroundColor: C.line,
+    cornerRadius: 'md',
+    height: '10px',
+    margin: 'md',
+  });
+  const name = (k: string) => (k === '連江縣' ? '馬祖' : k);
+  const next = view.next;
+  const body: Flex[] = [
+    text(`🏮 點亮台灣 ${count}／${total}`, { weight: 'bold', size: 'lg' }),
+    bar,
+    text(`🏝️ ${view.badges.map((b) => `${b.lit ? b.stamp : '・'}${b.key}`).join('　')}`, { color: C.soft, size: 'xs', margin: 'md' }),
+    ...(count ? [text(`✅ 已點亮：${view.lit.map(name).join('、')}`, { margin: 'md' })] : []),
+    text(view.unlit.length ? `⬜ 還沒去：${view.unlit.map(name).join('、')}` : '🎉 22 縣市全部點亮了', { margin: 'sm', color: C.soft }),
+    ...(view.homeUnlit ? [note('🏠 台北市是我們的主場，到網頁成就分頁「🏮 點亮台灣」蓋個章就亮了', C.green)] : []),
+    ...(next
+      ? [
+          line,
+          text(`🧩 下一塊拼圖：${next.stamp} ${next.name}`, { weight: 'bold', size: 'md', margin: 'lg' }),
+          text(next.when, { color: C.coral, margin: 'xs' }),
+          text(next.why.join('\n'), { color: C.soft, size: 'xs', margin: 'sm' }),
+          ...(next.official ? [] : [text('當天來回、兩天一夜配最近的週末；要排三天的才配國定連假（人事行政總處 116 年辦公日曆表）', { color: C.soft, size: 'xxs', margin: 'sm' })]),
+        ]
+      : []),
+  ];
+  const buttons = (next?.guides ?? []).map((g, i) => button(`📖 ${g.title}`, { s: 'info', g: g.id }, i === 0 ? C.yellow : C.sky));
+  return {
+    type: 'flex',
+    altText: clip(`🏮 點亮台灣 ${count}／${total}${next ? `，下一塊拼圖：${next.name}` : ''}`, ALT_MAX),
+    contents: bubble(body, buttons.length ? buttons : [sayButton('🗺️ 去哪玩', '去哪玩', C.yellow)], 'mega'),
+  };
 }

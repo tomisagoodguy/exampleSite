@@ -989,6 +989,12 @@ export function clearGuideMapFilter(): void {
   guideCounty = null;
 }
 
+/** 🏮 點亮台灣「看這裡的懶人包」：打開地圖選並選好縣市，重畫後懶人包只剩經過這個縣市的 */
+export function setGuideMapCounty(county: string): void {
+  guideMapOn = true;
+  guideCounty = county;
+}
+
 /** 捲到某條懶人包並展開（重畫之後呼叫） */
 export function focusGuide(id: number): void {
   const card = document.querySelector<HTMLElement>(`.adv-guide-card[data-guide-id="${id}"]`);
@@ -1346,16 +1352,21 @@ export interface AchievementHandlers {
   onCreate: (category: AchievementCategory) => void;
 }
 
-/** 成就分頁：冊子切換 + 稱號 + 徽章進度（兼分類篩選）+ 成就卡片 */
+/** 成就分頁的冊子：兩本成就冊，加上第三本「🏮 點亮台灣」（lightup.ts，用到才載入） */
+export type AchievementView = AchievementBook | 'light';
+
+/** 成就分頁：冊子切換 + 稱號 + 徽章進度（兼分類篩選）+ 成就卡片；選「點亮台灣」時只畫冊子切換，內容由 lightup.ts 畫在 #adv-light-mount */
 export function renderAchievements(
   everything: Achievement[],
   searchedEverything: Achievement[],
   allPlaces: PlaceEntry[],
-  book: AchievementBook,
-  onBookChange: (book: AchievementBook) => void,
+  view: AchievementView,
+  onBookChange: (book: AchievementView) => void,
   filter: AchievementFilter,
   onFilterChange: (filter: AchievementFilter) => void,
-  handlers: AchievementHandlers
+  handlers: AchievementHandlers,
+  /** 點亮台灣已點亮幾個縣市；程式還沒載完是 null */
+  lightCount: number | null = null
 ) {
   const mount = document.getElementById('adv-section-achievements');
   const summary = document.getElementById('adv-ach-summary');
@@ -1367,22 +1378,47 @@ export function renderAchievements(
   const unlockOf = new Map(everything.map((a) => [a.id, achievementUnlock(a, placeById)]));
   const isUnlocked = (a: Achievement) => unlockOf.get(a.id) != null;
   const unlockDate = (a: Achievement) => unlockOf.get(a.id)?.date || '';
-  const inBook = (a: Achievement) => ACHIEVEMENT_CATEGORY[a.category].book === book;
-  const all = everything.filter(inBook);
-  const searched = searchedEverything.filter(inBook);
-  const cats = (Object.entries(ACHIEVEMENT_CATEGORY) as [AchievementCategory, AchievementCategoryConfig][])
-    .filter(([, cfg]) => cfg.book === book);
+
+  const lightMount = document.getElementById('adv-light-mount');
+  const lightActive = view === 'light';
+  if (lightMount) lightMount.hidden = !lightActive;
+  [wall, todoHead, mount].forEach((el) => (el.hidden = lightActive));
+  const lightBtn = `<button type="button" class="adv-ach-book ${lightActive ? 'is-active' : ''}" data-ach-book="light" aria-pressed="${lightActive}">
+      <span aria-hidden="true">🏮</span> 點亮台灣
+      <span class="adv-ach-book-count">${lightCount ?? '…'}/22</span>
+    </button>`;
+  const bindBooks = () => summary.querySelectorAll<HTMLElement>('[data-ach-book]').forEach((btn) => {
+    const key = btn.dataset.achBook as AchievementView;
+    if (key !== view) btn.addEventListener('click', () => onBookChange(key));
+  });
 
   // 冊子切換：數字是各冊已完成／全部，不受搜尋影響
   const books = (Object.entries(ACHIEVEMENT_BOOKS) as [AchievementBook, (typeof ACHIEVEMENT_BOOKS)[AchievementBook]][])
     .map(([key, cfg]) => {
       const list = everything.filter((a) => ACHIEVEMENT_CATEGORY[a.category].book === key);
-      const active = key === book;
+      const active = key === view;
       return `<button type="button" class="adv-ach-book ${active ? 'is-active' : ''}" data-ach-book="${key}" aria-pressed="${active}">
         <span aria-hidden="true">${cfg.emoji}</span> ${cfg.label}
         <span class="adv-ach-book-count">${list.filter(isUnlocked).length}/${list.length}</span>
       </button>`;
-    }).join('');
+    }).join('') + lightBtn;
+
+  const credit = document.getElementById('adv-ach-credit');
+  if (lightActive) {
+    summary.innerHTML = `<div class="adv-ach-books adv-ach-books--three" role="group" aria-label="切換成就冊子">${books}</div>`;
+    bindBooks();
+    if (credit) credit.hidden = true;
+    document.querySelectorAll('.adv-section-count[data-section="achievements"]').forEach((el) => {
+      el.textContent = `${everything.filter(isUnlocked).length}`;
+    });
+    return;
+  }
+  const book: AchievementBook = view;
+  const inBook = (a: Achievement) => ACHIEVEMENT_CATEGORY[a.category].book === book;
+  const all = everything.filter(inBook);
+  const searched = searchedEverything.filter(inBook);
+  const cats = (Object.entries(ACHIEVEMENT_CATEGORY) as [AchievementCategory, AchievementCategoryConfig][])
+    .filter(([, cfg]) => cfg.book === book);
 
   // 稱號、統計與徽章看這本冊子的全部成就，不受搜尋影響
   const unlockedAll = all.filter(isUnlocked);
@@ -1395,7 +1431,7 @@ export function renderAchievements(
     .sort((x, y) => unlockDate(y).localeCompare(unlockDate(x)))[0];
 
   summary.innerHTML = `
-    <div class="adv-ach-books" role="group" aria-label="切換成就冊子">${books}</div>
+    <div class="adv-ach-books adv-ach-books--three" role="group" aria-label="切換成就冊子">${books}</div>
     <div class="adv-ach-rank">
       <span class="adv-ach-rank-title">${title}</span>
       <span class="adv-ach-rank-count">${total} / ${all.length}</span>
@@ -1426,11 +1462,7 @@ export function renderAchievements(
     const key = btn.dataset.achFilter as AchievementFilter;
     btn.addEventListener('click', () => onFilterChange(filter === key ? 'all' : key));
   });
-  summary.querySelectorAll<HTMLElement>('[data-ach-book]').forEach((btn) => {
-    const key = btn.dataset.achBook as AchievementBook;
-    if (key !== book) btn.addEventListener('click', () => onBookChange(key));
-  });
-  const credit = document.getElementById('adv-ach-credit');
+  bindBooks();
   if (credit) credit.hidden = book !== 'travel';
 
   // 進度優先：未解鎖的依「離完成多近」排序（連結地點已排進行程 > 提案中 > 在願望清單 > 沒有地點），再依難度由易到難

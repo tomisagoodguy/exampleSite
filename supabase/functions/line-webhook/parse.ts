@@ -40,6 +40,7 @@ export type Parsed =
   | { type: 'outing_menu' }
   | { type: 'events'; step: EventStep }
   | { type: 'wish_list' }
+  | { type: 'light_up' }
   | { type: 'wish'; a: WishAction; q: string };
 
 const NOTE_MAX = 60;
@@ -128,6 +129,13 @@ const COMMANDS: Record<string, Parsed> = {
   想去清單: { type: 'wish_list' },
   一起想做清單: { type: 'wish_list' },
   清單: { type: 'wish_list' },
+  點亮: { type: 'light_up' },
+  點亮地圖: { type: 'light_up' },
+  點亮台灣: { type: 'light_up' },
+  還沒去過哪: { type: 'light_up' },
+  還沒去過哪裡: { type: 'light_up' },
+  '還沒去過哪?': { type: 'light_up' },
+  還沒去過哪？: { type: 'light_up' },
 };
 
 const METHOD_WORDS = new Map(

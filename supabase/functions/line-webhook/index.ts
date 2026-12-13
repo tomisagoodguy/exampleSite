@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -25,6 +25,7 @@ import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, week
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
+import { lightUpView } from './lightup.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -592,6 +593,16 @@ async function replyWish(replyToken: string, res: WishReply): Promise<void> {
   await reply(replyToken, res.text, res.buttons.map((b) => button(b.label, b.data)));
 }
 
+/** 「點亮」：只讀資料算進度與下一塊拼圖；讀失敗回一句話，不讓 bot 沒反應 */
+async function replyLightUp(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
+  try {
+    await replyMessage(replyToken, lightUpMessage(await lightUpView(db, today)), [WISH_LIST_BUTTON]);
+  } catch (err) {
+    console.error('[line-webhook] 點亮台灣讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '地圖暫時讀不到，等一下再傳一次「點亮」');
+  }
+}
+
 async function onText(
   replyToken: string,
   actor: string,
@@ -606,6 +617,7 @@ async function onText(
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
+  if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
   }

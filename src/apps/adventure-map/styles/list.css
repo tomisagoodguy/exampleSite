@@ -2434,6 +2434,253 @@ button.adv-ach-place small {
   .adv-cmap-county { transition: none; }
 }
 
+/* ─── 🏮 點亮台灣（lightup.ts）：成就分頁第三本冊子 ─── */
+.adv-ach-books--three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+@media (max-width: 420px) {
+  .adv-ach-books--three { grid-template-columns: 1fr 1fr; }
+  .adv-ach-books--three .adv-ach-book:last-child { grid-column: 1 / -1; }
+}
+
+.adv-light-mount[hidden],
+.adv-ach-wall[hidden],
+.adv-ach-subhead[hidden],
+#adv-section-achievements[hidden] {
+  display: none;
+}
+
+.adv-light-progress span {
+  background: var(--adv-lantern);
+}
+
+.adv-light-map {
+  background: var(--adv-washi);
+}
+
+.adv-light-county {
+  fill: var(--adv-soft);
+  stroke: var(--adv-line);
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.2s;
+}
+
+.adv-light-county.is-lit {
+  fill: var(--adv-lantern);
+  stroke: var(--adv-ink);
+}
+
+.adv-light-county:hover,
+.adv-light-county:focus-visible {
+  fill: var(--adv-yellow);
+  outline: none;
+}
+
+.adv-light-inset {
+  cursor: pointer;
+}
+
+.adv-light-lantern {
+  font-size: 9px;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.adv-light-badges,
+.adv-light-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 0 0 14px;
+}
+
+.adv-light-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 2px dashed var(--adv-line);
+  border-radius: 16px;
+  background: var(--adv-card);
+  color: var(--adv-muted);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.adv-light-tile.is-lit {
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-lantern-l);
+  color: var(--adv-ink);
+  box-shadow: 3px 3px 0 var(--adv-drop);
+}
+
+.adv-light-tile.is-extra:not(.is-lit) {
+  border-style: dotted;
+}
+
+/* 集章：紅框圓印，稍微歪一點像真的蓋上去 */
+.adv-light-stamp {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 2px dashed var(--adv-line);
+  border-radius: 50%;
+  font-size: 1.3rem;
+}
+
+.adv-light-tile.is-lit .adv-light-stamp {
+  border: 3px double var(--adv-coral-deep);
+  transform: rotate(-8deg);
+}
+
+.adv-light-tile-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.adv-light-tile-date {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.adv-light-nexts {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.adv-light-next {
+  padding: 10px 12px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 18px;
+  background: var(--adv-card);
+  box-shadow: var(--adv-shadow);
+}
+
+.adv-light-next-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.adv-light-next-rank {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--adv-lantern);
+  color: var(--adv-on-flat);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.adv-light-next-stamp {
+  font-size: 1.2rem;
+}
+
+.adv-light-next-when {
+  margin-left: auto;
+  font-size: 0.8rem;
+  color: var(--adv-muted);
+}
+
+.adv-light-why {
+  margin: 6px 0 2px;
+  padding-left: 1.1em;
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-light-note {
+  margin: 0 0 14px;
+  font-size: 0.75rem;
+  color: var(--adv-muted);
+}
+
+/* 集章卡（modal） */
+.adv-light-card h3 small {
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--adv-muted);
+}
+
+.adv-light-card-stamp {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto 8px;
+  border: 3px dashed var(--adv-line);
+  border-radius: 50%;
+  color: var(--adv-muted);
+}
+
+.adv-light-card.is-lit .adv-light-card-stamp {
+  border: 4px double var(--adv-coral-deep);
+  background: var(--adv-lantern-l);
+  color: var(--adv-coral-deep);
+  transform: rotate(-8deg);
+}
+
+.adv-light-card-emoji {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.adv-light-card-motif {
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.adv-light-card-first,
+.adv-light-card-hint {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+}
+
+.adv-light-evidence {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.adv-light-evidence li {
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--adv-line);
+}
+
+.adv-light-evidence small {
+  color: var(--adv-muted);
+}
+
+.adv-light-via {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--adv-chip);
+  font-size: 0.72rem;
+}
+
+.adv-light-stamp-form[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adv-light-county { transition: none; }
+}
+
 /* ─── 💰 公帳（ledger.ts）：流水／核對／回顧 ─── */
 /* 標題列（＋ 記一筆）跟內容一起限寬，桌面才不會一個在最右邊、一個在中間 */
 .adv-section[data-tab="ledger"] {

@@ -22,10 +22,12 @@ import {
   GUIDE_FILTER_ALL,
   setOccasionKinds,
   clearGuideMapFilter,
+  setGuideMapCounty,
   focusGuide,
   renderAchievements,
   achievementUnlock,
   AchievementFilter,
+  type AchievementView,
   renderTrips,
   TripSpend,
   openPassphraseModal,
@@ -50,6 +52,7 @@ import { geocodePlace, lookupArea } from './geocode';
 // 行程地圖（含 Leaflet）與公帳是整包裡最大的兩塊，打開頁面時用不到：改成用到才載入，第一次打開快一點
 import type { TripStop } from './tripmap';
 import type { LedgerState } from './ledger';
+import type { LightInput } from './lightup';
 import { currentMonth, localDate } from './dates';
 import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
@@ -121,14 +124,19 @@ import {
   fetchLedgerBalances,
   saveLedgerBalance,
   deleteLedgerBalance,
+  CountyStamp,
+  fetchCountyStamps,
+  stampCounty,
+  unstampCounty,
 } from './supabase';
 
 /** 成就分頁上次看的冊子，只記在各自的裝置上 */
 const ACH_BOOK_KEY = 'adv-ach-book';
 
-function readAchBook(): AchievementBook {
+function readAchBook(): AchievementView {
   try {
     const saved = localStorage.getItem(ACH_BOOK_KEY);
+    if (saved === 'light') return 'light';
     if (saved && saved in ACHIEVEMENT_BOOKS) return saved as AchievementBook;
   } catch {
     // 讀不到就用預設冊子
@@ -151,6 +159,22 @@ function loadLedgerModule(): Promise<LedgerModule> {
     }
   );
   return ledgerLoading;
+}
+
+type LightModule = typeof import('./lightup');
+let lightModule: LightModule | null = null;
+let lightLoading: Promise<LightModule> | null = null;
+
+/** 🏮 點亮台灣只載一次；失敗時清掉，下次再試 */
+function loadLightModule(): Promise<LightModule> {
+  lightLoading ??= import('./lightup').then(
+    (mod) => (lightModule = mod),
+    (err) => {
+      lightLoading = null;
+      throw err;
+    }
+  );
+  return lightLoading;
 }
 
 /** 弱網路下載不到分包時提示，不讓按鈕看起來沒反應 */
@@ -190,7 +214,12 @@ class DatingMapApp {
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
   private currentAchFilter: AchievementFilter = 'all';
-  private currentAchBook: AchievementBook = readAchBook();
+  private currentAchBook: AchievementView = readAchBook();
+  /** 🏮 點亮台灣的手動章；表還沒建時是空陣列 */
+  private countyStamps: CountyStamp[] = [];
+  private lightPending = false;
+  /** 切換分頁（setupTabBar 設定），給點亮台灣「看這裡的懶人包」跳去懶人包分頁 */
+  private gotoTab: (tab: string) => void = () => {};
   private trips: Trip[] = [];
   private ledger: LedgerEntry[] = [];
   private ledgerBalances: LedgerBalance[] = [];
@@ -225,7 +254,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
 
     this.renderAll();
     this.setupFab();
@@ -470,6 +499,8 @@ class DatingMapApp {
       if (target?.dataset.gotoTab) setActive(target.dataset.gotoTab);
     });
 
+    this.gotoTab = setActive;
+
     // LINE 的「帳本」按鈕帶 ?tab=ledger 直接開公帳
     const openLedger = new URLSearchParams(location.search).get('tab') === 'ledger';
     setActive(openLedger ? 'ledger' : this.defaultTab());
@@ -523,6 +554,12 @@ class DatingMapApp {
       // 排程匯入個人卡消費：只重讀那張表
       if (table === 'dating_map_personal_spend') {
         await this.loadPersonalSpend();
+        this.renderAll();
+        return;
+      }
+      // 🏮 點亮台灣：對方蓋了章只重讀手動章
+      if (table === 'dating_map_county_stamps') {
+        await this.loadCountyStamps();
         this.renderAll();
         return;
       }
@@ -642,6 +679,7 @@ class DatingMapApp {
       (book) => {
         this.currentAchBook = book;
         this.currentAchFilter = 'all';
+        if (book === 'light') vibrate(10);
         try {
           localStorage.setItem(ACH_BOOK_KEY, book);
         } catch {
@@ -660,8 +698,10 @@ class DatingMapApp {
         onEdit: (a) => this.editAchievement(a),
         onDelete: (a) => this.deleteAchievement(a),
         onCreate: (category) => this.editAchievement(undefined, category),
-      }
+      },
+      lightModule ? lightModule.litCount(lightModule.computeLights(this.lightInput())) : null
     );
+    this.renderLightPanel();
     renderTrips(
       this.trips,
       this.filterTrips(),
@@ -675,6 +715,81 @@ class DatingMapApp {
       }
     );
     this.renderLedgerPanel();
+  }
+
+  /** 🏮 點亮台灣的計算材料：已解鎖成就沿用成就分頁的判斷，只傳日期與連結地點 */
+  private lightInput(): LightInput {
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    return {
+      places: this.allPlaces,
+      trips: this.trips,
+      ledger: this.ledger,
+      achievements: this.achievements.flatMap((a) => {
+        const unlock = achievementUnlock(a, placeById);
+        return unlock ? [{ title: a.title, emoji: a.emoji, date: unlock.date, place_ids: a.place_ids }] : [];
+      }),
+      stamps: this.countyStamps,
+      guides: this.guides,
+      today: localDate(),
+    };
+  }
+
+  /**
+   * 🏮 點亮台灣：程式很小，第一次 renderAll 就在背景載入（冊子按鈕要顯示 N/22），載完整個重畫一次；
+   * 只有選到這本冊子才畫地圖與集章冊
+   */
+  private renderLightPanel() {
+    if (!lightModule) {
+      if (!this.lightPending) {
+        this.lightPending = true;
+        loadLightModule()
+          .then(() => this.renderAll(), (err) => {
+            if (this.currentAchBook === 'light') chunkFailed(err);
+            else console.error('載入點亮台灣失敗', err);
+          })
+          .finally(() => (this.lightPending = false));
+      }
+      return;
+    }
+    const mount = document.getElementById('adv-light-mount');
+    if (!mount || this.currentAchBook !== 'light') return;
+    lightModule.renderLightUp(mount, this.lightInput(), {
+      onStamp: (key, date, note) => this.stampCounty(key, date, note),
+      onUnstamp: (key) => this.unstampCounty(key),
+      onShowGuides: (county) => this.showGuidesIn(county),
+    });
+  }
+
+  private async loadCountyStamps() {
+    this.countyStamps = await fetchCountyStamps();
+  }
+
+  private async stampCounty(key: string, date: string, note: string): Promise<boolean> {
+    const saved = await this.withPassphrase((pw) => stampCounty(pw, key, date, note).then(() => true));
+    if (!saved) return false;
+    vibrate([10, 40, 20]);
+    showToast(`🏮 ${key} 蓋好章了`);
+    await this.loadCountyStamps();
+    this.renderAll();
+    return true;
+  }
+
+  private async unstampCounty(key: string): Promise<boolean> {
+    const saved = await this.withPassphrase((pw) => unstampCounty(pw, key).then(() => true));
+    if (!saved) return false;
+    showToast(`已撤銷 ${key} 的手動章`);
+    await this.loadCountyStamps();
+    this.renderAll();
+    return true;
+  }
+
+  /** 「看這裡的懶人包」：清掉其他篩選，打開懶人包的地圖選並選好縣市 */
+  private showGuidesIn(county: string) {
+    this.currentGuideFilter = GUIDE_FILTER_ALL;
+    setGuideMapCounty(county);
+    this.renderAll();
+    this.gotoTab('guides');
+    document.getElementById('adv-guide-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /**
@@ -1832,7 +1947,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
     this.renderAll();
   }
 }
