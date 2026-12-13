@@ -80,6 +80,7 @@ import {
   fetchTrips,
   Trip,
   proposePlace,
+  recordEventSignal,
   updatePlace,
   setPlaceAttrs,
   setPlaceArea,
@@ -1189,6 +1190,8 @@ class DatingMapApp {
       })
     );
     if (!created) return;
+    // 讓活動推薦學到你們喜歡這類活動；記不到只寫 console，不擋收進願望清單
+    recordEventSignal(ev.id, 'want', created.id).catch((err) => console.warn('記活動喜好失敗', err));
     this.allPlaces = [...this.allPlaces, created];
     this.renderAll();
     showToast(`已將「${ev.title}」收進願望清單`);

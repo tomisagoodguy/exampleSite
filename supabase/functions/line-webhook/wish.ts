@@ -119,7 +119,7 @@ async function byId(db: SupabaseClient, id: number): Promise<WishPlace | null> {
 }
 
 /** 已經按過就不再按，toggle 會把讚拿掉 */
-async function ensureLike(db: SupabaseClient, pass: string, place: WishPlace, actor: string): Promise<void> {
+export async function ensureLike(db: SupabaseClient, pass: string, place: WishPlace, actor: string): Promise<void> {
   if (place.liked_by?.includes(actor)) return;
   const { error } = await db.rpc('dating_map_toggle_like', { p_passphrase: pass, p_id: place.id, p_identity: actor });
   if (error) throw error;
