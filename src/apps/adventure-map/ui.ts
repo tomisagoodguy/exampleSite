@@ -778,6 +778,21 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
   `;
 }
 
+/** 加入幾天內算「新的」：卡片標 🆕、排到最前面 */
+const GUIDE_NEW_DAYS = 14;
+
+function guideIsNew(guide: Guide): boolean {
+  const t = Date.parse(guide.created_at);
+  return Number.isFinite(t) && Date.now() - t < GUIDE_NEW_DAYS * 86_400_000;
+}
+
+function guideNewBadge(guide: Guide): string {
+  if (!guideIsNew(guide)) return '';
+  const d = new Date(guide.created_at);
+  const md = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric' }).format(d);
+  return `<span class="adv-guide-new">🆕 新的・${md} 加入</span>`;
+}
+
 function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
   const located = guide.stops.filter((s) => s.place_id != null && hasCoords(placeById.get(s.place_id))).length;
   const chain = guide.stops.map((s) => esc(s.label)).join('<span class="adv-guide-chain-arrow">→</span>');
@@ -786,7 +801,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
   return `
     <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
       <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
-        <div class="adv-guide-title">${esc(guide.title)}</div>
+        <div class="adv-guide-title">${guideNewBadge(guide)}${esc(guide.title)}</div>
         ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
         <div class="adv-guide-chain">${chain}</div>
         <div class="adv-guide-meta">
@@ -1005,7 +1020,9 @@ export function renderGuides(
   const placeById = new Map(allPlaces.map((p) => [p.id, p]));
   const filtered = filterGuideList(searchedGuides, filter);
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
-  const guides = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
+  const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
+  // 新加入的排最前面，其餘維持原順序
+  const guides = [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
 
   const openIds = new Set(
     Array.from(mount.querySelectorAll('.adv-guide-detail:not([hidden])')).map((el) => el.id)

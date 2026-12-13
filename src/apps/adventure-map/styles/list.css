@@ -1199,6 +1199,19 @@ body.adv-tripmap-open {
   color: var(--adv-ink);
 }
 
+.adv-guide-new {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 8px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-bamboo);
+  color: var(--adv-on-flat);
+  font-size: 0.78rem;
+  vertical-align: 2px;
+  white-space: nowrap;
+}
+
 .adv-guide-summary {
   font-size: 0.9rem;
   color: var(--adv-muted);

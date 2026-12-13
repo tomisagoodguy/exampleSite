@@ -133,6 +133,8 @@ export interface Guide {
   trip_key: string | null;
   /** 從網頁提案的人；SQL 匯入的為 null */
   proposed_by: string | null;
+  /** 寫入時間（ISO），用來標「🆕 新的」 */
+  created_at: string;
   stops: GuideStop[];
 }
 

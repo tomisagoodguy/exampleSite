@@ -167,6 +167,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **新增懶人包必填 `scenes` 與 `duration`**，否則篩選時永遠不會出現：`scenes text[]` 只接受 `mountain` 山／`sea` 海／`city` 城鎮（可複選，農遊這類都不算就留空）；`duration` 只接受 `half` 半日／`day` 一日／`multi` 多日
 - **多日旅行拆成每天一條**，各天填同一個 `trip_key`（例如 `hualien-3d`），`sort_order` 要連號；篩選時同趟只要一天符合就整趟顯示，卡片自動標「第 n／m 天」（依 `sort_order` 排）
 - **同一天給兩條路線挑**：拆成兩條懶人包，標題寫「Day 3 路線 A：…」「Day 3 路線 B：…」（`data.ts` `guideDay()` 解析），卡片標「第 3／3 天・路線 A」，行程地圖各畫一條線、按鈕是「Day 3 A／B」；標題沒寫 `Day N` 的照 `sort_order` 第幾條算
+- 加入 14 天內的懶人包卡片標「🆕 新的・M/D 加入」並排到最前面（`ui.ts` `GUIDE_NEW_DAYS`，依 `created_at`）
 - 懶人包篩選列是季節｜場景｜天數放在同一列（`ui.ts` `renderGuideFilterBar`），三組可疊加，再點一次已選的按鈕即取消。手機橫捲；桌面 ≥900px 改換行（`list.css` 與 `#adv-idea-tiers` 同一條 media query），橫捲會把頭尾按鈕截一半、看起來像跑版
 - 圖卡上「N 條步道各自獨立」這種清單不是一日路線，依區域拆成幾條、摘要註明「挑 1–2 條走」，避免「照這個排行程」把全部排進同一天
 - 兩張表只開放 `SELECT`（RLS），寫入走 RPC：`dating_map_save_guide`（`saveGuide`，`p_id` 為 `null` 時新增，各站以 `p_stops` jsonb 陣列**整組換掉**，陣列順序＝`seq`）、`dating_map_delete_guide`（`deleteGuide`，各站 CASCADE）。入口是懶人包標題列「＋ 提案懶人包」與卡片展開後的「✏️ 修改／🗑️ 刪除」（`ui.ts` `openGuideModal`）；網頁提案會記 `proposed_by`（卡片顯示「🙋 誰 提案」）。表單沒有 `tags` / `trip_key` / `sort_order`，修改時 RPC 保留原值，多日旅行仍要用 SQL 補 `trip_key`
@@ -196,7 +197,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **混合資料來源**：
   - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動。來源沒附座標的活動，同步時先用 ArcGIS 以地址、再以場地名補（`fillMissingCoords`：分數 ≥ 90 且落在北北基框內才採用，每次最多 30 筆；已有座標的不重查，`upsert` 以 `coalesce` 保留舊座標），回應的 `geocoded` 是這次補到幾筆。每次 `dating_map_upsert_events` 都會刪掉**所有來源**（含 `manual`、`curated`）結束超過 7 天的活動；網頁本來就只讀還沒結束的。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge、觀光署舊 JSON 404，因此改以文化部全國藝文 Open Data 為主）
   - 熱門市集／快閃／花季：每週排程可呼叫 `dating_map_upsert_events('curated', [...])` 寫入（`featured=true` 自動排最前），或在破關地圖網頁的「🎪 活動」分頁手動新增／一鍵收進願望清單
-- **網頁「🎪 活動」分頁**（`#adv-events-mount`，手機「🎒 玩」第七顆子分頁、桌面主題列「旅行」與「記帳」之間）：跟懶人包一樣只吃搜尋框，不吃分類／地區／雨天篩選。「🗓️ 快結束的」（預設，精選在前再依結束日）／「📍 離我近的」切換；按下「離我近的」才向瀏覽器要定位，有座標的依直線距離排並標 `N.N km`、沒座標排最後標「位置未知」，此時全部列出不截斷；拒絕定位就退回預設排序並跳 toast。位置只存在 `index.ts` `eventOrigin`（這次開著的頁面），不寫 localStorage、不送伺服器
+- **網頁「🎪 活動」分頁**（`#adv-events-mount`，手機「🎒 玩」第七顆子分頁、桌面主題列「旅行」與「記帳」之間）：跟懶人包一樣只吃搜尋框，不吃分類／地區／雨天篩選。分類 chip 旁有票價篩選「不限／🆓 免費／🎫 需購票」（依 `is_free`，false 一律算需購票，選擇只存在 `events.ts` 模組變數）。「🗓️ 快結束的」（預設，精選在前再依結束日）／「📍 離我近的」切換；按下「離我近的」才向瀏覽器要定位，有座標的依直線距離排並標 `N.N km`、沒座標排最後標「位置未知」，此時全部列出不截斷；拒絕定位就退回預設排序並跳 toast。位置只存在 `index.ts` `eventOrigin`（這次開著的頁面），不寫 localStorage、不送伺服器
 - **LINE 指令與卡片**：打 `最近活動`／`有什麼活動`／`活動`／`週末活動`／`展覽`／`看展`／`快閃店`／`市集`／`週末市集`／`花季`／`音樂祭`／`演出`／`講座`／`室內活動`／`免費活動`，或從 Quick Reply／LIFF「🗺️ 去哪玩」分頁觸發，回覆最多 5 張繪本風 Flex Carousel（含倒數結束徽章、詳情、地圖與直接連動既有「🍴 找吃的」），底部附 Quick Reply 切換分類／這週末／室內／免費／分頁
 
 **📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/changes/line-reminder-helper/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。

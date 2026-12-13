@@ -22,6 +22,11 @@ const INITIAL_LIMIT = 8;
 
 let showAll = false;
 
+/** 票價篩選：all 不限／free 免費／paid 需購票（is_free 為 false 的都算需購票） */
+type PriceFilter = 'all' | 'free' | 'paid';
+let priceFilter: PriceFilter = 'all';
+const PRICE_LABEL: Record<PriceFilter, string> = { all: '不限', free: '🆓 免費', paid: '🎫 需購票' };
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -120,7 +125,14 @@ export function renderRecentEvents(
       .some((v) => v!.toLowerCase().includes(q));
   });
 
-  const filtered = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
+  const byCat = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
+  const priceCounts: Record<PriceFilter, number> = {
+    all: byCat.length,
+    free: byCat.filter((ev) => ev.is_free).length,
+    paid: byCat.filter((ev) => !ev.is_free).length,
+  };
+  const filtered =
+    priceFilter === 'all' ? byCat : byCat.filter((ev) => ev.is_free === (priceFilter === 'free'));
 
   const counts: Record<EventFilter, number> = {
     all: searched.length,
@@ -151,6 +163,13 @@ export function renderRecentEvents(
     const active = filter === key;
     return `<button type="button" class="adv-ev-chip${active ? ' is-active' : ''}" data-ev-cat="${key}" aria-pressed="${active}">${label} <span class="adv-ev-chip__cnt">${counts[key]}</span></button>`;
   }).join('');
+
+  const priceHTML = (['all', 'free', 'paid'] as PriceFilter[])
+    .map((key) => {
+      const active = priceFilter === key;
+      return `<button type="button" class="adv-ev-chip${active ? ' is-active' : ''}" data-ev-price="${key}" aria-pressed="${active}">${PRICE_LABEL[key]} <span class="adv-ev-chip__cnt">${priceCounts[key]}</span></button>`;
+    })
+    .join('');
 
   const rowsHTML = visibleRows.length
     ? visibleRows
@@ -194,7 +213,7 @@ export function renderRecentEvents(
             </article>`;
         })
         .join('')
-    : `<p class="adv-ev-empty">${q ? '沒有符合搜尋的近期活動' : '這類目前沒有活動，可以點右上「＋ 新增活動」記下來'}</p>`;
+    : `<p class="adv-ev-empty">${q ? '沒有符合搜尋的近期活動' : priceFilter !== 'all' ? `這類目前沒有${priceFilter === 'free' ? '免費' : '需購票'}的活動` : '這類目前沒有活動，可以點右上「＋ 新增活動」記下來'}</p>`;
 
   const moreBtn =
     !nearby && filtered.length > INITIAL_LIMIT
@@ -206,6 +225,7 @@ export function renderRecentEvents(
       <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
       <div class="adv-ev-toolbar">
         <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
+        <div class="adv-ev-chips" role="group" aria-label="篩選票價">${priceHTML}</div>
       </div>
       <div class="adv-ev-list">${rowsHTML}</div>
       ${moreBtn}
@@ -219,6 +239,15 @@ export function renderRecentEvents(
     btn.addEventListener('click', () => {
       showAll = false;
       handlers.onFilterChange(btn.dataset.evCat as EventFilter);
+    });
+  });
+
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-price]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.evPrice as PriceFilter;
+      priceFilter = next === priceFilter ? 'all' : next;
+      showAll = false;
+      renderRecentEvents(events, search, filter, sort, origin, handlers);
     });
   });
 
