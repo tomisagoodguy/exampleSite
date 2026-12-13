@@ -42,7 +42,9 @@ export type Parsed =
   | { type: 'wish_list' }
   | { type: 'light_up' }
   | { type: 'wish'; a: WishAction; q: string }
-  | { type: 'rain_check' };
+  | { type: 'rain_check' }
+  | { type: 'duel' }
+  | { type: 'taste_report'; who: 'baby' | 'self' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -145,6 +147,12 @@ const COMMANDS: Record<string, Parsed> = {
   b計畫: { type: 'rain_check' },
   'B 計畫': { type: 'rain_check' },
   雨天備案: { type: 'rain_check' },
+  二選一: { type: 'duel' },
+  偵探遊戲: { type: 'duel' },
+  猜猜我喜歡: { type: 'duel' },
+  寶寶喜歡什麼: { type: 'taste_report', who: 'baby' },
+  偏好偵探: { type: 'taste_report', who: 'baby' },
+  我喜歡什麼: { type: 'taste_report', who: 'self' },
 };
 
 const METHOD_WORDS = new Map(
