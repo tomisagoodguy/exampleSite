@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
 
+# 連續 push 時部署排隊：同時強推 pages repo 會撞 "cannot lock ref"
+concurrency:
+  group: deploy-pages
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
