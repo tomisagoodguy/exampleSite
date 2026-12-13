@@ -1,7 +1,28 @@
-/** 雙北／北北基近期活動：文化部 Open Data 同步、資料庫查詢排序與 LINE 繪本風卡片 */
+/** 雙北／北北基近期活動：文化部＋觀光署＋新北文化局 Open Data 同步、依兩人喜好排序與 LINE 繪本風卡片 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { distanceKm, ORIGIN, shiftDate, weekendDates } from './suggest.ts';
 import { todayInTaipei } from './parse.ts';
+import {
+  type AutoSource,
+  type SourceResult,
+  type SyncItem,
+  cleanSummary,
+  clip,
+  dedupAcrossSources,
+  dedupKey,
+  extractArea,
+  fetchNtpcEvents,
+  fetchTourismEvents,
+  inferCategory,
+  NORTH_RE,
+  ONLINE_RE,
+  OUTDOOR_RE,
+  parseCoord,
+  safeUrl,
+  TAG_LABEL,
+  tagsFor,
+} from './event-sources.ts';
+import { ensureLike } from './wish.ts';
 
 export type EventCategory = 'all' | 'exhibition' | 'market' | 'season' | 'music';
 export type RealEventCategory = Exclude<EventCategory, 'all'>;
@@ -21,7 +42,7 @@ export interface EventStep {
 
 export interface EventRow {
   id: number;
-  source: 'iculture' | 'curated' | 'manual';
+  source: 'iculture' | 'tourism' | 'ntpc' | 'curated' | 'manual';
   external_id: string;
   title: string;
   category: RealEventCategory;
@@ -38,6 +59,7 @@ export interface EventRow {
   summary: string | null;
   url: string | null;
   featured: boolean;
+  tags: string[] | null;
 }
 
 export interface EventQuickButton {
@@ -66,6 +88,14 @@ const SYNC_HORIZON_DAYS = 45;
 const MUSIC_HORIZON_DAYS = 21;
 const MUSIC_MAX = 25;
 const FETCH_TIMEOUT_MS = 18_000;
+/**
+ * 文化部分類：6 展覽、5 獨立音樂、17 演唱會、7 講座、15 其他、1 音樂（原有）；
+ * 2 戲劇、3 舞蹈、8 電影、19 研習課程（新增，約會常去的看戲、看電影、手作課）
+ */
+const CULTURE_CATEGORIES = [6, 5, 17, 7, 15, 1, 2, 3, 8, 19];
+/** 筆數多的分類只留最相關的近期場次，避免把展覽／市集淹沒 */
+const CULTURE_CAP: Record<number, number> = { 1: MUSIC_MAX, 2: 15, 3: 10, 8: 10, 19: 12 };
+const CULTURE_SHORT_HORIZON = new Set([1, 2, 3, 8, 19]);
 
 /** 破關地圖白天的日系繪本色（與 cards.ts 一致） */
 const C = {
@@ -81,30 +111,12 @@ const C = {
   link: '#1F6E8C',
 };
 
-const clip = (s: string, max: number) =>
-  Array.from(s).length > max ? `${Array.from(s).slice(0, max - 1).join('')}…` : s;
-
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
 function daysBetween(a: string, b: string): number {
   const ta = Date.parse(`${a}T00:00:00Z`);
   const tb = Date.parse(`${b}T00:00:00Z`);
   return Math.round((tb - ta) / 86_400_000);
-}
-
-function safeUrl(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!/^https?:\/\//i.test(trimmed)) return null;
-  try {
-    return new URL(trimmed).toString();
-  } catch {
-    try {
-      return new URL(encodeURI(trimmed)).toString();
-    } catch {
-      return null;
-    }
-  }
 }
 
 function mapUrlForEvent(ev: EventRow): string | null {
@@ -152,14 +164,6 @@ interface CultureItem {
   hitRate?: number;
 }
 
-const NORTH_RE = /(?:臺北|台北|新北|基隆)/;
-const AREA_RE = /(臺北市|台北市|新北市|基隆市)([^\s\d,，、()（）]{1,3}區)?/;
-const ONLINE_RE = /線上展|線上攝影展|線上直播|線上講座|線上課程|網路活動|雲端展/;
-const MARKET_RE = /市集|擺攤|手作市集|文創市集|蚤物|跳蚤市場|夜市祭/;
-const SEASON_RE = /花季|花展|櫻花|杜鵑|繡球|海芋|落羽松|鬱金香|燈會|燈節|耶誕|聖誕|跨年|煙火|藝術節|文化節|嘉年華/;
-const EXHIBITION_RE = /特展|個展|聯展|美展|攝影展|常設展|展覽|快閃|pop-?up|主題展|特賣/i;
-const OUTDOOR_RE = /公園|廣場|河濱|老街|步道|戶外|植物園|官邸|市集|花季|燈會|燈節|音樂祭|碼頭|夜市|海邊|園區戶外|親水|農場/;
-
 function parseSlashDate(raw: string | undefined): string | null {
   if (!raw) return null;
   const m = /(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})/.exec(raw);
@@ -170,22 +174,6 @@ function parseSlashDate(raw: string | undefined): string | null {
   const dt = new Date(Date.UTC(y, mo - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
   return dt.toISOString().slice(0, 10);
-}
-
-function parseCoord(latRaw: string | number | null | undefined, lngRaw: string | number | null | undefined): { lat: number; lng: number } | null {
-  if (latRaw == null || lngRaw == null || latRaw === '' || lngRaw === '') return null;
-  const lat = Number(latRaw);
-  const lng = Number(lngRaw);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-  // 合理範圍檢查：台灣本島＋離島附近（避免來源把經緯度填反或填 0）
-  if (lat < 21.5 || lat > 26.5 || lng < 118 || lng > 123) return null;
-  return { lat: Number(lat.toFixed(6)), lng: Number(lng.toFixed(6)) };
-}
-
-function extractArea(text: string): string | null {
-  const m = AREA_RE.exec(text);
-  if (!m) return null;
-  return `${m[1].replace('臺', '台')}${m[2] ?? ''}`;
 }
 
 function formatPrice(raw: string | undefined, onSales: string | undefined): { isFree: boolean; cost: string | null } {
@@ -209,46 +197,7 @@ function formatPrice(raw: string | undefined, onSales: string | undefined): { is
   return { isFree: /免費|自由入場/.test(cleaned), cost: clip(cleaned, 40) };
 }
 
-function inferCategory(sourceCat: number, title: string, desc: string): RealEventCategory {
-  const text = `${title} ${desc.slice(0, 120)}`;
-  if (MARKET_RE.test(text)) return 'market';
-  if (SEASON_RE.test(text)) return 'season';
-  if (sourceCat === 6 || EXHIBITION_RE.test(title)) return 'exhibition';
-  return 'music';
-}
-
-function cleanSummary(raw: string | undefined): string | null {
-  if (!raw) return null;
-  const plain = raw
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/https?:\/\/\S+/g, '')
-    .replace(/\r?\n+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return plain ? clip(plain, 220) : null;
-}
-
-interface SyncItem {
-  external_id: string;
-  title: string;
-  category: RealEventCategory;
-  start_date: string;
-  end_date: string;
-  area: string | null;
-  venue: string | null;
-  address: string | null;
-  lat: number | null;
-  lng: number | null;
-  is_indoor: boolean;
-  is_free: boolean;
-  cost: string | null;
-  summary: string | null;
-  url: string | null;
-  featured: boolean;
-  _rank: number;
-}
-
-async function fetchCultureCategory(cat: number): Promise<CultureItem[]> {
+async function fetchCultureCategory(cat: number): Promise<CultureItem[] | null> {
   const url = `https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=${cat}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -257,19 +206,19 @@ async function fetchCultureCategory(cat: number): Promise<CultureItem[]> {
       headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AdventureMapBot/1.0)', Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!res.ok) return [];
+    if (!res.ok) return null;
     const data: unknown = await res.json();
-    return Array.isArray(data) ? (data as CultureItem[]) : [];
+    return Array.isArray(data) ? (data as CultureItem[]) : null;
   } catch (err) {
     console.error(`[events] 抓取文化部 cat=${cat} 失敗`, err instanceof Error ? err.message : 'unknown');
-    return [];
+    return null;
   } finally {
     clearTimeout(timer);
   }
 }
 
 function normalizeCultureItems(items: CultureItem[], sourceCat: number, today: string): SyncItem[] {
-  const horizon = shiftDate(today, sourceCat === 1 ? MUSIC_HORIZON_DAYS : SYNC_HORIZON_DAYS);
+  const horizon = shiftDate(today, CULTURE_SHORT_HORIZON.has(sourceCat) ? MUSIC_HORIZON_DAYS : SYNC_HORIZON_DAYS);
   const out: SyncItem[] = [];
 
   for (const item of items) {
@@ -334,14 +283,16 @@ function normalizeCultureItems(items: CultureItem[], sourceCat: number, today: s
       summary: cleanSummary(desc),
       url,
       featured: false,
+      tags: tagsFor(title, desc, venue),
+      dedup_key: dedupKey(title),
       _rank: (isFree ? 200 : 0) + (!isIndoor ? 80 : 0) + Math.min(hit, 500),
     });
   }
 
-  // cat=1（音樂）筆數多，限制只留最相關的近期演出，避免把展覽／市集淹沒
-  if (sourceCat === 1 && out.length > MUSIC_MAX) {
+  const cap = CULTURE_CAP[sourceCat];
+  if (cap && out.length > cap) {
     out.sort((a, b) => b._rank - a._rank || a.start_date.localeCompare(b.start_date));
-    return out.slice(0, MUSIC_MAX);
+    return out.slice(0, cap);
   }
   return out;
 }
@@ -405,24 +356,29 @@ async function geocodeEvent(item: SyncPayload): Promise<{ lat: number; lng: numb
 }
 
 /** 對來源與資料庫都沒座標的活動補座標（依結束日由近到遠，最多 GEOCODE_MAX_PER_SYNC 筆）；回傳補到幾筆 */
-async function fillMissingCoords(db: SupabaseClient, items: SyncPayload[]): Promise<number> {
-  const missing = items.filter((it) => it.lat == null || it.lng == null);
+async function fillMissingCoords(
+  db: SupabaseClient,
+  items: { source: AutoSource; item: SyncPayload }[]
+): Promise<number> {
+  const missing = items.filter(({ item }) => item.lat == null || item.lng == null);
   if (!missing.length) return 0;
 
   const { data, error } = await db
     .from('dating_map_events')
-    .select('external_id')
-    .eq('source', 'iculture')
+    .select('source,external_id')
     .not('lat', 'is', null)
-    .in('external_id', missing.map((it) => it.external_id));
+    .in('external_id', missing.map(({ item }) => item.external_id));
   if (error) {
     console.warn('[events-sync] 讀不到現有座標，這次不補', error.message);
     return 0;
   }
-  const hasCoord = new Set((data ?? []).map((r: { external_id: string }) => r.external_id));
+  const hasCoord = new Set(
+    (data ?? []).map((r: { source: string; external_id: string }) => `${r.source}:${r.external_id}`)
+  );
 
   const todo = missing
-    .filter((it) => !hasCoord.has(it.external_id) && (it.address || it.venue))
+    .filter(({ source, item }) => !hasCoord.has(`${source}:${item.external_id}`) && (item.address || item.venue))
+    .map(({ item }) => item)
     .sort((a, b) => a.end_date.localeCompare(b.end_date))
     .slice(0, GEOCODE_MAX_PER_SYNC);
 
@@ -443,46 +399,195 @@ async function fillMissingCoords(db: SupabaseClient, items: SyncPayload[]): Prom
   return filled;
 }
 
-export async function syncEvents(
-  db: SupabaseClient,
-  now: Date = new Date()
-): Promise<{ fetched: number; upserted: number; geocoded: number; byCategory: Record<string, number> }> {
-  const today = todayInTaipei(now);
-  const categories = [6, 5, 17, 7, 15, 1];
-  const lists = await Promise.all(categories.map((cat) => fetchCultureCategory(cat)));
-
+async function fetchCultureEvents(today: string): Promise<SourceResult> {
+  const lists = await Promise.all(CULTURE_CATEGORIES.map((cat) => fetchCultureCategory(cat)));
+  const failed = CULTURE_CATEGORIES.filter((_, idx) => lists[idx] == null);
   const dedup = new Map<string, SyncItem>();
-  categories.forEach((cat, idx) => {
-    for (const item of normalizeCultureItems(lists[idx], cat, today)) {
+  CULTURE_CATEGORIES.forEach((cat, idx) => {
+    for (const item of normalizeCultureItems(lists[idx] ?? [], cat, today)) {
       if (!dedup.has(item.external_id)) dedup.set(item.external_id, item);
     }
   });
+  return {
+    source: 'iculture',
+    // 任何一個分類沒抓到就不整批取代，免得把那個分類的活動全刪掉
+    ok: failed.length === 0,
+    items: [...dedup.values()],
+    ...(failed.length ? { note: `分類 ${failed.join(',')} 沒抓到` } : {}),
+  };
+}
 
-  const payload = [...dedup.values()].map(({ _rank: _, ...rest }) => rest);
-  const byCategory: Record<string, number> = {};
-  for (const item of payload) {
-    byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
-  }
+export interface SyncStats {
+  fetched: number;
+  upserted: number;
+  geocoded: number;
+  /** 跨來源判定為同一個活動、這次沒寫入的筆數 */
+  duplicates: number;
+  byCategory: Record<string, number>;
+  bySource: Record<string, { ok: boolean; fetched: number; kept: number; upserted: number; note?: string }>;
+}
 
-  if (!payload.length) {
-    return { fetched: 0, upserted: 0, geocoded: 0, byCategory };
-  }
+/** 三個官方來源一起抓：各自正規化 → 跨來源去重（也比對手動、精選）→ 補座標 → 每個來源各自整批寫入 */
+export async function syncEvents(db: SupabaseClient, now: Date = new Date()): Promise<SyncStats> {
+  const today = todayInTaipei(now);
+  const results = await Promise.all([fetchCultureEvents(today), fetchTourismEvents(today), fetchNtpcEvents(today)]);
 
-  const geocoded = await fillMissingCoords(db, payload);
+  const { data: fixedRows, error: fixedErr } = await db
+    .from('dating_map_events')
+    .select('source,external_id,title,start_date,end_date,dedup_key')
+    .in('source', ['manual', 'curated'])
+    .gte('end_date', today);
+  if (fixedErr) console.warn('[events-sync] 讀不到手動／精選活動，這次只做來源之間的去重', fixedErr.message);
 
-  const { data, error } = await db.rpc('dating_map_upsert_events', {
-    p_source: 'iculture',
-    p_items: payload,
-    p_today: today,
+  const { keep, dropped } = dedupAcrossSources(
+    results.map((r) => ({ source: r.source, items: r.items })),
+    (fixedRows ?? []) as { source: string; external_id: string; title: string; start_date: string; end_date: string; dedup_key: string | null }[]
+  );
+
+  const batches = results.map((r) => {
+    const keepSet = keep.get(r.source) ?? new Set<string>();
+    const payload: SyncPayload[] = r.items
+      .filter((it) => keepSet.has(it.external_id))
+      .map(({ _rank: _, ...rest }) => rest);
+    return { result: r, payload };
   });
-  if (error) throw error;
-  return { fetched: payload.length, upserted: Number(data ?? 0), geocoded, byCategory };
+
+  const geocoded = await fillMissingCoords(
+    db,
+    batches.flatMap((b) => b.payload.map((item) => ({ source: b.result.source, item })))
+  );
+
+  const stats: SyncStats = { fetched: 0, upserted: 0, geocoded, duplicates: dropped, byCategory: {}, bySource: {} };
+  for (const { result, payload } of batches) {
+    stats.fetched += result.items.length;
+    let upserted = 0;
+    if (payload.length) {
+      const { data, error } = await db.rpc('dating_map_upsert_events', {
+        p_source: result.source,
+        p_items: payload,
+        p_today: today,
+        p_prune: result.ok,
+      });
+      if (error) {
+        console.error(`[events-sync] 寫入 ${result.source} 失敗`, error.message);
+        result.ok = false;
+        result.note = [result.note, `寫入失敗：${error.message}`].filter(Boolean).join('；');
+      } else {
+        upserted = Number(data ?? 0);
+      }
+    }
+    stats.upserted += upserted;
+    for (const item of payload) stats.byCategory[item.category] = (stats.byCategory[item.category] ?? 0) + 1;
+    stats.bySource[result.source] = {
+      ok: result.ok,
+      fetched: result.items.length,
+      kept: payload.length,
+      upserted,
+      ...(result.note ? { note: result.note } : {}),
+    };
+  }
+  return stats;
+}
+
+// ─── 兩人喜好（dating_map_event_taste＋dating_map_event_signals） ───
+
+/** 喜好分數換成排序分：最喜歡的特徵大約抵得上「快結束」加「這週末」 */
+const TASTE_POINTS = 80;
+/** 有人按過「想去」的活動再往前排 */
+const WANT_POINTS = 40;
+/** 特徵在喜好分數裡的份量：分類最重、標籤其次，場地、地區、票價、室內外是輔助 */
+const FEATURE_COEF = { category: 1, tag: 0.8, venue: 0.5, area: 0.3, price: 0.2, setting: 0.2 } as const;
+/** 權重絕對值小於這個算「還沒學過」，換換口味的名額就從這種活動挑 */
+const UNEXPLORED_EPS = 0.05;
+
+export interface EventTaste {
+  /** `${kind}:${key}` → weight（-1～1） */
+  weights: Map<string, number>;
+  /** 活動 id → 按過「想去」的人 */
+  want: Map<number, string[]>;
+  /** 有人按過「沒興趣」的活動 id，不再推 */
+  skip: Set<number>;
+  /** 有沒有任何活動反應；沒有時不做換換口味 */
+  hasSignals: boolean;
+}
+
+const EMPTY_TASTE: EventTaste = { weights: new Map(), want: new Map(), skip: new Set(), hasSignals: false };
+
+/** 讀不到（還沒跑 SQL、網路問題）就當沒有喜好，照原本規則排序，不讓活動查詢失敗 */
+export async function loadEventTaste(db: SupabaseClient): Promise<EventTaste> {
+  try {
+    const [tasteRes, sigRes] = await Promise.all([
+      db.from('dating_map_event_taste').select('kind,key,weight'),
+      db.from('dating_map_event_signals').select('event_id,person,signal').not('event_id', 'is', null).limit(1000),
+    ]);
+    if (tasteRes.error) throw tasteRes.error;
+    if (sigRes.error) throw sigRes.error;
+    const weights = new Map<string, number>();
+    for (const r of (tasteRes.data ?? []) as { kind: string; key: string; weight: number | string }[]) {
+      const w = Number(r.weight);
+      if (Number.isFinite(w)) weights.set(`${r.kind}:${r.key}`, w);
+    }
+    const want = new Map<number, string[]>();
+    const skip = new Set<number>();
+    const sigs = (sigRes.data ?? []) as { event_id: number; person: string; signal: 'want' | 'skip' }[];
+    for (const r of sigs) {
+      if (r.signal === 'skip') skip.add(r.event_id);
+      else want.set(r.event_id, [...(want.get(r.event_id) ?? []), r.person]);
+    }
+    return { weights, want, skip, hasSignals: sigs.length > 0 };
+  } catch (err) {
+    console.warn('[events] 讀不到活動喜好，先不加權', err instanceof Error ? err.message : JSON.stringify(err));
+    return EMPTY_TASTE;
+  }
+}
+
+function featureList(ev: EventRow): { kind: keyof typeof FEATURE_COEF; keys: string[] }[] {
+  const tags = ev.tags ?? [];
+  return [
+    { kind: 'category', keys: [ev.category] },
+    ...(tags.length ? [{ kind: 'tag' as const, keys: tags }] : []),
+    ...(ev.venue ? [{ kind: 'venue' as const, keys: [ev.venue] }] : []),
+    ...(ev.area ? [{ kind: 'area' as const, keys: [ev.area] }] : []),
+    { kind: 'price', keys: [ev.is_free ? 'free' : 'paid'] },
+    { kind: 'setting', keys: [ev.is_indoor ? 'indoor' : 'outdoor'] },
+  ];
+}
+
+/** 這個活動合兩人口味的程度（-1～1）：各特徵權重的加權平均，多個標籤取平均 */
+export function tasteOf(ev: EventRow, taste: EventTaste): number {
+  if (!taste.weights.size) return 0;
+  let sum = 0;
+  let coef = 0;
+  for (const f of featureList(ev)) {
+    const ws = f.keys.map((k) => taste.weights.get(`${f.kind}:${k}`) ?? 0);
+    sum += FEATURE_COEF[f.kind] * (ws.reduce((a, b) => a + b, 0) / ws.length);
+    coef += FEATURE_COEF[f.kind];
+  }
+  return coef ? sum / coef : 0;
+}
+
+/** 分類與標籤都還沒學過（權重接近 0）的活動，拿來換換口味，避免越推越窄 */
+function isUnexplored(ev: EventRow, taste: EventTaste): boolean {
+  const keys = [`category:${ev.category}`, ...(ev.tags ?? []).map((t) => `tag:${t}`)];
+  return keys.every((k) => Math.abs(taste.weights.get(k) ?? 0) < UNEXPLORED_EPS);
+}
+
+/** 卡片上說明「為什麼推這個」：挑權重最高的正向標籤或分類 */
+function tasteReason(ev: EventRow, taste: EventTaste): string | null {
+  const cands: { label: string; w: number }[] = [
+    { label: EVENT_CATEGORY_META[ev.category].short, w: taste.weights.get(`category:${ev.category}`) ?? 0 },
+    ...(ev.tags ?? []).map((t) => ({ label: TAG_LABEL[t] ?? t, w: taste.weights.get(`tag:${t}`) ?? 0 })),
+  ].filter((c) => c.w >= 0.2);
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.w - a.w);
+  return cands[0].label;
 }
 
 // ─── 查詢、排序與 LINE 卡片 ───
 
-function scoreEvent(ev: EventRow, today: string, wknd: string[]): number {
-  let score = 0;
+function scoreEvent(ev: EventRow, today: string, wknd: string[], taste: EventTaste = EMPTY_TASTE): number {
+  let score = Math.round(TASTE_POINTS * tasteOf(ev, taste));
+  if (taste.want.has(ev.id)) score += WANT_POINTS;
   if (ev.featured) score += 120;
   if (ev.source === 'curated') score += 90;
   if (ev.source === 'manual') score += 100;
@@ -516,14 +621,23 @@ function scoreEvent(ev: EventRow, today: string, wknd: string[]): number {
   return score;
 }
 
-async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Promise<{ items: EventRow[]; total: number; today: string }> {
+interface EventPage {
+  items: EventRow[];
+  total: number;
+  today: string;
+  taste: EventTaste;
+  /** 放在最後一格的「換換口味」活動 */
+  exploreId: number | null;
+}
+
+async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Promise<EventPage> {
   const today = todayInTaipei(now);
   const wknd = weekendDates(now);
   const horizon = shiftDate(today, 30);
 
   let q = db
     .from('dating_map_events')
-    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured')
+    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured,tags')
     .gte('end_date', today)
     .lte('start_date', horizon);
 
@@ -531,16 +645,17 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
   if (step.in === 1) q = q.eq('is_indoor', true);
   if (step.fr === 1) q = q.eq('is_free', true);
 
-  const { data, error } = await q.limit(300);
+  const [{ data, error }, taste] = await Promise.all([q.limit(400), loadEventTaste(db)]);
   if (error) throw error;
 
-  let rows = (data ?? []) as EventRow[];
+  let rows = ((data ?? []) as EventRow[]).filter((ev) => !taste.skip.has(ev.id));
   if (step.w === 'wknd' && wknd.length) {
     rows = rows.filter((ev) => wknd.some((d) => ev.start_date <= d && ev.end_date >= d));
   }
 
+  const scores = new Map(rows.map((ev) => [ev.id, scoreEvent(ev, today, wknd, taste)]));
   rows.sort((a, b) => {
-    const diff = scoreEvent(b, today, wknd) - scoreEvent(a, today, wknd);
+    const diff = scores.get(b.id)! - scores.get(a.id)!;
     if (diff !== 0) return diff;
     const endCmp = a.end_date.localeCompare(b.end_date);
     if (endCmp !== 0) return endCmp;
@@ -549,8 +664,22 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
     return da - dbKm;
   });
 
+  // 第一頁留最後一格給還沒學過的類型（換換口味），讓喜好有機會長出新方向
+  let exploreId: number | null = null;
+  if (step.o === 0 && taste.hasSignals && rows.length > EVENT_PAGE) {
+    const head = rows.slice(0, EVENT_PAGE - 1);
+    if (!head.some((ev) => isUnexplored(ev, taste))) {
+      const idx = rows.findIndex((ev, i) => i >= EVENT_PAGE - 1 && isUnexplored(ev, taste));
+      if (idx >= 0) {
+        const [pick] = rows.splice(idx, 1);
+        rows.splice(EVENT_PAGE - 1, 0, pick);
+        exploreId = pick.id;
+      }
+    }
+  }
+
   const offset = step.o < rows.length ? step.o : 0;
-  return { items: rows.slice(offset, offset + EVENT_PAGE), total: rows.length, today };
+  return { items: rows.slice(offset, offset + EVENT_PAGE), total: rows.length, today, taste, exploreId };
 }
 
 const fText = (value: string, style: Flex = {}): Flex => ({
@@ -576,6 +705,12 @@ const fRow = (contents: Flex[], style: Flex = {}): Flex => ({
   ...style,
 });
 
+interface CardContext {
+  today: string;
+  taste: EventTaste;
+  exploreId: number | null;
+}
+
 function badgeText(ev: EventRow, today: string): { label: string; bg: string; color: string } | null {
   const daysLeft = daysBetween(today, ev.end_date);
   const daysToStart = daysBetween(today, ev.start_date);
@@ -600,9 +735,23 @@ function actionBtn(label: string, action: Flex, bg = C.sky): Flex {
   });
 }
 
-function eventBubble(ev: EventRow, today: string, size: string): Flex {
+/** 喜好相關的小標：誰想去、合你們口味、換換口味 */
+function tasteLine(ev: EventRow, ctx: CardContext): string | null {
+  const wanted = ctx.taste.want.get(ev.id);
+  if (wanted?.length) return `💖 ${[...new Set(wanted)].join('、')}想去`;
+  if (ev.id === ctx.exploreId) return '🧭 換換口味，沒推過這類';
+  const reason = tasteReason(ev, ctx.taste);
+  return reason ? `✨ 你們最近常選「${reason}」` : null;
+}
+
+/** 回饋按鈕用字串 postback（短、好驗證）：evr:<活動 id>:w 想去／k 沒興趣 */
+export const EVENT_REACT_RE = /^evr:(\d{1,12}):([wk])$/;
+
+function eventBubble(ev: EventRow, ctx: CardContext, size: string): Flex {
+  const today = ctx.today;
   const catMeta = EVENT_CATEGORY_META[ev.category];
   const badge = badgeText(ev, today);
+  const why = tasteLine(ev, ctx);
   const period = ev.start_date === ev.end_date
     ? shortDate(ev.start_date)
     : `${shortDate(ev.start_date)}–${shortDate(ev.end_date)}`;
@@ -636,6 +785,7 @@ function eventBubble(ev: EventRow, today: string, size: string): Flex {
     fText(clip(ev.title, 70), { weight: 'bold', size: 'lg', margin: badge ? 'sm' : 'none', maxLines: 2 }),
     fText(`📅 ${period}${distText ? `・${distText}` : ''}`, { color: C.soft, size: 'xs', margin: 'sm' }),
     fText(tags, { color: C.ink, size: 'xs', margin: 'xs' }),
+    ...(why ? [fText(why, { color: C.coral, size: 'xs', margin: 'xs', weight: 'bold' })] : []),
     { type: 'separator', color: C.line, margin: 'md' },
     fText(`📍 ${clip(placeLine, 50)}`, { weight: 'bold', size: 'sm', margin: 'md', maxLines: 2 })
   );
@@ -685,6 +835,24 @@ function eventBubble(ev: EventRow, today: string, size: string): Flex {
     const pair = buttons.slice(i, i + 2);
     rows.push(fRow(pair.length === 2 ? pair : [...pair, { type: 'filler' }], { spacing: 'sm' }));
   }
+  // 按了才學得到喜好：想去順便收進想做清單，沒興趣這個活動不再推
+  rows.push(
+    fRow(
+      [
+        actionBtn(
+          '💖 想去',
+          { type: 'postback', label: '想去', data: `evr:${ev.id}:w`, displayText: `💖 想去：${clip(ev.title, 30)}` },
+          C.coralBg
+        ),
+        actionBtn(
+          '🙅 沒興趣',
+          { type: 'postback', label: '沒興趣', data: `evr:${ev.id}:k`, displayText: `🙅 沒興趣：${clip(ev.title, 30)}` },
+          C.line
+        ),
+      ],
+      { spacing: 'sm' }
+    )
+  );
 
   return {
     type: 'bubble',
@@ -730,7 +898,8 @@ function buildQuickButtons(step: EventStep, total: number, shownCount: number): 
 }
 
 export async function eventReply(db: SupabaseClient, step: EventStep, now: Date = new Date()): Promise<EventReply> {
-  const { items, total, today } = await queryEvents(db, step, now);
+  const { items, total, today, taste, exploreId } = await queryEvents(db, step, now);
+  const ctx: CardContext = { today, taste, exploreId };
   const titleParts = [
     step.w === 'wknd' ? '這週末' : '最近',
     step.in === 1 ? '室內' : '',
@@ -755,8 +924,8 @@ export async function eventReply(db: SupabaseClient, step: EventStep, now: Date 
     altText: alt,
     contents:
       items.length === 1
-        ? eventBubble(items[0], today, 'giga')
-        : { type: 'carousel', contents: items.map((ev) => eventBubble(ev, today, 'mega')) },
+        ? eventBubble(items[0], ctx, 'giga')
+        : { type: 'carousel', contents: items.map((ev) => eventBubble(ev, ctx, 'mega')) },
   };
   return { message, buttons: buildQuickButtons(step, total, items.length) };
 }
@@ -766,8 +935,9 @@ export async function weeklyEventsMessage(
   db: SupabaseClient,
   now: Date = new Date()
 ): Promise<{ message: EventMessage; summary: { id: number; title: string; end_date: string; category: string }[] } | null> {
-  const { items, today } = await queryEvents(db, { s: 'ev', c: 'all', w: 'wknd', o: 0 }, now);
+  const { items, today, taste, exploreId } = await queryEvents(db, { s: 'ev', c: 'all', w: 'wknd', o: 0 }, now);
   if (!items.length) return null;
+  const ctx: CardContext = { today, taste, exploreId };
   const alt = clip(`🎪 這週末精選活動：${items.map((e) => e.title).join('、')}`, 300);
   return {
     message: {
@@ -775,9 +945,96 @@ export async function weeklyEventsMessage(
       altText: alt,
       contents:
         items.length === 1
-          ? eventBubble(items[0], today, 'giga')
-          : { type: 'carousel', contents: items.map((ev) => eventBubble(ev, today, 'mega')) },
+          ? eventBubble(items[0], ctx, 'giga')
+          : { type: 'carousel', contents: items.map((ev) => eventBubble(ev, ctx, 'mega')) },
     },
     summary: items.map((e) => ({ id: e.id, title: e.title, end_date: e.end_date, category: e.category })),
   };
+}
+
+// ─── 卡片上的「💖 想去」「🙅 沒興趣」 ───
+
+/** 活動分類對到願望清單的地點分類（跟網頁「➕ 收進願望」同一套） */
+const EVENT_TO_PLACE_CATEGORY: Record<RealEventCategory, string> = {
+  exhibition: 'museum',
+  market: 'shop',
+  season: 'scenery',
+  music: 'diy',
+};
+
+/**
+ * 記下反應並回一句話。想去：同名地點已在網站就沿用（點子改成提案中並按讚），沒有就照網頁格式新增到想做清單；
+ * 再寫一筆 dating_map_event_signals。沒興趣只寫反應，活動不刪（另一個人可能想去）。
+ */
+export async function reactToEvent(
+  db: SupabaseClient,
+  pass: string,
+  actor: string,
+  eventId: number,
+  action: 'w' | 'k'
+): Promise<string> {
+  const { data: ev, error } = await db
+    .from('dating_map_events')
+    .select('id,title,category,start_date,end_date,venue,address,lat,lng,cost,url,tags')
+    .eq('id', eventId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!ev) return '這個活動已經結束或下架了，看看其他的吧';
+  const row = ev as Pick<EventRow, 'id' | 'title' | 'category' | 'start_date' | 'end_date' | 'venue' | 'address' | 'lat' | 'lng' | 'cost' | 'url' | 'tags'>;
+
+  if (action === 'k') {
+    const { error: sigErr } = await db.rpc('dating_map_event_signal', { p_event_id: row.id, p_signal: 'skip' });
+    if (sigErr) throw sigErr;
+    return `🙅 好，「${clip(row.title, 30)}」不再推給你們，類似的也會往後排`;
+  }
+
+  const { data: found, error: findErr } = await db
+    .from('dating_map_places')
+    .select('id,name,category,status,liked_by,proposed_by,area,visit_date,note')
+    .eq('name', row.title)
+    .limit(1);
+  if (findErr) throw findErr;
+  let place = (found ?? [])[0] as
+    | { id: number; name: string; category: string; status: string; liked_by: string[] | null; proposed_by: string | null; area: string | null; visit_date: string | null; note: string | null }
+    | undefined;
+
+  if (!place) {
+    const period = row.start_date === row.end_date ? row.start_date : `${row.start_date}～${row.end_date}`;
+    const note = [`🎪 活動期間：${period}`, row.venue ? `地點：${row.venue}` : '', row.cost ?? '', row.url ?? '', '📱 從 LINE 活動卡加的']
+      .filter(Boolean)
+      .join('｜');
+    const { data: created, error: propErr } = await db.rpc('dating_map_propose', {
+      p_passphrase: pass,
+      p_name: row.title,
+      p_category: EVENT_TO_PLACE_CATEGORY[row.category],
+      p_note: note,
+      p_proposed_by: actor,
+      p_lat: row.lat,
+      p_lng: row.lng,
+      p_address: row.address,
+      p_status: 'proposed',
+    });
+    if (propErr) throw propErr;
+    place = created as typeof place;
+  } else if (place.status === 'idea') {
+    const { error: updErr } = await db.rpc('dating_map_update', {
+      p_passphrase: pass,
+      p_id: place.id,
+      p_status: 'proposed',
+      p_proposed_by: place.proposed_by || actor,
+    });
+    if (updErr) throw updErr;
+  }
+  if (place) await ensureLike(db, pass, place as Parameters<typeof ensureLike>[2], actor);
+
+  const { error: sigErr } = await db.rpc('dating_map_event_signal', {
+    p_event_id: row.id,
+    p_signal: 'want',
+    p_place_id: place?.id ?? null,
+  });
+  if (sigErr) throw sigErr;
+
+  const labels = (row.tags ?? []).map((t) => TAG_LABEL[t]).filter(Boolean).slice(0, 2);
+  const more = labels.length ? `，之後多推「${labels.join('、')}」這類` : '，之後會多推類似的';
+  return `💖 記下了：「${clip(row.title, 30)}」\n已放進想做清單${more}。去過後在網站標成去過，或在 LINE 打「去過」加活動名稱，下次推得更準`;
 }

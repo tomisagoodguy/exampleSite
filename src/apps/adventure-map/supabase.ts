@@ -888,7 +888,7 @@ export type EventCategory = 'exhibition' | 'market' | 'season' | 'music';
 
 export interface EventEntry {
   id: number;
-  source: 'iculture' | 'curated' | 'manual';
+  source: 'iculture' | 'tourism' | 'ntpc' | 'curated' | 'manual';
   external_id: string;
   title: string;
   category: EventCategory;
@@ -962,6 +962,20 @@ export async function saveEvent(id: number | null, input: EventInput): Promise<n
 
   if (error) throw error;
   return Number(data);
+}
+
+/**
+ * 記一筆活動反應（跟 LINE 卡片的「💖 想去」同一張表），喜好排序會參考；誰按的由 header x-dating-map-who 決定。
+ * 網頁目前只有「➕ 收進願望」會記 want，失敗不影響收進願望清單。
+ */
+export async function recordEventSignal(eventId: number, signal: 'want' | 'skip', placeId: number | null): Promise<void> {
+  const { error } = await supabase.rpc('dating_map_event_signal', {
+    p_event_id: eventId,
+    p_signal: signal,
+    p_place_id: placeId,
+    p_via: 'web',
+  });
+  if (error) throw error;
 }
 
 export async function deleteEvent(id: number): Promise<void> {
