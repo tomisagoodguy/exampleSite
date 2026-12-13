@@ -184,7 +184,7 @@ export async function searchText<T extends GooglePlace>(
   return ((await res.json()) as { places?: T[] }).places ?? [];
 }
 
-async function search(key: string, t: HoursTarget): Promise<GooglePlace | null> {
+export async function search(key: string, t: HoursTarget): Promise<GooglePlace | null> {
   const places = await searchText(key, {
     textQuery: t.name,
     pageSize: 5,

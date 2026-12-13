@@ -15,14 +15,22 @@ export const SUGGEST_LABEL: Record<SuggestKind, string> = {
   multi: '✈️ 多日行程',
 };
 
+export interface SuggestOrigin {
+  lat: number;
+  lng: number;
+  label: string;
+}
+
 export interface SuggestRequest {
   kind: SuggestKind;
-  /** 目前這條離士林幾公里；近一點、遠一點以它為準，從推播或文字來的沒有 */
+  /** 目前這條離起點幾公里；近一點、遠一點以它為準，從推播或文字來的沒有 */
   km?: number;
   /** 看過的懶人包 id，不再推薦 */
   shown: number[];
   /** 預設看明天；傳 wknd 看這週末 */
   when?: SuggestWhen;
+  /** 發話者近期定位；未給時以士林站 ORIGIN 計算距離 */
+  origin?: SuggestOrigin;
 }
 
 export interface Place {
@@ -109,7 +117,7 @@ export type LocatedPlace = Place & { lat: number; lng: number };
 
 export interface Candidate {
   guide: GuideRow;
-  /** 最遠一站離士林站的直線距離 */
+  /** 最遠一站離起點的直線距離 */
   km: number;
   indoorShare: number;
   /** 爬山、運動、動手做 */
@@ -150,6 +158,8 @@ export interface Pick extends Option {
 }
 
 export const ORIGIN = { lat: 25.0936, lng: 121.5262 };
+const SHILIN_LABEL = '士林';
+const FALLBACK_NOTICE = '目前位置 50 公里內沒有懶人包，改從士林算';
 const NEAR_KM = 8;
 const MID_KM = 20;
 const DAY_TRIP_KM = 50;
@@ -169,6 +179,13 @@ const WISH_BOOST = 1;
 const OCCASION_BOOST = 1.5;
 /** 去過一部分的路線減分，整條都去過的直接排除 */
 const DONE_PENALTY = 0.5;
+/** 距離越遠抽樣排序略微扣分（50 公里處扣 0.3，小於隨機 0–1 與想做清單加分）；far 不套用 */
+const DISTANCE_PENALTY = 0.3;
+/** 喜好分數加權（小於願望清單 1 與節慶 1.5）；guideTaste 介於 -1 到 1，最多影響 ±0.5 */
+export const TASTE_BOOST = 0.5;
+/** 省錢月份對便宜路線的加權（小於願望清單 1） */
+export const THRIFTY_BOOST = 0.8;
+export const THRIFTY_BADGE = '💸 這個月省一點';
 /** 隨手一按不該推薦的：要事先申請的山，以及攀岩、拉繩、溯溪這類看經驗、雨後更危險的路線 */
 const NOT_CASUAL =
   /入山證|入園證|入山申請|入園申請|申請入山|申請入園|山莊|抽籤|拉繩|繩索|攀繩|垂降|攀爬|攀岩|岩場|溯溪|野溪|登山經驗/;
@@ -255,7 +272,12 @@ export function occasionDateOk(guide: GuideRow, rows: OccasionRow[] | null, date
  * activeKeys：目標日期內在推薦期間的節慶。有標節慶的路線只有對得上時才進候選，而且不看季節
  * （2 月的賞櫻依月份算是冬天）；讀不到節慶表就傳空集合，有標節慶的全部不推
  */
-export function toCandidates(guides: GuideRow[], season: string, activeKeys: Set<string> = new Set()): Candidate[] {
+export function toCandidates(
+  guides: GuideRow[],
+  season: string,
+  activeKeys: Set<string> = new Set(),
+  origin: { lat: number; lng: number } = ORIGIN
+): Candidate[] {
   return guides.flatMap((guide) => {
     if (guide.trip_key || guide.region === 'islands') return [];
     const tagged = guide.occasions ?? [];
@@ -263,7 +285,7 @@ export function toCandidates(guides: GuideRow[], season: string, activeKeys: Set
     if (tagged.length && !hit.length) return [];
     if (!hit.length && guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
-    const candidate = toCandidate(guide);
+    const candidate = toCandidate(guide, origin);
     return candidate && candidate.doneShare < 1 ? { ...candidate, occasions: hit } : [];
   });
 }
@@ -376,7 +398,7 @@ export function pickMultiTrip(
 }
 
 /** 一站座標都沒有的回 null */
-function toCandidate(guide: GuideRow): Candidate | null {
+function toCandidate(guide: GuideRow, origin: { lat: number; lng: number } = ORIGIN): Candidate | null {
   const places = guide.stops.map((s) => s.place).filter((p): p is Place => p != null);
   const located = places.filter(isLocated);
   if (!located.length) return null;
@@ -390,7 +412,7 @@ function toCandidate(guide: GuideRow): Candidate | null {
     places.some((p) => p.category === 'diy' && !PASSIVE_DIY.test(p.name));
   return {
     guide,
-    km: Math.max(...located.map((p) => distanceKm(ORIGIN, p))),
+    km: Math.max(...located.map((p) => distanceKm(origin, p))),
     indoorShare: 1 - outdoor.length / counted.length,
     active,
     calm: !active && places.filter((p) => CALM_CATEGORY.includes(p.category)).length / places.length >= 0.5,
@@ -416,16 +438,66 @@ function inRange(c: Candidate, { kind, km }: SuggestRequest): boolean {
   return kind !== 'in' || c.indoorShare >= 0.5;
 }
 
-/** 抽樣排序值：隨機為主，按讚、想做清單、節慶期間加分，去過一部分的扣分 */
-export function candidateOrder(c: Candidate, random: () => number = Math.random): number {
-  return random() + (c.liked ? 0.15 : 0) + (c.wish.length ? WISH_BOOST : 0) + (c.occasions.length ? OCCASION_BOOST : 0) - c.doneShare * DONE_PENALTY;
+export interface RankingContext {
+  taste?: ReadonlyMap<string, number>;
+  thrifty?: boolean;
+}
+
+/** 懶人包喜好分數：各站地點去重分類與懶人包場景的平均 weight；view 裡沒有的 key 當 0 */
+export function guideTaste(guide: GuideRow, taste: ReadonlyMap<string, number>): number {
+  if (!taste.size) return 0;
+  const keys = new Set<string>();
+  for (const s of guide.stops) {
+    if (s.place?.category) keys.add(s.place.category);
+  }
+  for (const sc of guide.scenes ?? []) {
+    if (sc) keys.add(sc);
+  }
+  if (!keys.size) return 0;
+  let sum = 0;
+  for (const k of keys) sum += taste.get(k) ?? 0;
+  return sum / keys.size;
+}
+
+/** 便宜路線：各站地點不含 stay／diy，且每站 cost 為空或含「免費」 */
+export function isCheapGuide(guide: GuideRow): boolean {
+  if (!guide.stops.length) return false;
+  for (const s of guide.stops) {
+    const cat = s.place?.category;
+    if (cat === 'stay' || cat === 'diy') return false;
+    if (s.cost != null && s.cost.trim() !== '' && !s.cost.includes('免費')) return false;
+  }
+  return true;
+}
+
+/** 抽樣排序值：隨機為主，按讚、想做清單、節慶期間、喜好分數與省錢加分，去過一部分與距離扣分（far 不套用距離扣分） */
+export function candidateOrder(
+  c: Candidate,
+  kind: SuggestKind = 'any',
+  random: () => number = Math.random,
+  ctx?: RankingContext
+): number {
+  const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
+  const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
+  const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
+  return (
+    random() +
+    (c.liked ? 0.15 : 0) +
+    (c.wish.length ? WISH_BOOST : 0) +
+    (c.occasions.length ? OCCASION_BOOST : 0) +
+    tasteTerm +
+    thriftyTerm -
+    c.doneShare * DONE_PENALTY -
+    distPenalty
+  );
 }
 
 /** 挑出要查天氣的幾條：隨機為主，另外保留幾條室內多的，下雨時才有得選 */
 export function sampleCandidates(
   all: Candidate[],
   req: SuggestRequest,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  ctx?: RankingContext
 ): { sample: Candidate[]; notice: string | null } {
   const unseen = (c: Candidate) => !req.shown.includes(c.guide.id);
   const last = req.shown.at(-1);
@@ -447,7 +519,7 @@ export function sampleCandidates(
   if (req.kind === 'far') pool = [...pool].sort((a, b) => a.km - b.km).slice(0, SAMPLE * 2);
 
   // 有想做清單的站一定排進要查天氣的那幾條，而且同樣適合時先推；去過一部分的往後放
-  const order = new Map(pool.map((c) => [c, candidateOrder(c, random)]));
+  const order = new Map(pool.map((c) => [c, candidateOrder(c, req.kind, random, ctx)]));
   const shuffled = [...pool].sort((a, b) => order.get(b)! - order.get(a)!);
   const indoorFirst = [...shuffled].sort((a, b) => b.indoorShare - a.indoorShare);
   const sample = req.kind === 'in'
@@ -634,6 +706,8 @@ export interface Plan {
   pick: Pick;
   backup: Backup | null;
   hours: HoursLookup;
+  /** 距離計算起點名稱：「目前位置」或「士林」 */
+  originLabel: string;
   /** 想做清單裡這次沒排到的（最多幾個），只在第一次推薦時給 */
   wishLeft?: string[];
   /** 卡片日期在推薦期間的節慶標籤，例如「🎄 聖誕限定」 */
@@ -675,30 +749,128 @@ async function fetchWishLeft(db: SupabaseClient, picked: Candidate): Promise<str
 
 const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 
+function isValidOrigin(origin: SuggestOrigin | undefined): origin is SuggestOrigin {
+  return (
+    origin != null &&
+    Number.isFinite(origin.lat) &&
+    Number.isFinite(origin.lng) &&
+    Math.abs(origin.lat) <= 90 &&
+    Math.abs(origin.lng) <= 180
+  );
+}
+
+/** 依起點產生候選；若使用即時定位且 50 公里內沒有任何路線，退回士林重算並附說明 */
+export function resolveCandidates(
+  guides: GuideRow[],
+  season: string,
+  activeKeys: Set<string> = new Set(),
+  origin?: SuggestOrigin
+): { candidates: Candidate[]; originLabel: string; originNotice: string | null } {
+  if (!isValidOrigin(origin)) {
+    return {
+      candidates: toCandidates(guides, season, activeKeys, ORIGIN),
+      originLabel: SHILIN_LABEL,
+      originNotice: null,
+    };
+  }
+  const live = toCandidates(guides, season, activeKeys, origin);
+  if (live.some((c) => c.km < DAY_TRIP_KM)) {
+    return {
+      candidates: live,
+      originLabel: origin.label.trim() || '目前位置',
+      originNotice: null,
+    };
+  }
+  return {
+    candidates: toCandidates(guides, season, activeKeys, ORIGIN),
+    originLabel: SHILIN_LABEL,
+    originNotice: FALLBACK_NOTICE,
+  };
+}
+
+/** 讀取喜好分數 view；失敗時回空 Map，排序不受影響 */
+async function fetchTaste(db: SupabaseClient): Promise<Map<string, number>> {
+  try {
+    const { data, error } = await db.from('dating_map_taste').select('key,weight');
+    if (error) {
+      console.error('[line-webhook] 喜好分數查詢失敗', error.message);
+      return new Map();
+    }
+    const map = new Map<string, number>();
+    for (const row of (data ?? []) as { key: string; weight: number | string }[]) {
+      const w = Number(row.weight);
+      if (row.key && Number.isFinite(w)) map.set(row.key, w);
+    }
+    return map;
+  } catch (err) {
+    console.error('[line-webhook] 喜好分數查詢例外', err instanceof Error ? err.message : 'unknown');
+    return new Map();
+  }
+}
+
+/** 讀取本月是否進入省錢模式；失敗時當非省錢，推薦照常 */
+async function fetchThrifty(db: SupabaseClient, today: string): Promise<boolean> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return false;
+  try {
+    const { data, error } = await db.rpc('dating_map_budget_status', {
+      p_passphrase: pass,
+      p_today: today,
+    });
+    if (error) {
+      console.error('[line-webhook] 預算狀態查詢失敗', error.message);
+      return false;
+    }
+    const row = Array.isArray(data)
+      ? (data[0] as { thrifty?: boolean } | undefined)
+      : (data as { thrifty?: boolean } | null);
+    return row?.thrifty === true;
+  } catch (err) {
+    console.error('[line-webhook] 預算狀態查詢例外', err instanceof Error ? err.message : 'unknown');
+    return false;
+  }
+}
+
 export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date = new Date()): Promise<Plan> {
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
-  const [guides, occasions] = await Promise.all([fetchGuides(db), fetchOccasions(db, dates)]);
-  const all = toCandidates(guides, MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1], activeOccasionKeys(occasions ?? [], dates));
+  const today = taipeiToday(now);
+  const [guides, occasions, taste, thrifty] = await Promise.all([
+    fetchGuides(db),
+    fetchOccasions(db, dates),
+    fetchTaste(db),
+    fetchThrifty(db, today),
+  ]);
+  const { candidates: all, originLabel, originNotice } = resolveCandidates(
+    guides,
+    MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1],
+    activeOccasionKeys(occasions ?? [], dates),
+    req.origin
+  );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const { sample, notice } = sampleCandidates(all, req);
+  const rankCtx: RankingContext = { taste, thrifty };
+  const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
-  const hours = new HoursLookup(db, taipeiToday(now));
+  const hours = new HoursLookup(db, today);
   // 節慶路線只排在節慶期間的那天（例如週六還在花季、週日已過），加權與卡片標籤才會一致
   const inWindow = (options: Option[]) => options.filter((o) => occasionDateOk(o.candidate.guide, occasions, o.date));
   let picked = await firstOpen(inWindow(rank(sample, forecasts, req.kind, dates)), hours);
   let note = notice;
   if (!picked) {
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
-    const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }).sample;
+    const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }, Math.random, rankCtx).sample;
     picked = await firstOpen(inWindow(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates)), hours);
     note = forecasts ? `這個範圍${when === 'wknd' ? '這週末' : '明天'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
   const wishLeft = req.shown.length ? [] : await fetchWishLeft(db, picked.candidate);
-  const badges = occasionBadges(picked.candidate.guide, occasions ?? [], picked.date);
-  return { pick: { ...picked, notice: note }, backup: await fetchBackup(db, picked, hours), hours, wishLeft, badges };
+  const badges = [
+    ...occasionBadges(picked.candidate.guide, occasions ?? [], picked.date),
+    ...(thrifty && isCheapGuide(picked.candidate.guide) ? [THRIFTY_BADGE] : []),
+  ];
+  const finalNotice = [originNotice, note].filter(Boolean).join('；') || null;
+  return { pick: { ...picked, notice: finalNotice }, backup: await fetchBackup(db, picked, hours), hours, originLabel, wishLeft, badges };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -781,7 +953,7 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
     const badges = occasionBadges(candidate.guide, occasions ?? [], date);
-    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours, badges };
+    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours, originLabel: SHILIN_LABEL, badges };
   }));
 }
 

@@ -23,4 +23,4 @@
 ## 5. 測試驗證與部署
 
 - [x] 5.1 以 Node 原生 TypeScript 執行自動化單元測試，覆蓋 `parse.ts`、`food.ts`（中點與 pending 編解碼）、`pick.ts`（抽籤解析、重抽、Postback 長度保護、盲抽選類）與 `cards.ts`（Flex 結構）
-- [ ] 5.2 推送至 GitHub 並透過 `supabase_mcp` 部署更新後的 `line-webhook` 至 `zvomerdcsxvuymnpuvxk`（`verify_jwt: false`），驗證線上版本一致
+- [x] 5.2 推送至 GitHub 並透過 `supabase_mcp` 部署更新後的 `line-webhook` 至 `zvomerdcsxvuymnpuvxk`（`verify_jwt: false`），驗證線上版本一致

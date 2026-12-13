@@ -20,17 +20,32 @@ import {
 } from './suggest.ts';
 
 /**
- * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式）、info 詳細、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
+ * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
  * 跟帳無關，不限誰按
  */
 export type OutingStep =
-  | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen }
+  | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen; l?: number }
   | { s: 'info'; g: number }
   | { s: 'type'; km?: number; x: number[]; w?: SuggestWhen }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | (Omit<FoodStep, 's'> & { s: 'price' })
   | FoodStep
   | BlindStep;
+
+export interface FeedbackDueItem {
+  log_id: number;
+  guide_id: number;
+  title: string;
+  target_date: string;
+  kind: string;
+}
+
+export const FEEDBACK_OPTIONS: { rating: 'loved' | 'ok' | 'meh' | 'skipped'; label: string; emoji: string }[] = [
+  { rating: 'loved', label: '😍 超喜歡', emoji: '😍' },
+  { rating: 'ok', label: '🙂 還好', emoji: '🙂' },
+  { rating: 'meh', label: '😐 普通', emoji: '😐' },
+  { rating: 'skipped', label: '❌ 沒去', emoji: '❌' },
+];
 
 type Flex = Record<string, unknown>;
 export type Message = { type: 'text'; text: string } | { type: 'flex'; altText: string; contents: Flex };
@@ -42,6 +57,7 @@ const C = {
 };
 const TEXT_MAX = 4500;
 const ALT_MAX = 300;
+const POSTBACK_MAX = 300;
 const NAME_MAX = 20;
 const CAROUSEL_MAX = 12;
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
@@ -62,6 +78,17 @@ const line: Flex = { type: 'separator', color: C.line, margin: 'lg' };
 const note = (value: string, bg = C.sky, color = C.ink): Flex =>
   column([text(value, { color })], { backgroundColor: bg, cornerRadius: 'md', paddingAll: 'md', margin: 'md' });
 
+/** LINE postback data 上限 300 字元；超出時優先丟掉推薦紀錄 id（l）以免被 LINE 拒收 */
+export function encodeOutingStep(step: OutingStep): string {
+  const raw = JSON.stringify(step);
+  if (raw.length <= POSTBACK_MAX) return raw;
+  if (step.s === 'go' && step.l !== undefined) {
+    const { l: _drop, ...rest } = step;
+    return JSON.stringify(rest);
+  }
+  return raw;
+}
+
 /** 高 44px 以上才好按；兩顆一排 */
 function button(label: string, step: OutingStep, bg = C.yellow): Flex {
   return column([text(label, { align: 'center', weight: 'bold', wrap: false, adjustMode: 'shrink-to-fit' })], {
@@ -72,7 +99,20 @@ function button(label: string, step: OutingStep, bg = C.yellow): Flex {
     paddingStart: 'sm',
     paddingEnd: 'sm',
     flex: 1,
-    action: { type: 'postback', label: clip(label, NAME_MAX), data: JSON.stringify(step), displayText: label },
+    action: { type: 'postback', label: clip(label, NAME_MAX), data: encodeOutingStep(step), displayText: label },
+  });
+}
+
+function rawPostbackButton(label: string, data: string, bg = C.sky): Flex {
+  return column([text(label, { align: 'center', weight: 'bold', wrap: false, adjustMode: 'shrink-to-fit' })], {
+    backgroundColor: bg,
+    cornerRadius: 'lg',
+    height: '46px',
+    justifyContent: 'center',
+    paddingStart: 'sm',
+    paddingEnd: 'sm',
+    flex: 1,
+    action: { type: 'postback', label: clip(label, NAME_MAX), data, displayText: label },
   });
 }
 
@@ -160,8 +200,15 @@ function packing({ pick: { weather: w, candidate } }: Plan): string {
   return items.join('、');
 }
 
-/** shown 是按下「換一個」時不要再出現的；why 是每週推播寫的推薦理由 */
-export function planBubble(plan: Plan, shown: number[], why?: string, size = 'giga', when: SuggestWhen = 'tmr'): Flex {
+/** shown 是按下「換一個」時不要再出現的；why 是每週推播寫的推薦理由；logId 寫進「換一個」讓下次紀錄關聯被換掉的列 */
+export function planBubble(
+  plan: Plan,
+  shown: number[],
+  why?: string,
+  size = 'giga',
+  when: SuggestWhen = 'tmr',
+  logId?: number
+): Flex {
   const { pick: { candidate: c, date, weather: w, notice }, backup, hours } = plan;
   const { guide } = c;
   const km = Math.round(c.km * 10) / 10;
@@ -173,7 +220,7 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
     ...(notice ? [text(notice, { size: 'xs', color: C.coral, margin: 'none' })] : []),
     ...(plan.badges?.length ? [text(plan.badges.join('・'), { weight: 'bold', size: 'sm', color: C.coral, margin: notice ? 'sm' : 'none' })] : []),
     text(guide.title, { weight: 'bold', size: 'xl' }),
-    text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離士林約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
+    text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離${plan.originLabel || '士林'}約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),
     ...(c.wish.length ? [note(`📝 有你們想做清單的：${c.wish.join('、')}`, C.green)] : []),
   ];
@@ -209,18 +256,53 @@ export function planBubble(plan: Plan, shown: number[], why?: string, size = 'gi
 
   const wf = whenField(when);
   return bubble(body, [
-    button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf }),
+    button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf, ...(logId ? { l: logId } : {}) }),
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
   ], size);
 }
 
-export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr'): Message => ({
+export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr', logId?: number): Message => ({
   type: 'flex',
   altText: clip(`⭐ ${plan.pick.candidate.guide.title}（${when === 'tmr' ? '明天 ' : ''}${dayText(plan.pick.date)}）`, ALT_MAX),
-  contents: planBubble(plan, shown, undefined, 'giga', when),
+  contents: planBubble(plan, shown, undefined, 'giga', when, logId),
 });
+
+/** 週一 10:00 詢問上週末推薦回饋：每人一則 Flex，每條懶人包一個區塊＋四個回饋按鈕 */
+export function feedbackAskMessage(items: FeedbackDueItem[]): Message {
+  const blocks: Flex[] = items.flatMap((item, idx) => {
+    const btns = FEEDBACK_OPTIONS.map((o, i) =>
+      rawPostbackButton(o.label, `fb:${item.log_id}:${o.rating}`, i === 0 ? C.yellow : C.sky)
+    );
+    return [
+      ...(idx > 0 ? [line] : []),
+      column([
+        text(item.title, { weight: 'bold', size: 'md', margin: idx > 0 ? 'lg' : 'md' }),
+        text(`${dayText(item.target_date)}・${item.kind === 'weekly' ? '每週推薦' : '去哪玩'}`, { color: C.soft, size: 'xs', margin: 'xs' }),
+        row([btns[0], btns[1]], { spacing: 'sm', margin: 'md' }),
+        row([btns[2], btns[3]], { spacing: 'sm', margin: 'sm' }),
+      ]),
+    ];
+  });
+  const firstTitle = items[0]?.title ?? '上週末路線';
+  const alt = items.length === 1
+    ? `📝 週末有去「${firstTitle}」嗎？`
+    : `📝 週末有去「${firstTitle}」等 ${items.length} 條路線嗎？`;
+  return {
+    type: 'flex',
+    altText: clip(alt, ALT_MAX),
+    contents: {
+      type: 'bubble',
+      size: 'mega',
+      body: column([
+        text('📝 週末有去這些地方嗎？', { weight: 'bold', size: 'lg' }),
+        text('點一下跟我說感覺如何，之後推薦會越挑越準', { color: C.soft, size: 'xs', margin: 'xs' }),
+        ...blocks,
+      ], { backgroundColor: C.paper, paddingAll: 'xl' }),
+    },
+  };
+}
 
 /** 每週推播：左右滑的幾張卡片，按「換一個」維持週末模式且不會再出現其中任何一條 */
 export function plansMessage(plans: Plan[], whys: (string | undefined)[], shown: number[]): Message {

@@ -1,7 +1,7 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, typeMenu, type Message, type OutingStep } from './cards.ts';
-import { FOOD, PRICE_TIER, findFood, isValidCoord } from './food.ts';
+import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
@@ -18,7 +18,15 @@ const isCoord = (v: unknown) => Array.isArray(v) && v.length === 2 && isValidCoo
 export function isOutingStep(data: unknown): data is OutingStep {
   if (!data || typeof data !== 'object') return false;
   const d = data as Record<string, unknown>;
-  if (d.s === 'go') return Object.hasOwn(SUGGEST_LABEL, String(d.k)) && isIds(d.x) && isKm(d.km) && isWhen(d.w);
+  if (d.s === 'go') {
+    return (
+      Object.hasOwn(SUGGEST_LABEL, String(d.k)) &&
+      isIds(d.x) &&
+      isKm(d.km) &&
+      isWhen(d.w) &&
+      (d.l === undefined || isId(d.l))
+    );
+  }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info') return isId(d.g);
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
@@ -33,7 +41,50 @@ export function isOutingStep(data: unknown): data is OutingStep {
   return false;
 }
 
-export async function outingMessage(db: SupabaseClient, step: OutingStep, now: Date = new Date()): Promise<Message> {
+/** 寫一筆推薦紀錄；失敗只記 console.error，絕不影響原本回覆 */
+export async function logOuting(
+  db: SupabaseClient,
+  params: {
+    kind: 'weekly' | 'suggest';
+    guideId: number;
+    targetDate: string;
+    person: string;
+    replacedLogId?: number;
+  },
+  pass?: string
+): Promise<number | undefined> {
+  const secret = pass ?? Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!secret) {
+    console.error('[line-webhook] 寫推薦紀錄失敗：DATING_MAP_PASSPHRASE 未設定');
+    return undefined;
+  }
+  try {
+    const { data, error } = await db.rpc('dating_map_log_outing', {
+      p_passphrase: secret,
+      p_kind: params.kind,
+      p_guide_id: params.guideId,
+      p_target_date: params.targetDate,
+      p_person: params.person,
+      p_replaced_log_id: params.replacedLogId ?? null,
+    });
+    if (error) {
+      console.error('[line-webhook] 寫推薦紀錄失敗', error.message);
+      return undefined;
+    }
+    const id = Number(data);
+    return Number.isInteger(id) && id > 0 ? id : undefined;
+  } catch (err) {
+    console.error('[line-webhook] 寫推薦紀錄例外', err instanceof Error ? err.message : 'unknown');
+    return undefined;
+  }
+}
+
+export async function outingMessage(
+  db: SupabaseClient,
+  step: OutingStep,
+  actor?: string,
+  now: Date = new Date()
+): Promise<Message> {
   switch (step.s) {
     case 'go':
       if (step.k === 'multi') {
@@ -41,8 +92,26 @@ export async function outingMessage(db: SupabaseClient, step: OutingStep, now: D
         return trip
           ? multiTripMessage(trip, step.x, step.w)
           : { type: 'text', text: '目前還沒有多日行程懶人包，可以先傳「明天隨便挑」看一日行程' };
+      } {
+        const saved = actor
+          ? await getSavedLocation(db, actor).catch((err) => {
+              console.error('[line-webhook] 讀取定位例外', err instanceof Error ? err.message : 'unknown');
+              return null;
+            })
+          : null;
+        const origin = saved ? { lat: saved.lat, lng: saved.lng, label: '目前位置' } : undefined;
+        const plan = await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w, origin }, now);
+        const logId = actor
+          ? await logOuting(db, {
+              kind: 'suggest',
+              guideId: plan.pick.candidate.guide.id,
+              targetDate: plan.pick.date,
+              person: actor,
+              replacedLogId: step.l,
+            })
+          : undefined;
+        return planMessage(plan, step.x, step.w, logId);
       }
-      return planMessage(await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w }, now), step.x, step.w);
     case 'type':
       return typeMenu(step.km, step.x, step.w);
     case 'eat':

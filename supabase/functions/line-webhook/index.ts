@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { foodMenu, goMenu, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -20,10 +20,11 @@ import {
 } from './food.ts';
 import { ORIGIN } from './suggest.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
-import { isOutingStep, isWeeklyPicks, outingMessage, weeklyMessage } from './outing.ts';
+import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
 import { eventReply, isEventStep, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
+import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -602,7 +603,7 @@ async function onText(
   if (!parsed) return;
 
   const db = dbFor(actor);
-  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'wish') {
@@ -637,6 +638,27 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
+  if (raw.startsWith('fb:')) {
+    const match = /^fb:(\d+):(loved|ok|meh|skipped)$/.exec(raw);
+    if (!match) return;
+    const logId = Number(match[1]);
+    const rating = match[2] as 'loved' | 'ok' | 'meh' | 'skipped';
+    try {
+      const { data: title, error } = await dbFor(actor).rpc('dating_map_outing_feedback', {
+        p_passphrase: passphrase(),
+        p_log_id: logId,
+        p_rating: rating,
+        p_person: actor,
+      });
+      if (error) throw error;
+      const emoji = FEEDBACK_OPTIONS.find((o) => o.rating === rating)?.emoji ?? '';
+      await reply(replyToken, `記下了：${title || '這條懶人包'} ${emoji}`.trim());
+    } catch (err) {
+      console.error('[line-webhook] 寫入回饋失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
+    return;
+  }
   const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
@@ -655,7 +677,7 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     const db = dbFor(actor);
     const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
-    const message = await outingMessage(db, data);
+    const message = await outingMessage(db, data, actor);
     await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
     return;
   }
@@ -701,6 +723,7 @@ async function handleReminder(
     return true;
   }
   if (event.type === 'postback' && event.postback) {
+    if (!event.postback.data.startsWith('{')) return false;
     const data = JSON.parse(event.postback.data) as ReminderStep | Postback | OutingStep;
     if (data.s !== 'rem' || !Number.isInteger(data.id)) return false;
     await reply(replyToken, await finishReminder(dbFor(actor), key, data.id));
@@ -1003,10 +1026,114 @@ async function handlePush(req: Request): Promise<Response> {
       }
     })
   );
+  if (picks && picks.length) {
+    const logDb = dbFor('推播');
+    const okNames = results.filter((r) => r.ok).map((r) => r.name);
+    await Promise.all(
+      okNames.flatMap((name) =>
+        picks.map((pick) =>
+          logOuting(
+            logDb,
+            { kind: 'weekly', guideId: pick.guide, targetDate: pick.date, person: name },
+            passphrase()
+          )
+        )
+      )
+    );
+  }
   return jsonResponse(
     { results, picks: cards?.report ?? [], events: eventCards?.summary ?? [] },
     results.every((r) => r.ok) ? 200 : 502
   );
+}
+
+/** 每週一 10:00 台灣時間由 pg_cron 呼叫：詢問上週末推薦的回饋，沒待問的人不送 */
+async function handleFeedbackAsk(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 回饋推播所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+
+  const pass = passphrase();
+  const feedbackDb = dbFor('週一回饋');
+  const { data, error } = await feedbackDb.rpc('dating_map_outing_feedback_due', {
+    p_passphrase: pass,
+    p_today: todayInTaipei(),
+  });
+  if (error) {
+    console.error('[line-webhook] 查詢待問回饋失敗', error.message);
+    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', false, `查詢待問失敗：${error.message}`);
+    return jsonResponse({ error: 'query', detail: error.message }, 502);
+  }
+
+  const rows = (data ?? []) as (FeedbackDueItem & { person: string })[];
+  if (!rows.length) {
+    await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, '無待問回饋');
+    return jsonResponse({ sent: 0, people: [] });
+  }
+
+  const byPerson = new Map<string, FeedbackDueItem[]>();
+  for (const row of rows) {
+    const list = byPerson.get(row.person) ?? [];
+    list.push({
+      log_id: row.log_id,
+      guide_id: row.guide_id,
+      title: row.title,
+      target_date: row.target_date,
+      kind: row.kind,
+    });
+    byPerson.set(row.person, list);
+  }
+
+  const userIdByName = new Map(Object.entries(loadUsers()).map(([uid, name]) => [name, uid]));
+  const sentPeople: string[] = [];
+  const failed: { person: string; reason: string }[] = [];
+
+  for (const [person, items] of byPerson.entries()) {
+    const userId = userIdByName.get(person);
+    if (!userId) {
+      console.error('[line-webhook] 回饋推播找不到收件人 userId', person);
+      failed.push({ person, reason: 'unknown_person' });
+      continue;
+    }
+    try {
+      const res = await fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ to: userId, messages: [feedbackAskMessage(items)] }),
+      });
+      if (!res.ok) {
+        const detail = await res.text();
+        console.error('[line-webhook] 回饋推播失敗', person, res.status, detail);
+        failed.push({ person, reason: `HTTP ${res.status}` });
+      } else {
+        sentPeople.push(person);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'unknown';
+      console.error('[line-webhook] 回饋推播例外', person, msg);
+      failed.push({ person, reason: msg });
+    }
+  }
+
+  if (failed.length) {
+    await reportJobRun(
+      feedbackDb,
+      pass,
+      'line-outing-feedback',
+      false,
+      failed.map((f) => `${f.person}:${f.reason}`).join('、')
+    );
+    return jsonResponse({ sent: sentPeople.length, people: sentPeople, failed }, 502);
+  }
+  await reportJobRun(feedbackDb, pass, 'line-outing-feedback', true, `已通知 ${sentPeople.join('、')}`);
+  return jsonResponse({ sent: sentPeople.length, people: sentPeople });
 }
 
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
@@ -1023,11 +1150,21 @@ async function handleRemind(req: Request): Promise<Response> {
   if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
+  const db = dbFor(owner);
   try {
-    const status = await sendMorning(dbFor(owner), { key, userId, token, today: todayInTaipei() });
+    const status = await sendMorning(db, { key, userId, token, today: todayInTaipei() });
+    await reportJobRun(
+      db,
+      passphrase(),
+      'line-reminder-morning',
+      true,
+      status === 'already' ? '已完成，略過' : '已推播'
+    );
     return jsonResponse({ status });
   } catch (err) {
-    console.error('[line-webhook] 早上推播失敗', err instanceof Error ? err.message : 'unknown');
+    const msg = err instanceof Error ? err.message : 'unknown';
+    console.error('[line-webhook] 早上推播失敗', msg);
+    await reportJobRun(db, passphrase(), 'line-reminder-morning', false, msg);
     return jsonResponse({ error: 'failed' }, 502);
   }
 }
@@ -1045,12 +1182,71 @@ async function handleEventsSync(req: Request): Promise<Response> {
   const okByPass = Boolean(givenPass && (await isSameSecret(givenPass, pass)));
   if (!okByRem && !okByPass) return jsonResponse({ error: 'forbidden' }, 403);
 
+  const db = dbFor('活動同步');
   try {
-    const stats = await syncEvents(dbFor('活動同步'));
+    const stats = await syncEvents(db);
+    const hasData = stats.upserted > 0;
+    const detail = hasData
+      ? `同步 ${stats.upserted} 筆（補座標 ${stats.geocoded}）`
+      : '未寫入活動資料';
+    await reportJobRun(db, pass, 'line-events-sync', hasData, detail);
     return jsonResponse({ ok: true, ...stats });
   } catch (err) {
-    console.error('[line-webhook] 活動同步失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 活動同步失敗', msg);
+    await reportJobRun(db, pass, 'line-events-sync', false, msg);
     return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
+/** 每週三 03:00（UTC 週二 19:00）由 pg_cron 呼叫：檢查展期結束與最多 15 筆商家 Google 營業狀態 */
+async function handleFreshness(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE');
+  if (!key || !pass) {
+    console.error('[line-webhook] 歇業檢查所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+
+  const db = dbFor('歇業檢查');
+  try {
+    const result = await runFreshnessCheck(db, pass, todayInTaipei());
+    return jsonResponse(result, result.ok ? 200 : 502);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 歇業檢查失敗', msg);
+    await reportJobRun(db, pass, 'line-places-freshness', false, msg);
+    return jsonResponse({ ok: false, error: 'failed' }, 502);
+  }
+}
+
+/** 每日 09:30（UTC 01:30）由 pg_cron 呼叫：檢查排程健康狀態，異常時 LINE 通知主人（72 小時去重） */
+async function handleHealthCheck(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const owner = Deno.env.get('LINE_REMINDER_OWNER');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE');
+  const userId = Object.entries(loadUsers()).find(([, name]) => name === owner)?.[0];
+  if (!key || !owner || !token || !userId || !pass) {
+    console.error('[line-webhook] 排程健康檢查所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+
+  const db = dbFor('健康檢查');
+  try {
+    const result = await runHealthCheck(db, pass, { userId, token });
+    return jsonResponse(result);
+  } catch (err) {
+    console.error('[line-webhook] 排程健康檢查失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return jsonResponse({ ok: false, error: 'failed' }, 502);
   }
 }
 
@@ -1060,6 +1256,9 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);
+  if (pathname.endsWith('/feedback-ask')) return handleFeedbackAsk(req);
+  if (pathname.endsWith('/freshness')) return handleFreshness(req);
+  if (pathname.endsWith('/health-check')) return handleHealthCheck(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');
