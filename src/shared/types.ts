@@ -31,6 +31,8 @@ export interface PlaceEntry {
   liked_by?: string[];
   added?: string;
   created_at?: string;
+  /** 資料列最後更新時間；沒填去過日期時，季節路線隔年回訪拿它當去過的時間 */
+  updated_at?: string;
   rating?: number;
   seasons?: string[];
   region?: Region | null;

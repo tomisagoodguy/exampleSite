@@ -21,6 +21,7 @@ import {
   GuideFilter,
   GUIDE_FILTER_ALL,
   setOccasionKinds,
+  setGuideTaste,
   setStories,
   clearGuideMapFilter,
   setGuideMapCounty,
@@ -61,6 +62,7 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { guideTasteScore, hasTaste, peopleOn, type TasteBundle } from './pairtaste';
 import type { RainPlanOptions } from './rainplan';
 import {
   fetchPlaces,
@@ -73,8 +75,7 @@ import {
   fetchStories,
   setGuideOccasions,
   type Occasion,
-  fetchTastePerson,
-  type TastePersonRow,
+  fetchTasteBundle,
   Guide,
   fetchAchievements,
   setAchievement,
@@ -222,7 +223,7 @@ class DatingMapApp {
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
-  private tasteRows: TastePersonRow[] | null = null;
+  private tasteBundle: TasteBundle | null = null;
   private tasteLoadedAt = 0;
   private tasteLoading = false;
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
@@ -671,6 +672,7 @@ class DatingMapApp {
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
     this.renderRainPlan();
+    this.syncGuideTaste();
     setOccasionKinds(occasionKinds(this.occasions));
     renderGuides(
       this.filterGuides(),
@@ -1413,22 +1415,14 @@ class DatingMapApp {
     const stale = Date.now() - this.tasteLoadedAt > TASTE_TTL_MS;
     if (stale && !this.tasteLoading) {
       this.tasteLoading = true;
-      fetchTastePerson(DETECTIVE_PERSON)
-        .then((rows) => {
-          this.tasteRows = rows;
-        })
-        .catch((err) => {
-          console.warn('讀取偏好偵探失敗', err);
-          this.tasteRows = null;
-        })
-        .finally(() => {
-          this.tasteLoading = false;
-          this.tasteLoadedAt = Date.now();
-          this.renderTaste();
-        });
+      this.ensureTasteBundle().finally(() => {
+        this.tasteLoading = false;
+        // 重畫整頁：懶人包的「適合我們」排序也要用剛讀到的線索
+        this.renderAll();
+      });
       return;
     }
-    const rows = this.tasteRows;
+    const rows = this.tasteBundle ? (this.tasteBundle.byPerson.get(DETECTIVE_PERSON) ?? []) : null;
     if (!rows) {
       mount.hidden = true;
       return;
@@ -1439,6 +1433,30 @@ class DatingMapApp {
         console.warn('載入偏好偵探失敗', err);
         mount.hidden = true;
       });
+  }
+
+  /** 讀兩人的個人與情境喜好；懶人包分頁與長假規劃器共用，5 分鐘內不重讀；讀不到回 null，不影響原本的排序和規劃 */
+  private async ensureTasteBundle(): Promise<TasteBundle | null> {
+    if (this.tasteBundle && Date.now() - this.tasteLoadedAt <= TASTE_TTL_MS) return this.tasteBundle;
+    try {
+      this.tasteBundle = await fetchTasteBundle();
+    } catch (err) {
+      console.warn('讀取偏好偵探失敗', err);
+      this.tasteBundle = null;
+    }
+    this.tasteLoadedAt = Date.now();
+    return this.tasteBundle;
+  }
+
+  /** 把「兩人都喜歡」分數交給懶人包分頁排序；還沒有線索時給 null，維持新加入優先 */
+  private syncGuideTaste() {
+    if (!hasTaste(this.tasteBundle)) {
+      setGuideTaste(null);
+      return;
+    }
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const people = peopleOn(this.tasteBundle, todayTaipei());
+    setGuideTaste(new Map(this.guides.map((g) => [g.id, guideTasteScore(g, placeById, people)])));
   }
 
   private async loadGuides() {
@@ -1533,10 +1551,12 @@ class DatingMapApp {
   private async openTripPlanner() {
     const planner = await import('./tripplanner').catch(chunkFailed);
     if (!planner) return;
+    const taste = await this.ensureTasteBundle();
     planner.openTripPlanner({
       guides: this.guides,
       places: this.allPlaces,
       occasions: this.occasions,
+      taste,
       onSchedule: (days) => this.scheduleTripDays(days),
       onSaveTrip: (input) => this.savePlannedTrip(input),
       onOpenGuide: (id) => {

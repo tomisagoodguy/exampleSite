@@ -1,6 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
+import type { TasteBundle } from './pairtaste';
+import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
 const key = (window as any).DATING_MAP_SUPABASE_KEY as string;
@@ -176,27 +178,28 @@ export interface TastePersonRow {
   confidence: number;
 }
 
-/** 讀某人的偏好偵探線索；view 還沒建或讀取失敗會丟錯，由呼叫端藏起卡片 */
-export async function fetchTastePerson(person: string): Promise<TastePersonRow[]> {
+/** 一次讀完兩人的個人喜好與情境喜好（懶人包排序、長假規劃器、偵探卡共用）；個人喜好讀不到就丟錯（呼叫端當作沒有資料），情境讀不到只用整體 */
+export async function fetchTasteBundle(): Promise<TasteBundle> {
   const { data, error } = await supabase
     .from('dating_map_taste_person')
-    .select('key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence')
-    .eq('person', person);
-
+    .select('person,key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence');
   if (error) throw error;
-  // numeric 欄位 PostgREST 回字串
-  return ((data || []) as Record<string, unknown>[]).map((r) => ({
-    key: String(r.key ?? ''),
-    kind: String(r.kind ?? ''),
-    raw: Number(r.raw) || 0,
-    weight: Number(r.weight) || 0,
-    recent: Number(r.recent) || 0,
-    evidence_n: Number(r.evidence_n) || 0,
-    evidence: (r.evidence && typeof r.evidence === 'object' ? r.evidence : {}) as Record<string, [number, number]>,
-    person_events: Number(r.person_events) || 0,
-    person_sources: (r.person_sources && typeof r.person_sources === 'object' ? r.person_sources : {}) as Record<string, number>,
-    confidence: Number(r.confidence) || 0,
-  }));
+  const byPerson = new Map<string, TastePersonRow[]>();
+  for (const r of (data ?? []) as Record<string, unknown>[]) {
+    const person = String(r.person ?? '');
+    // normalizeRows 把 PostgREST 回的 numeric 字串轉成數字，不認得的 key 丟掉
+    if (person) byPerson.set(person, [...(byPerson.get(person) ?? []), ...normalizeRows([r])]);
+  }
+
+  let ctx: ContextRow[] = [];
+  try {
+    const res = await supabase.from('dating_map_taste_context').select('person,dim,ctx,key,weight');
+    if (res.error) console.warn('讀取情境喜好失敗', res.error.message);
+    else ctx = normalizeContextRows(res.data);
+  } catch (err) {
+    console.warn('讀取情境喜好失敗', err);
+  }
+  return { byPerson, ctx };
 }
 
 /** 整組換掉一條懶人包的節慶標記；不在節慶表裡的 key 由 RPC 拒絕 */

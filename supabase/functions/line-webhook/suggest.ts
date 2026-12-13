@@ -4,6 +4,7 @@ import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
 import { isRainAlert, isWindAlert } from './cwa.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
+import { seasonalRevisit } from './revisit.ts';
 import {
   contextWeights,
   dateContext,
@@ -64,6 +65,9 @@ export interface Place {
   status?: string | null;
   /** 縣市＋鄉鎮區，例如「新北市瑞芳區」；查氣象署預報、特報與空品區用 */
   area?: string | null;
+  /** 網頁填的去過日期；季節路線隔年回訪用 */
+  visit_date?: string | null;
+  updated_at?: string | null;
 }
 
 /** 想做清單裡的（網站「提案中」或已排進行程） */
@@ -297,9 +301,22 @@ export function occasionActiveOn(o: OccasionRow, date: string): boolean {
   return date <= o.end_date && shiftDate(o.start_date, -o.lead_days) <= date;
 }
 
+/** 推薦期間內的節慶 key；starts 記每個 key 這一輪推薦期間的開始日，季節路線隔年回訪用 */
+export class ActiveOccasions extends Set<string> {
+  readonly starts = new Map<string, string>();
+}
+
 /** 任一目標日期在推薦期間的節慶 key */
-export function activeOccasionKeys(rows: OccasionRow[], dates: string[]): Set<string> {
-  return new Set(rows.filter((o) => dates.some((d) => occasionActiveOn(o, d))).map((o) => o.key));
+export function activeOccasionKeys(rows: OccasionRow[], dates: string[]): ActiveOccasions {
+  const active = new ActiveOccasions();
+  for (const o of rows) {
+    if (!dates.some((d) => occasionActiveOn(o, d))) continue;
+    active.add(o.key);
+    const start = shiftDate(o.start_date, -o.lead_days);
+    const prev = active.starts.get(o.key);
+    if (!prev || start > prev) active.starts.set(o.key, start);
+  }
+  return active;
 }
 
 /** 卡片標籤：這條路線在這天推薦期間內的節慶，例如「🎄 聖誕限定」「🌸 櫻花季」 */
@@ -334,7 +351,13 @@ export function toCandidates(
     if (!hit.length && guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
     const candidate = toCandidate(guide, origin);
-    return candidate && candidate.doneShare < 1 ? { ...candidate, occasions: hit } : [];
+    if (!candidate) return [];
+    if (candidate.doneShare < 1) return [{ ...candidate, occasions: hit }];
+    // 整條都去過：花季、節慶路線去年去過，今年的推薦期間再出現一次；平常的路線仍不推
+    const starts = activeKeys instanceof ActiveOccasions ? hit.flatMap((k) => activeKeys.starts.get(k) ?? []) : [];
+    const windowStart = starts.sort().at(0);
+    const places = guide.stops.map((s) => s.place).filter((p): p is Place => p != null);
+    return windowStart && seasonalRevisit(places, windowStart) ? [{ ...candidate, doneShare: 0, occasions: hit }] : [];
   });
 }
 
@@ -757,7 +780,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status,area))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status,area,visit_date,updated_at))';
 
 export async function fetchGuides(
   db: SupabaseClient,

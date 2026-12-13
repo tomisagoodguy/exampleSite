@@ -27,6 +27,7 @@ import { photoStripHTML } from './photos';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
+import { sortByTaste, TASTE_BADGE_MIN } from './pairtaste';
 
 /**
  * 依實際出現在資料中的分類，動態產生篩選 chips
@@ -891,6 +892,21 @@ function guideNewBadge(guide: Guide): string {
   return `<span class="adv-guide-new">🆕 新的・${md} 加入</span>`;
 }
 
+/** 兩人對各條懶人包的喜好分數（−1 到 1）；null＝還沒有任何線索或讀不到，排序維持新加入優先 */
+let guideTasteScores: ReadonlyMap<number, number> | null = null;
+/** 'taste'＝適合我們優先；'new'＝新加入優先（原本的排法） */
+let guideSortMode: 'taste' | 'new' = 'taste';
+
+export function setGuideTaste(scores: ReadonlyMap<number, number> | null): void {
+  guideTasteScores = scores && scores.size ? scores : null;
+}
+
+function guideTasteBadge(guide: Guide): string {
+  const s = guideTasteScores?.get(guide.id);
+  if (s == null || s < TASTE_BADGE_MIN) return '';
+  return `<span class="adv-guide-new adv-guide-fit" title="依你們兩人的喜好算的，越高越合">💞 合你們口味</span>`;
+}
+
 function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
   const located = guide.stops.filter((s) => s.place_id != null && hasCoords(placeById.get(s.place_id))).length;
   const chain = guide.stops.map((s) => esc(s.label)).join('<span class="adv-guide-chain-arrow">→</span>');
@@ -899,7 +915,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
   return `
     <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
       <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
-        <div class="adv-guide-title">${guideNewBadge(guide)}${esc(guide.title)}</div>
+        <div class="adv-guide-title">${guideNewBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
         ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
         <div class="adv-guide-chain">${chain}</div>
         <div class="adv-guide-meta">
@@ -1136,6 +1152,9 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
     chip('rain', 'indoor', '☔ 雨天也能走'),
+    ...(guideTasteScores
+      ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="依你們兩人的喜好排序；關掉就是新加入的排最前面">💞 適合我們</button>`]
+      : []),
     sep,
     ...(Object.entries(SEASON_LABEL) as [Season, string][]).map(([v, l]) => chip('season', v, l)),
     chip('season', 'anytime', '全年皆宜'),
@@ -1147,6 +1166,10 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   ].join('');
 
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
+  bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
+    guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
+    onChange(current);
+  });
   bar.querySelector('[data-guide-map]')?.addEventListener('click', () => {
     guideMapOn = !guideMapOn;
     if (!guideMapOn) guideCounty = null;
@@ -1184,8 +1207,12 @@ export function renderGuides(
   const filtered = filterGuideList(searchedGuides, filter);
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
-  // 新加入的排最前面，其餘維持原順序
-  const guides = [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
+  // 有喜好線索時依「適合我們」排，同分維持原順序；否則（或關掉時）新加入的排最前面，其餘維持原順序
+  const scores = guideTasteScores;
+  const guides =
+    scores && guideSortMode === 'taste'
+      ? sortByTaste(shown, (g) => scores.get(g.id) ?? 0)
+      : [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
 
   const openIds = new Set(
     Array.from(mount.querySelectorAll('.adv-guide-detail:not([hidden])')).map((el) => el.id)

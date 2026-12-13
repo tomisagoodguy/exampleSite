@@ -24,6 +24,9 @@ import {
 } from './data';
 import { esc, openModal, showToast } from './ui';
 import { occasionPhase, todayTaipei, RAIN_CHANCE } from './occasions';
+import { guideTasteScore, hasTaste, peopleOn, TASTE_BADGE_MIN, type TasteBundle } from './pairtaste';
+import { seasonalRevisit } from '../../../supabase/functions/line-webhook/revisit';
+import type { PersonTaste } from '../../../supabase/functions/line-webhook/taste';
 
 // ───────────────────────── 常數 ─────────────────────────
 
@@ -40,6 +43,8 @@ const CROSS_COUNTY_KM = 15;
 /** 住宿提示、雨天備案地點的範圍 */
 const NEAR_KM = 5;
 const TOP_OPTIONS = 3;
+/** 兩人喜好（−1 到 1）在規劃分數的比重：跟當季加分同級，不會蓋過季節與預算 */
+const PLANNER_TASTE_WEIGHT = 0.8;
 /** 出發日在今天起 7 天內才查天氣 */
 const FORECAST_DAYS = 7;
 const WEATHER_TTL_MS = 60 * 60 * 1000;
@@ -146,6 +151,8 @@ export interface PlannerData {
   guides: Guide[];
   places: PlaceEntry[];
   occasions: Occasion[];
+  /** 兩人的個人與情境喜好（偵探、回饋、二選一）；沒有或讀不到就不列入分數 */
+  taste?: TasteBundle | null;
 }
 
 // ───────────────────────── 小工具 ─────────────────────────
@@ -292,6 +299,13 @@ function occasionOk(g: Guide, occasions: Occasion[], dates: string[]): boolean {
 
 function occasionHits(g: Guide, occasions: Occasion[], dates: string[]): Occasion[] {
   return occasions.filter((o) => g.occasions.includes(o.key) && dates.some((d) => occasionPhase(o, d) != null));
+}
+
+/** 節慶路線的站全都去過，但最近一次都早於這次推薦期間開始 → 去年去過、今年可以再去（同 LINE toCandidates） */
+function revisitable(g: Guide, occasions: Occasion[], dates: string[], placeById: ReadonlyMap<number, PlaceEntry>): boolean {
+  const starts = occasionHits(g, occasions, dates).map((o) => addDays(o.start_date, -o.lead_days));
+  const places = g.stops.map((s) => (s.place_id != null ? placeById.get(s.place_id) : undefined)).filter((p): p is PlaceEntry => p != null);
+  return starts.length > 0 && seasonalRevisit(places, starts.sort()[0]);
 }
 
 function seasonFit(g: Guide, season: string): 1 | 0 | -1 {
@@ -458,6 +472,11 @@ interface Context {
   stays: (PlaceEntry & LatLng)[];
   indoorPool: GuideInfo[];
   visitedCounties: Set<string>;
+  /** 兩人在出發日（季節、平假日）的喜好；沒有線索是 null */
+  people: PersonTaste[] | null;
+  placeById: ReadonlyMap<number, PlaceEntry>;
+  /** 去年去過、今年節慶再去的懶人包 id：不當作去過 */
+  revisit: Set<number>;
 }
 
 /** 依天的順序把 infos 排成方案：日期、住宿、雨天備案、預算（分數另算） */
@@ -540,8 +559,15 @@ function scoreOption(opt: Omit<PlanOption, 'score' | 'reasons'>, draft: Draft, c
     score += 0.15;
   }
 
+  // 兩人都喜歡：同 LINE 去哪玩用的分數（偵探、回饋、二選一、按讚），各天平均；口味只加減分，不蓋過季節與預算
+  if (ctx.people) {
+    const avg = draft.infos.reduce((s, i) => s + guideTasteScore(i.guide, ctx.placeById, ctx.people!), 0) / draft.infos.length;
+    score += PLANNER_TASTE_WEIGHT * avg;
+    if (avg >= TASTE_BADGE_MIN) reasons.push('💞 合你們口味');
+  }
+
   // 去過的地點、想做清單
-  const located = draft.infos.flatMap((i) => i.places);
+  const located = draft.infos.filter((i) => !ctx.revisit.has(i.guide.id)).flatMap((i) => i.places);
   if (located.length) score -= (located.filter((p) => p.status === 'done').length / located.length) * 0.8;
   const wish = located.filter((p) => p.status === 'proposed' || p.status === 'confirmed').length;
   if (wish) {
@@ -564,11 +590,14 @@ export function planTrips(data: PlannerData, input: PlannerInput): PlanOption[] 
   const dates = Array.from({ length: n }, (_, i) => addDays(input.startDate, i));
   const season = seasonOf(input.startDate);
   const placeById = new Map(data.places.map((p) => [p.id, p]));
+  const revisit = new Set(
+    data.guides.filter((g) => g.stops.length && revisitable(g, data.occasions, dates, placeById)).map((g) => g.id)
+  );
 
   const infos = data.guides
     .filter((g) => g.stops.length && occasionOk(g, data.occasions, dates))
     .map((g) => guideInfo(g, placeById, input.transport))
-    .filter((i) => i.centroid != null && !i.places.every((p) => p.status === 'done'));
+    .filter((i) => i.centroid != null && (revisit.has(i.guide.id) || !i.places.every((p) => p.status === 'done')));
   const singles = infos.filter((i) => isSingleDay(i.guide) && !i.risky && seasonFit(i.guide, season) >= 0);
 
   const ctx: Context = {
@@ -580,6 +609,9 @@ export function planTrips(data: PlannerData, input: PlannerInput): PlanOption[] 
     stays: data.places.filter((p): p is PlaceEntry & LatLng => isLocated(p) && p.category === 'stay'),
     indoorPool: infos.filter((i) => isSingleDay(i.guide) && !i.risky && i.indoorShare >= 0.5),
     visitedCounties: new Set(data.places.filter((p) => p.status === 'done' && p.area).map((p) => p.area!.slice(0, 3))),
+    people: hasTaste(data.taste ?? null) ? peopleOn(data.taste!, input.startDate) : null,
+    placeById,
+    revisit,
   };
 
   const drafts = [...tripDrafts(infos, singles, n), ...clusterDrafts(singles, n)];
