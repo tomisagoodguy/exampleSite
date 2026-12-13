@@ -294,6 +294,49 @@ export async function fetchTrips(): Promise<Trip[]> {
   return ((data || []) as Trip[]).map((t) => ({ ...t, tags: t.tags || [] }));
 }
 
+/** 🏮 點亮台灣的手動章（dating_map_county_stamps）；county 是縣市全名或離島徽章名（小琉球、綠島、蘭嶼） */
+export interface CountyStamp {
+  county: string;
+  stamped_on: string;
+  note: string | null;
+  stamped_by: string | null;
+}
+
+/** 表還沒建（SQL 未套用）或讀取失敗都當成沒有手動章，點亮台灣照樣用其他證據計算 */
+export async function fetchCountyStamps(): Promise<CountyStamp[]> {
+  const { data, error } = await supabase
+    .from('dating_map_county_stamps')
+    .select('county, stamped_on, note, stamped_by')
+    .order('stamped_on', { ascending: true });
+
+  if (error) {
+    console.warn('讀不到手動章，先當作沒有', error.message);
+    return [];
+  }
+  return (data || []) as CountyStamp[];
+}
+
+/** 蓋章（同縣市再蓋一次＝改日期與備註）；蓋章的人由 x-dating-map-who header 記錄 */
+export async function stampCounty(passphrase: string, county: string, stampedOn: string, note: string): Promise<void> {
+  const { error } = await supabase.rpc('dating_map_stamp_county', {
+    p_passphrase: passphrase,
+    p_county: county,
+    p_stamped_on: stampedOn,
+    p_note: note || null,
+  });
+
+  if (error) throw error;
+}
+
+export async function unstampCounty(passphrase: string, county: string): Promise<void> {
+  const { error } = await supabase.rpc('dating_map_unstamp_county', {
+    p_passphrase: passphrase,
+    p_county: county,
+  });
+
+  if (error) throw error;
+}
+
 export interface TripInput {
   title: string;
   date_text: string;

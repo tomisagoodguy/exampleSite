@@ -26,6 +26,9 @@
   --adv-yellow-deep:  #B8860B;
   --adv-blue:         #2F7A99;
   --adv-danger:       #C0392B;
+  /* 🏮 點亮台灣的燈籠色：點亮的縣市、集章 */
+  --adv-lantern:      #F0894B;
+  --adv-lantern-l:    #FCE1C6;
   /* 平塗底（珊瑚／黃／水色／若竹／分類色）上的字，夜晚也維持墨灰 */
   --adv-on-flat:      #3E3A39;
   /* 偏移實色陰影；夜晚改深夜藍，米白陰影會像光暈 */
@@ -60,6 +63,8 @@
     --adv-yellow-deep:  #F0CF7A;
     --adv-blue:         #8CC6E0;
     --adv-danger:       #FF8A7A;
+    --adv-lantern:      #F5A55B;
+    --adv-lantern-l:    #5B4140;
     --adv-drop:         #0E1124;
     --adv-cat-lift:     30%;
     color-scheme: dark;
@@ -87,6 +92,8 @@
   --adv-yellow-deep:  #F0CF7A;
   --adv-blue:         #8CC6E0;
   --adv-danger:       #FF8A7A;
+  --adv-lantern:      #F5A55B;
+  --adv-lantern-l:    #5B4140;
   --adv-drop:         #0E1124;
   --adv-cat-lift:     30%;
   color-scheme: dark;
