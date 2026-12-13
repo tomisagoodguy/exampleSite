@@ -100,7 +100,7 @@ export async function outingMessage(
             })
           : null;
         const origin = saved ? { lat: saved.lat, lng: saved.lng, label: '目前位置' } : undefined;
-        const plan = await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w, origin }, now);
+        const plan = await suggest(db, { kind: step.k, km: step.km, shown: step.x, when: step.w, origin, person: actor }, now);
         const logId = actor
           ? await logOuting(db, {
               kind: 'suggest',
