@@ -28,13 +28,15 @@ import type { LightUpView } from './lightup.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 
 /**
- * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
+ * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店、
+ * take 就去這條（g 懶人包、d 出遊日、l 這張卡片的推薦紀錄 id；記成加分線索）。
  * 跟帳無關，不限誰按
  */
 export type OutingStep =
   | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen; l?: number }
   | { s: 'info'; g: number }
   | { s: 'story'; g: number }
+  | { s: 'take'; g: number; d: string; l?: number }
   | { s: 'type'; km?: number; x: number[]; w?: SuggestWhen }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | (Omit<FoodStep, 's'> & { s: 'price' })
@@ -95,7 +97,7 @@ const note = (value: string, bg = C.sky, color = C.ink): Flex =>
 export function encodeOutingStep(step: OutingStep): string {
   const raw = JSON.stringify(step);
   if (raw.length <= POSTBACK_MAX) return raw;
-  if (step.s === 'go' && step.l !== undefined) {
+  if ((step.s === 'go' || step.s === 'take') && step.l !== undefined) {
     const { l: _drop, ...rest } = step;
     return JSON.stringify(rest);
   }
@@ -300,6 +302,8 @@ export function planBubble(
   const first = guide.stops.map((s) => s.place).filter(isLocated)[0];
   return bubble(body, [
     button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf, ...(logId ? { l: logId } : {}) }),
+    // 跟「換一個」並排：選了記加分、換掉記扣分，推薦才學得到兩邊
+    button('👍 就去這條', { s: 'take', g: guide.id, d: date, ...(logId ? { l: logId } : {}) }, C.green),
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),

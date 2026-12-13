@@ -4,7 +4,20 @@ import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
 import { isRainAlert, isWindAlert } from './cwa.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
-import { displayName, guideFeatures, normalizeRows, personGuideTaste, tasteHintLine, type TastePersonRow } from './taste.ts';
+import {
+  contextWeights,
+  dateContext,
+  displayName,
+  guideFeatures,
+  normalizeContextRows,
+  normalizeRows,
+  pairGuideTaste,
+  personGuideTaste,
+  tasteHintLine,
+  type ContextRow,
+  type PersonTaste,
+  type TastePersonRow,
+} from './taste.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
 export type SuggestWhen = 'tmr' | 'wknd';
@@ -209,6 +222,13 @@ const DISTANCE_PENALTY = 0.3;
 export const TASTE_BOOST = 0.5;
 /** 寶寶個人喜好（偏好偵探 dating_map_taste_person）的額外加權，比兩人合計的 TASTE_BOOST 小；personGuideTaste 介於 -1 到 1 */
 export const PERSON_TASTE_BOOST = 0.3;
+/**
+ * 兩人都喜歡（pairGuideTaste，依出遊日的季節與平假日取情境喜好）的加權；有個人喜好時取代 TASTE_BOOST＋PERSON_TASTE_BOOST，
+ * 最多影響 ±0.7（約 0.5–2 倍機率），仍小於想做清單的 1
+ */
+export const PAIR_TASTE_BOOST = 0.7;
+/** 查到天氣後，依「下雨天／好天氣出遊學到的喜好」比平常多或少的部分微調（rank 的適合分數，分數差 0.3 內算同一級） */
+export const WEATHER_TASTE_BOOST = 0.5;
 /** 偏好偵探看誰的喜好：寶寶（資料裡的身分名） */
 export const DETECTIVE_PERSON = '小黃';
 /** 省錢月份對便宜路線的加權（小於想做清單 1，約 2.2 倍機率） */
@@ -476,7 +496,14 @@ export interface RankingContext {
   recent?: ReadonlyMap<number, number>;
   /** 寶寶個人喜好 key → weight（偏好偵探）；讀不到是空 Map */
   personTaste?: ReadonlyMap<string, number>;
+  /** 每人喜好（已依出遊日季節與平假日取情境）；有人有線索時用「兩人都喜歡」取代 taste＋personTaste */
+  pair?: readonly PersonTaste[];
+  /** 再加上天氣情境的每人喜好：wet 下雨天、dry 好天氣 */
+  pairWeather?: { wet: readonly PersonTaste[]; dry: readonly PersonTaste[] };
 }
+
+const hasPair = (ctx?: RankingContext): ctx is RankingContext & { pair: readonly PersonTaste[] } =>
+  Boolean(ctx?.pair?.some((p) => p.confidence > 0));
 
 /** 懶人包喜好分數：各站地點去重分類與懶人包場景的平均 weight；view 裡沒有的 key 當 0 */
 export function guideTaste(guide: GuideRow, taste: ReadonlyMap<string, number>): number {
@@ -511,18 +538,31 @@ export function recentPenalty(ageDays: number | undefined): number {
   return RECENT_PENALTY * Math.max(0, 1 - Math.max(0, ageDays) / RECENT_DAYS);
 }
 
-/** 偏好分數：按讚、想做清單、節慶期間、喜好分數（兩人合計＋寶寶個人）與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
+/** 喜好加分：有個人喜好時用「兩人都喜歡」，否則退回兩人合計＋寶寶個人 */
+export function tasteScore(c: Candidate, ctx?: RankingContext): number {
+  if (hasPair(ctx)) return PAIR_TASTE_BOOST * pairGuideTaste(guideFeatures(c.guide), ctx.pair);
+  const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
+  const personTerm = ctx?.personTaste?.size ? PERSON_TASTE_BOOST * personGuideTaste(guideFeatures(c.guide), ctx.personTaste) : 0;
+  return tasteTerm + personTerm;
+}
+
+/** 天氣情境的微調：這種天氣學到的「兩人都喜歡」比不分天氣時高多少；沒有天氣或沒有個人喜好是 0 */
+export function weatherTasteNudge(c: Candidate, w: DayWeather | null, ctx?: RankingContext): number {
+  if (!w || !hasPair(ctx) || !ctx.pairWeather) return 0;
+  const f = guideFeatures(c.guide);
+  const people = isWet(w) ? ctx.pairWeather.wet : ctx.pairWeather.dry;
+  return WEATHER_TASTE_BOOST * (pairGuideTaste(f, people) - pairGuideTaste(f, ctx.pair));
+}
+
+/** 偏好分數：按讚、想做清單、節慶期間、喜好分數（兩人都喜歡，或兩人合計＋寶寶個人）與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
 export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: RankingContext): number {
   const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
-  const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
   const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
-  const personTerm = ctx?.personTaste?.size ? PERSON_TASTE_BOOST * personGuideTaste(guideFeatures(c.guide), ctx.personTaste) : 0;
   return (
     (c.liked ? LIKED_BOOST : 0) +
     (c.wish.length ? WISH_BOOST : 0) +
     (c.occasions.length ? OCCASION_BOOST : 0) +
-    tasteTerm +
-    personTerm +
+    tasteScore(c, ctx) +
     thriftyTerm -
     c.doneShare * DONE_PENALTY -
     distPenalty -
@@ -602,8 +642,8 @@ export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | 
   return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200 - airPenalty;
 }
 
-/** 依適合程度排好的「哪條＋哪天」。forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的 */
-export function rank(sample: Candidate[], forecasts: DayWeather[][] | null, kind: SuggestKind, dates: string[]): Option[] {
+/** 依適合程度排好的「哪條＋哪天」。forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的。ctx 有天氣情境喜好時微調適合分數 */
+export function rank(sample: Candidate[], forecasts: DayWeather[][] | null, kind: SuggestKind, dates: string[], ctx?: RankingContext): Option[] {
   if (!forecasts) {
     return sample
       .filter((c) => c.indoorShare >= 0.5)
@@ -612,7 +652,7 @@ export function rank(sample: Candidate[], forecasts: DayWeather[][] | null, kind
   const options = sample.flatMap((candidate, i) =>
     (forecasts[i] ?? []).flatMap((weather) => {
       const value = score(candidate, weather, kind);
-      return value == null ? [] : [{ candidate, date: weather.date, weather, value }];
+      return value == null ? [] : [{ candidate, date: weather.date, weather, value: value + weatherTasteNudge(candidate, weather, ctx) }];
     })
   );
   const best = new Map<Candidate, number>();
@@ -886,22 +926,61 @@ export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number
   }
 }
 
-/** 讀取寶寶的個人喜好（偏好偵探 view）；失敗或 view 還沒建時回空陣列，排序與卡片不受影響 */
-async function fetchPersonTaste(db: SupabaseClient, person: string): Promise<TastePersonRow[]> {
+/** 讀取每個人的個人喜好（偏好偵探 view）：人 → 列；失敗或 view 還沒建時回空 Map，排序與卡片不受影響 */
+async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
+  const byPerson = new Map<string, TastePersonRow[]>();
   try {
     const { data, error } = await db
       .from('dating_map_taste_person')
-      .select('key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence')
-      .eq('person', person);
+      .select('person,key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence');
     if (error) {
       console.error('[line-webhook] 個人喜好查詢失敗', error.message);
-      return [];
+      return byPerson;
     }
-    return normalizeRows(data);
+    for (const r of (data ?? []) as Record<string, unknown>[]) {
+      const person = String(r.person ?? '');
+      if (!person) continue;
+      byPerson.set(person, [...(byPerson.get(person) ?? []), ...normalizeRows([r])]);
+    }
+    return byPerson;
   } catch (err) {
     console.error('[line-webhook] 個人喜好查詢例外', err instanceof Error ? err.message : 'unknown');
+    return byPerson;
+  }
+}
+
+/** 讀取情境喜好（季節、平假日、天氣）；view 還沒建或失敗回空陣列，就只用整體喜好 */
+async function fetchTasteContext(db: SupabaseClient): Promise<ContextRow[]> {
+  try {
+    const { data, error } = await db.from('dating_map_taste_context').select('person,dim,ctx,key,weight');
+    if (error) {
+      console.error('[line-webhook] 情境喜好查詢失敗', error.message);
+      return [];
+    }
+    return normalizeContextRows(data);
+  } catch (err) {
+    console.error('[line-webhook] 情境喜好查詢例外', err instanceof Error ? err.message : 'unknown');
     return [];
   }
+}
+
+/** 每人喜好依出遊日（季節、平假日）與天氣取情境，給 RankingContext 的 pair／pairWeather */
+export function pairContext(
+  byPerson: ReadonlyMap<string, TastePersonRow[]>,
+  ctxRows: readonly ContextRow[],
+  date: string
+): { pair: PersonTaste[]; pairWeather: { wet: PersonTaste[]; dry: PersonTaste[] } } {
+  const base = dateContext(date);
+  const build = (extra: { dim: 'weather'; ctx: string }[]): PersonTaste[] =>
+    [...byPerson].map(([person, rows]) => ({
+      person,
+      confidence: rows[0]?.confidence ?? 0,
+      weights: contextWeights(new Map(rows.map((r) => [r.key, r.weight])), ctxRows, person, [...base, ...extra]),
+    }));
+  return {
+    pair: build([]),
+    pairWeather: { wet: build([{ dim: 'weather', ctx: 'wet' }]), dry: build([{ dim: 'weather', ctx: 'dry' }]) },
+  };
 }
 
 /** 讀取本月是否進入省錢模式；失敗時當非省錢，推薦照常 */
@@ -968,14 +1047,16 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
   const today = taipeiToday(now);
-  const [guides, occasions, taste, thrifty, recent, personRows] = await Promise.all([
+  const [guides, occasions, taste, thrifty, recent, byPerson, ctxRows] = await Promise.all([
     fetchGuides(db),
     fetchOccasions(db, dates),
     fetchTaste(db),
     fetchThrifty(db, today),
     fetchRecent(db, req.person, now),
-    fetchPersonTaste(db, DETECTIVE_PERSON),
+    fetchAllPersonTaste(db),
+    fetchTasteContext(db),
   ]);
+  const personRows = byPerson.get(DETECTIVE_PERSON) ?? [];
   const personTaste = new Map(personRows.map((r) => [r.key, r.weight]));
   const { candidates: all, originLabel, originNotice } = resolveCandidates(
     guides,
@@ -985,18 +1066,18 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste };
+  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste, ...pairContext(byPerson, ctxRows, dates[0]) };
   const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, today);
   // 節慶路線只排在節慶期間的那天（例如週六還在花季、週日已過），加權與卡片標籤才會一致
   const inWindow = (options: Option[]) => options.filter((o) => occasionDateOk(o.candidate.guide, occasions, o.date));
-  let picked = await firstOpen(inWindow(rank(sample, forecasts, req.kind, dates)), hours);
+  let picked = await firstOpen(inWindow(rank(sample, forecasts, req.kind, dates, rankCtx)), hours);
   let note = notice;
   if (!picked) {
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
     const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }, Math.random, rankCtx).sample;
-    picked = await firstOpen(inWindow(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates)), hours);
+    picked = await firstOpen(inWindow(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates, rankCtx)), hours);
     note = forecasts ? `這個範圍${when === 'wknd' ? '這週末' : '明天'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
