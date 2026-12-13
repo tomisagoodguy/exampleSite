@@ -138,7 +138,7 @@ const COMMANDS: Record<string, Parsed> = {
   還沒去過哪: { type: 'light_up' },
   還沒去過哪裡: { type: 'light_up' },
   '還沒去過哪?': { type: 'light_up' },
-  還沒去過哪？: { type: 'light_up' },
+  '還沒去過哪？': { type: 'light_up' },
 };
 
 const METHOD_WORDS = new Map(
