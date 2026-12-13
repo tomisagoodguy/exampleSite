@@ -3,6 +3,7 @@ import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodS
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
 import { aqiLevel } from './aqi.ts';
+import { tdxConfigured } from './tdx.ts';
 import { dryText, encodeSwap, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
 import {
   isDone,
@@ -303,7 +304,7 @@ export function planBubble(
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
   ], size, [
-    ...(first ? [button(`🚌 ${clip(first.name, 10)}即時交通`, transitStep(first), C.sky)] : []),
+    ...(first && tdxConfigured() ? [button(`🚌 ${clip(first.name, 10)}即時交通`, transitStep(first), C.sky)] : []),
     ...(storied.length ? [button('📖 聽故事', { s: 'story', g: guide.id }, C.green)] : []),
   ]);
 }
