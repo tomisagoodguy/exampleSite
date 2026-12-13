@@ -9,7 +9,7 @@ import { occasionBadge, occasionPhase } from '../src/apps/adventure-map/occasion
 import type { Occasion } from '../src/apps/adventure-map/supabase';
 import {
   activeOccasionKeys,
-  candidateOrder,
+  candidateScore,
   occasionBadges,
   occasionDateOk,
   toCandidates,
@@ -71,12 +71,12 @@ check('occasionDateOk 期間外', occasionDateOk(xmasGuide, rows, '2026-12-26'),
 check('occasionDateOk 節慶表 null', occasionDateOk(xmasGuide, null, '2026-12-19'), false);
 check('occasionDateOk 沒標節慶', occasionDateOk(plain, null, '2026-07-04'), true);
 
-// occasion-suggest「Occasion boost」範例：random 固定 0
+// occasion-suggest「Occasion boost」範例：偏好分數（抽樣時換成權重 e^分數）
 const base = toCandidates([plain], 'winter')[0];
-const order = (c: Partial<Candidate>) => candidateOrder({ ...base, ...c }, () => 0);
-check('排序值 A（節慶）', order({ occasions: ['xmas'] }), 1.5);
-check('排序值 B（想做清單）', order({ wish: ['站'] }), 1);
-check('排序值 C（按讚）', order({ liked: true }), 0.15);
+const order = (c: Partial<Candidate>) => Number(candidateScore({ ...base, ...c }).toFixed(2));
+check('偏好分數 A（節慶）', order({ occasions: ['xmas'] }), 1.5);
+check('偏好分數 B（想做清單）', order({ wish: ['站'] }), 1);
+check('偏好分數 C（按讚）', order({ liked: true }), 0.15);
 
 if (failures.length) {
   console.error(failures.join('\n'));
