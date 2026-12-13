@@ -28,6 +28,8 @@ import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
+import { planDay, planRoute } from './dayplan.ts';
+import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -660,6 +662,8 @@ async function onText(
   const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'day_plan') await replyMessage(replyToken, dayPlanMessage(await planDay(db, parsed.req, actor)), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'route') await reply(replyToken, routeText(await planRoute(db, parsed.names, actor, today)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
