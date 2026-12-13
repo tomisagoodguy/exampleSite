@@ -2,6 +2,7 @@
 import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
+import { dryText, encodeSwap, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
 import {
   isDone,
   isLocated,
@@ -823,4 +824,94 @@ export function lightUpMessage(view: LightUpView): Message {
     altText: clip(`🏮 點亮台灣 ${count}／${total}${next ? `，下一塊拼圖：${next.name}` : ''}`, ALT_MAX),
     contents: bubble(body, buttons.length ? buttons : [sayButton('🗺️ 去哪玩', '去哪玩', C.yellow)], 'mega'),
   };
+}
+
+// ───────────────────────── ☔ 雨天 B 計畫 ─────────────────────────
+
+/** 雨天卡片只列 B 計畫前幾站，卡片保持精簡 */
+const B_STOPS_MAX = 5;
+
+/** 一張雨天卡：會下雨多少、原本要去哪、雨停時段、要帶什麼、B 計畫的站、換不換的按鈕 */
+function rainBubble(r: RainCheck, size: string): Flex {
+  const { plan, forecast, dry, b, hours } = r;
+  const w = forecast!.day;
+  const { date } = plan;
+  const wind = w.gust >= 50 ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
+  const body: Flex[] = [
+    text(`☔ 明天 ${w.rainChance}% 會下雨，B 計畫在這`, { weight: 'bold', size: 'lg' }),
+    text(`原本：${plan.title}（${dayText(date)}・${plan.source === 'itinerary' ? '行程' : '推薦路線'}）`, { color: C.soft, margin: 'sm' }),
+    note(`🌧 ${plan.anchorLabel}一帶 9–18 點\n降雨 ${w.rainChance}%・約 ${Math.round(w.rainMm * 10) / 10} mm・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`),
+    text(dryText(dry, plan.outdoor[0]?.name), { margin: 'md' }),
+    text(rainPackLine(w), { margin: 'sm' }),
+    line,
+  ];
+
+  let eatAt: { lat: number; lng: number; name: string } = { ...plan.anchor, name: plan.anchorLabel };
+  if (b?.kind === 'guide') {
+    const c = b.candidate;
+    const g = c.guide;
+    const linked = g.stops.filter((s) => s.place);
+    const indoor = linked.filter((s) => s.place?.is_indoor === true).length;
+    const last = g.stops.map((s) => s.place).filter(isLocated).at(-1);
+    if (last) eatAt = last;
+    body.push(
+      text(`🏠 B 計畫：${g.title}`, { weight: 'bold', size: 'lg', margin: 'lg' }),
+      text(`${DURATION_TEXT[g.duration] ?? '一日'}・離原行程約 ${Math.max(1, Math.round(c.km))} 公里・室內 ${indoor}／${linked.length} 站`, { color: C.soft, margin: 'sm' }),
+      ...(c.wish.length ? [note(`📝 有你們想做清單的：${c.wish.join('、')}`, C.green)] : []),
+      ...g.stops.slice(0, B_STOPS_MAX).map((s, i) => stopRow(s, i, date, hours)),
+      ...(g.stops.length > B_STOPS_MAX ? [text(`…還有 ${g.stops.length - B_STOPS_MAX} 站，按「📖 詳細」看全部`, { size: 'xs', color: C.soft, margin: 'sm' })] : []),
+    );
+  } else if (b?.kind === 'places') {
+    body.push(text('🏠 B 計畫：附近的室內好去處', { weight: 'bold', size: 'lg', margin: 'lg' }));
+    for (const { place, km } of b.places) {
+      const open = openText(place, date, hours, null);
+      body.push(mapRow([
+        text(place.name, { weight: 'bold', size: 'md' }),
+        text([`離戶外站約 ${Math.max(0.1, km).toFixed(1)} 公里`, open.info].filter(Boolean).join('・'), { size: 'xs', color: C.soft, margin: 'xs' }),
+      ], mapUrl(place)));
+    }
+  } else {
+    body.push(note('附近 15 公里內沒找到室內為主的懶人包或地點，按「☔ 室內的」我再幫你找', C.coralBg));
+  }
+  body.push(line, hours.failure
+    ? text(`⚠️ ${hours.failure}，這次沒確認有沒有開`, { size: 'xs', color: C.coral, margin: 'lg' })
+    : text('天氣來自 Open-Meteo，營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }));
+
+  const swap = swapFor(r);
+  const eat = button('🍴 找吃的', {
+    s: 'eat', c: 'cafe', p: [Number(eatAt.lat.toFixed(5)), Number(eatAt.lng.toFixed(5))], n: clip(eatAt.name, NAME_MAX), d: date, o: 0,
+  }, C.sky);
+  const buttons = [
+    ...(swap ? [rawPostbackButton('📅 換成 B 計畫', encodeSwap(swap), C.yellow)] : []),
+    rawPostbackButton('☀️ 照原計畫', `rb:k:${w.rainChance}`, C.sky),
+    eat,
+    b?.kind === 'guide' ? button('📖 詳細', { s: 'info', g: b.candidate.guide.id }, C.sky) : sayButton('☔ 室內的', '室內的'),
+  ];
+  return bubble(body, buttons, size);
+}
+
+/** 會下雨又戶外為主的計畫才出卡片；一個計畫一張，多個左右滑。沒有就回 null */
+export function rainPlanMessage(checks: RainCheck[]): Message | null {
+  const wet = checks.filter((r) => needsPlanB(r)).slice(0, CAROUSEL_MAX);
+  if (!wet.length) return null;
+  const top = Math.max(...wet.map((r) => r.forecast!.day.rainChance));
+  return {
+    type: 'flex',
+    altText: clip(`☔ 明天 ${top}% 會下雨，「${wet[0].plan.title}」的 B 計畫在這`, ALT_MAX),
+    contents: wet.length === 1
+      ? rainBubble(wet[0], 'giga')
+      : { type: 'carousel', contents: wet.map((r) => rainBubble(r, 'mega')) },
+  };
+}
+
+/** 手動問「明天會下雨嗎」但不用換的：每個計畫一行 */
+export function rainStatusText(checks: RainCheck[], date: string): string {
+  const lines = checks.filter((r) => !needsPlanB(r)).map(({ plan, forecast, wet }) => {
+    if (!forecast) return `🌡 「${plan.title}」那邊的天氣查不到，出門前再看一下`;
+    const w = forecast.day;
+    if (wet) return `🌧 「${plan.title}」降雨 ${w.rainChance}%，不過大多在室內，照原計畫，${rainPackLine(w).replace('🎒 ', '')}`;
+    const icon = w.rainChance >= 30 ? '🌦' : '🌤';
+    return `${icon} 「${plan.title}」降雨 ${w.rainChance}%・體感 ${w.feelsMin}–${w.feelsMax}°C，照原計畫沒問題${w.rainChance >= 30 ? '，帶把傘以防萬一' : ''}`;
+  });
+  return [`明天 ${dayText(date)}`, ...lines].join('\n');
 }

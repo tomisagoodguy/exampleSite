@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -18,7 +18,8 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { ORIGIN } from './suggest.ts';
+import { ORIGIN, isWet, tomorrowDate } from './suggest.ts';
+import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
 import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
@@ -589,6 +590,44 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
   ]);
 }
 
+/** 手動打「明天會下雨嗎」／「B計畫」：當場檢查明天排好的出遊，只回給傳訊息的人，不記推播紀錄 */
+async function replyRainCheck(db: SupabaseClient, replyToken: string): Promise<void> {
+  const date = tomorrowDate(new Date());
+  const checks = await checkRain(db, date, todayInTaipei());
+  const card = rainPlanMessage(checks);
+  if (card) {
+    await replyMessage(replyToken, card);
+    return;
+  }
+  const ideas = [messageButton('☔ 室內的', '室內的'), messageButton('🎲 明天隨便挑', '明天隨便挑')];
+  if (checks.length) {
+    await reply(replyToken, rainStatusText(checks, date), ideas);
+    return;
+  }
+  const area = await fetchAreaForecast(ORIGIN, date);
+  const text = area
+    ? `明天 ${shortDate(date)} 還沒排出遊。士林一帶 9–18 點降雨 ${area.day.rainChance}%・體感 ${area.day.feelsMin}–${area.day.feelsMax}°C${isWet(area.day) ? '，想出門就挑室內的' : ''}`
+    : `明天 ${shortDate(date)} 還沒排出遊，天氣也暫時查不到，晚點再問我`;
+  await reply(replyToken, text, ideas);
+}
+
+/** 雨天卡片的按鈕：rb:k 照原計畫、rb:s 換成 B 計畫（rain.ts swapToPlanB） */
+async function onRainPostback(replyToken: string, actor: string, raw: string): Promise<void> {
+  const keep = /^rb:k(?::(\d{1,3}))?$/.exec(raw);
+  if (keep) {
+    await reply(replyToken, `☀️ 好，照原計畫！${keep[1] ? `明天降雨 ${keep[1]}%，` : ''}記得帶傘，雨大就先躲進附近的店`);
+    return;
+  }
+  const swap = decodeSwap(raw);
+  if (!swap) return;
+  try {
+    await reply(replyToken, await swapToPlanB(dbFor(actor), passphrase(), swap, todayInTaipei()), [messageButton('🍴 找吃的', '找吃的')]);
+  } catch (err) {
+    console.error('[line-webhook] 換成 B 計畫失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '沒換成功，等一下再按一次，或到網頁行程手動調整');
+  }
+}
+
 async function replyWish(replyToken: string, res: WishReply): Promise<void> {
   await reply(replyToken, res.text, res.buttons.map((b) => button(b.label, b.data)));
 }
@@ -618,6 +657,7 @@ async function onText(
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
+  if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
   }
@@ -650,6 +690,10 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 }
 
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
+  if (raw.startsWith('rb:')) {
+    await onRainPostback(replyToken, actor, raw);
+    return;
+  }
   if (raw.startsWith('fb:')) {
     const match = /^fb:(\d+):(loved|ok|meh|skipped)$/.exec(raw);
     if (!match) return;
@@ -1174,6 +1218,154 @@ async function markFeedbackAsked(db: SupabaseClient, pass: string, logIds: numbe
   }
 }
 
+const RAIN_JOB = 'line-rain-check';
+
+/** 推播後記下「這天、這個計畫、這個人」推過了；失敗只記 log（最壞是補跑時再推一次） */
+async function recordRainCheck(db: SupabaseClient, pass: string, r: RainCheck, person: string): Promise<void> {
+  try {
+    const { error } = await db.rpc('dating_map_rain_check_record', {
+      p_passphrase: pass,
+      p_target_date: r.plan.date,
+      p_plan_key: r.plan.key,
+      p_person: person,
+      p_rain_chance: r.forecast?.day.rainChance ?? null,
+      p_b_guide_id: r.b?.kind === 'guide' ? r.b.candidate.guide.id : null,
+    });
+    if (error) console.error('[line-webhook] 雨天推播紀錄失敗', error.message);
+  } catch (err) {
+    console.error('[line-webhook] 雨天推播紀錄例外', err instanceof Error ? err.message : 'unknown');
+  }
+}
+
+const rainSummary = (r: RainCheck) => ({
+  plan: r.plan.key,
+  title: r.plan.title,
+  rainChance: r.forecast?.day.rainChance ?? null,
+  wet: r.wet,
+  mostlyOutdoor: r.mostlyOutdoor,
+  dry: r.dry,
+  b: r.b?.kind === 'guide' ? r.b.candidate.guide.title : r.b?.places.map((p) => p.place.name) ?? null,
+});
+
+/**
+ * 每天 20:30（台北）由 pg_cron 呼叫：明天有排出遊、會下雨又戶外為主，就推 B 計畫給 rain_check_recipients（沒設只推阿康）。
+ * 同一天、同一個計畫、同一個人只推一次（dating_map_rain_checks）。21:30 帶 retry: true 再呼叫一次：今晚第一次成功就直接結束。
+ * dryRun: true 不推也不記，只請 LINE 驗卡片格式
+ */
+async function handleRainCheck(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 雨天檢查所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+  let body: { retry?: unknown; dryRun?: unknown } = {};
+  try {
+    body = ((await req.json()) ?? {}) as typeof body;
+  } catch {
+    body = {};
+  }
+
+  const pass = passphrase();
+  const db = dbFor('雨天檢查');
+  const now = new Date();
+  const today = todayInTaipei(now);
+  const date = tomorrowDate(now);
+
+  if (body.retry === true) {
+    const since = new Date(`${today}T00:00:00+08:00`).toISOString();
+    const { data, error } = await db
+      .from('dating_map_job_runs')
+      .select('ok')
+      .eq('job', RAIN_JOB)
+      .gte('ran_at', since)
+      .order('ran_at', { ascending: false })
+      .limit(1);
+    if (error) console.error('[line-webhook] 讀雨天檢查紀錄失敗', error.message);
+    if ((data as { ok: boolean }[] | null)?.[0]?.ok === true) return jsonResponse({ skipped: 'already-done' });
+  }
+
+  try {
+    const { data: doneRows, error: doneError } = await db
+      .from('dating_map_rain_checks')
+      .select('plan_key,person')
+      .eq('target_date', date);
+    // 讀不到推播紀錄就不推，免得重複推
+    if (doneError) throw doneError;
+    const done = new Set(((doneRows ?? []) as { plan_key: string; person: string }[]).map((r) => `${r.plan_key}|${r.person}`));
+
+    const checks = await checkRain(db, date, today);
+    const wet = checks.filter(needsPlanB);
+    // 天氣查不到的計畫算失敗，21:30 補跑時再查一次
+    const noWeather = checks.filter((r) => !r.forecast).map((r) => `「${r.plan.title}」天氣查不到`);
+    const names = await rainRecipients(db);
+    const members = Object.entries(loadUsers());
+    const targets = names.flatMap((name) => {
+      const userId = members.find(([, n]) => n === name)?.[0];
+      return userId ? [{ name, userId }] : [];
+    });
+    const failed = [...noWeather, ...names.filter((n) => !targets.some((t) => t.name === n)).map((n) => `${n}:不在 LINE_USER_MAP`)];
+    const send = (path: string, payload: unknown) =>
+      fetch(`https://api.line.me/v2/bot/message/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+
+    if (body.dryRun === true) {
+      const message = rainPlanMessage(wet);
+      const res = message ? await send('validate/push', { messages: [message] }) : null;
+      return jsonResponse({
+        date,
+        plans: checks.map(rainSummary),
+        valid: res ? res.ok : null,
+        detail: res && !res.ok ? await res.text() : null,
+      });
+    }
+
+    const sent: string[] = [];
+    for (const target of targets) {
+      const todo = wet.filter((r) => !done.has(`${r.plan.key}|${target.name}`));
+      const message = rainPlanMessage(todo);
+      if (!message) continue;
+      try {
+        const res = await send('push', { to: target.userId, messages: [message] });
+        if (!res.ok) {
+          console.error('[line-webhook] 雨天推播失敗', target.name, res.status, await res.text());
+          failed.push(`${target.name}:HTTP ${res.status}`);
+          continue;
+        }
+        sent.push(target.name);
+        for (const r of todo) await recordRainCheck(db, pass, r, target.name);
+      } catch (err) {
+        failed.push(`${target.name}:${err instanceof Error ? err.message : 'unknown'}`);
+      }
+    }
+
+    const day = shortDate(date);
+    const detail = failed.length
+      ? `${failed.join('、')}（21:30 補推）`
+      : !checks.length
+        ? `${day} 沒有排出遊`
+        : !wet.length
+          ? `${day} ${checks.length} 個計畫不用 B 計畫`
+          : sent.length
+            ? `${day} ${wet.length} 個計畫會下雨，已推給 ${sent.join('、')}`
+            : `${day} ${wet.length} 個計畫會下雨，之前已推過`;
+    await reportJobRun(db, pass, RAIN_JOB, !failed.length, detail);
+    return jsonResponse({ date, plans: checks.map(rainSummary), sent, failed }, failed.length ? 502 : 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 雨天檢查失敗', msg);
+    await reportJobRun(db, pass, RAIN_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
 async function handleRemind(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
@@ -1300,6 +1492,7 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/feedback-ask')) return handleFeedbackAsk(req);
   if (pathname.endsWith('/freshness')) return handleFreshness(req);
   if (pathname.endsWith('/health-check')) return handleHealthCheck(req);
+  if (pathname.endsWith('/rain-check')) return handleRainCheck(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');
