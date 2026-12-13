@@ -40,6 +40,12 @@ adventure-map 的 pg_cron 已有三個排程以 `net.http_post` 呼叫 webhook�
 
 新增 pg_cron `line-outing-feedback`（`0 2 * * 1`，UTC＝台灣週一 10:00），照 `line-reminder-morning` 的寫法以 Vault `line_reminder_key` 帶 `x-reminder-key` 呼叫 `line-webhook/feedback-ask`。選這個而不是雲端排程：只是查表加推播，不需要 Claude，pg_cron 不吃用量、不會因為用完而沒跑。選人、去重、最多 3 條的邏輯放在 RPC `dating_map_outing_feedback_due(p_today date)`，回傳 `person, log_id, guide_id, title, target_date, kind`，webhook 只負責排卡片與推播。
 
+### 週一詢問推不出去時，週二到週四自動補問
+
+使用者要求排程遇到用量用完時，有用量後要自動補上。週一詢問不用 Claude，但 LINE 推播有每月則數上限，也可能暫時故障。`dating_map_outing_log` 加 `asked_at`，推播成功後由 RPC `dating_map_outing_feedback_asked` 標記；`dating_map_outing_feedback_due` 跳過同週末同懶人包已標記的列。pg_cron 改成 `0 2 * * 1-4`，週二到週四只會推出上次沒推出去的；週二到週四 `p_today` 仍在同一週，「上週六日」不變。替代方案是 webhook 自己排隊重送，但 pg_cron 已經每天跑，多三次查詢比較簡單。每次執行都寫 `dating_map_job_runs`，連續失敗時健康檢查會通知。
+
+每週去哪玩雲端排程吃 Claude 用量：cron 改成週四到週六每天 08:07、20:07，開頭先查信（做完就略過），再查 3 天內有沒有 `weekly` 推薦紀錄（有紀錄但沒信＝推播後用量用完，只補寄信，避免重複推播與重複寫入）。
+
 ### 喜好分數用 view 即時算
 
 `dating_map_taste` 是 view（`security_invoker = true`，讀取同樣要密碼）。資料量小（推薦紀錄一週幾十筆、地點一千多筆），即時算不需要排程或快取表，也不會有「快取沒更新」的問題。正規化用 `raw / (abs(raw) + 5)`：單一訊號不會讓分數衝太高，訊號越多越接近 ±1。

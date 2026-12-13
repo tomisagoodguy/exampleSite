@@ -16,6 +16,9 @@ create table if not exists public.dating_map_outing_log (
   feedback_at timestamptz
 );
 
+-- 已成功推出回饋詢問的時間；週一推播失敗（例如 LINE 用量用完）就維持 null，週二到週四的補問會再推
+alter table public.dating_map_outing_log add column if not exists asked_at timestamptz;
+
 create index if not exists dating_map_outing_log_target_person_idx
   on public.dating_map_outing_log (target_date, person);
 
@@ -163,7 +166,8 @@ $$;
 revoke all on function public.dating_map_outing_feedback(text, bigint, text, text) from public;
 grant execute on function public.dating_map_outing_feedback(text, bigint, text, text) to anon, authenticated;
 
--- 4. 查詢週一要問哪些推薦（上週六日、未回饋、排除被換掉的、同懶人包只問一次、每人最多 3 條、weekly 優先）
+-- 4. 查詢週一要問哪些推薦（上週六日、未回饋、未問過、排除被換掉的、同懶人包只問一次、每人最多 3 條、weekly 優先）
+--    週二到週四補問時 p_today 仍落在同一週，「上週六日」不變；已推出過的（asked_at 有值）不再問
 create or replace function public.dating_map_outing_feedback_due(
   p_passphrase text,
   p_today date default (now() at time zone 'Asia/Taipei')::date
@@ -208,6 +212,10 @@ begin
     select wl.id, wl.person, wl.guide_id, wl.target_date, wl.kind
     from weekend_logs wl
     where wl.feedback is null
+      and not exists (
+        select 1 from weekend_logs a
+        where a.person = wl.person and a.guide_id = wl.guide_id and a.asked_at is not null
+      )
       and not exists (
         select 1 from answered_guides ag
         where ag.person = wl.person and ag.guide_id = wl.guide_id
@@ -255,6 +263,35 @@ $$;
 
 revoke all on function public.dating_map_outing_feedback_due(text, date) from public;
 grant execute on function public.dating_map_outing_feedback_due(text, date) to anon, authenticated;
+
+-- 4b. 回饋詢問推出成功後標記已問，補問時跳過；回傳這次標記的列數
+create or replace function public.dating_map_outing_feedback_asked(
+  p_passphrase text,
+  p_log_ids bigint[]
+)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public', 'extensions'
+as $$
+declare
+  v_count integer;
+begin
+  if not public.dating_map_check_passphrase(p_passphrase) then
+    raise exception '密碼錯誤';
+  end if;
+
+  update public.dating_map_outing_log l
+  set asked_at = now()
+  where l.id = any(coalesce(p_log_ids, array[]::bigint[]))
+    and l.asked_at is null;
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+
+revoke all on function public.dating_map_outing_feedback_asked(text, bigint[]) from public;
+grant execute on function public.dating_map_outing_feedback_asked(text, bigint[]) to anon, authenticated;
 
 -- 5. 喜好分數 view（security_invoker，即時從回饋、換一個、小黃按讚、去過地點算 12 個 key 的 raw 與 weight）
 create or replace view public.dating_map_taste
@@ -441,6 +478,8 @@ revoke all on function public.dating_map_budget_status(text, date) from public;
 grant execute on function public.dating_map_budget_status(text, date) to anon, authenticated;
 
 -- 8. 週一 10:00（台北時間 ＝ UTC 週一 02:00）自動詢問上週末推薦回饋
+--    週二到週四同一時間補問：週一推播失敗（LINE 用量用完、暫時故障）的，有用量時自動補上；
+--    已推出過的有 asked_at，不會重複問，沒有待問的人不送
 -- 取消排程：select cron.unschedule('line-outing-feedback');
 do $$
 begin
@@ -451,7 +490,7 @@ end $$;
 
 select cron.schedule(
   'line-outing-feedback',
-  '0 2 * * 1',
+  '0 2 * * 1-4',
   $$
   select net.http_post(
     url := 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook/feedback-ask',
