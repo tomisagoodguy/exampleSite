@@ -136,7 +136,7 @@ const COMMANDS: Record<string, Parsed> = {
   還沒去過哪: { type: 'light_up' },
   還沒去過哪裡: { type: 'light_up' },
   '還沒去過哪?': { type: 'light_up' },
-  還沒去過哪？: { type: 'light_up' },
+  '還沒去過哪？': { type: 'light_up' },
   // ☔ 雨天 B 計畫：當場檢查明天排好的出遊（rain.ts）
   明天會下雨嗎: { type: 'rain_check' },
   '明天會下雨嗎?': { type: 'rain_check' },
