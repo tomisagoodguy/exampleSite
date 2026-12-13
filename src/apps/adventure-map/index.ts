@@ -60,7 +60,8 @@ import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
-import { renderOccasionCard, occasionKinds } from './occasions';
+import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import type { RainPlanOptions } from './rainplan';
 import {
   fetchPlaces,
   fetchEvents,
@@ -211,6 +212,7 @@ class DatingMapApp {
   private wantedEventSort: EventSort = 'default';
   private pendingOrigin: Promise<LatLng | null> | null = null;
   private guides: Guide[] = [];
+  private rainPlanModule: Promise<typeof import('./rainplan') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
@@ -657,6 +659,7 @@ class DatingMapApp {
       onShare: (p) => this.sharePlace(p),
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
+    this.renderRainPlan();
     setOccasionKinds(occasionKinds(this.occasions));
     renderGuides(
       this.filterGuides(),
@@ -1333,6 +1336,35 @@ class DatingMapApp {
       console.warn('讀取景點故事失敗，先不顯示故事', err);
       setStories([], []);
     }
+  }
+
+  /** 🧭 行程 7 天內有排的日子才載入 rainplan.ts：每天一列天氣，會下雨的多「☔ 雨天備案」；天氣查完模組自己重畫那幾列 */
+  private renderRainPlan() {
+    const today = todayTaipei();
+    const last = new Date(Date.parse(`${today}T00:00:00Z`) + 6 * 86_400_000).toISOString().slice(0, 10);
+    const upcoming = this.allPlaces.some(
+      (p) => (p.status === 'confirmed' || p.status === 'done') && p.visit_date != null && p.visit_date >= today && p.visit_date <= last
+    );
+    if (!upcoming) return;
+    this.rainPlanModule ??= import('./rainplan').catch(chunkFailed);
+    const options: RainPlanOptions = {
+      places: this.allPlaces,
+      guides: this.guides,
+      onPickGuide: (id) => {
+        this.currentGuideFilter = GUIDE_FILTER_ALL;
+        clearGuideMapFilter();
+        this.renderAll();
+        // 按鈕帶 data-goto-tab，分頁在這個 click 冒泡到外層時才切過去
+        requestAnimationFrame(() => focusGuide(id));
+      },
+    };
+    void this.rainPlanModule.then((mod) => {
+      if (!mod) {
+        this.rainPlanModule = null;
+        return;
+      }
+      mod.renderDayWeather(options);
+    });
   }
 
   /** 懶人包分頁頂部的節慶＋天氣卡；天氣查完只重畫這張卡 */
