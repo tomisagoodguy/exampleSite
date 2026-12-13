@@ -14,7 +14,7 @@
 ## 3. LINE
 
 - [x] 3.1 依「LINE 端在 toCandidates 判斷節慶並在排序加權」修改 supabase/functions/line-webhook/suggest.ts，完成 Requirement: Occasion-limited candidates in LINE suggestions 與 Requirement: Occasion boost in ranking：`GUIDE_SELECT` 加 `occasions`、新增 `fetchOccasions(db, dates)`、`toCandidates` 只在目標日期有有效節慶時收有標記的路線並略過季節篩選、讀不到節慶表時排除有標記的路線、`Candidate.occasions`、`sampleCandidates` 排序加 `OCCASION_BOOST = 1.5`，天氣排除照舊。驗證：scratchpad 腳本以 `npx tsx` 呼叫 `toCandidates`（7 月日期時標 xmas 的路線不在結果、2027-02-20 時標 sakura 且 seasons=spring 的路線在結果）與 `sampleCandidates`（random 固定 0，spec 範例 A 節慶 1.5、B 清單 1.0、C 按讚 0.15 排成 A、B、C） [after: 1.2]
-- [ ] 3.2 完成 Requirement: Occasion badge on suggestion cards：`Plan` 帶出卡片日期有效的節慶，supabase/functions/line-webhook/cards.ts 在標題上方顯示「🎄 聖誕限定」「🌸 櫻花季」，`planFor`（每週推播 picks）同樣生效；以 `deploy_edge_function` 部署到舊專案 `zvomerdcsxvuymnpuvxk` 的 `line-webhook`。驗證：部署成功；`push` 以 `dryRun: true` 帶一條標 xmas 的路線與 2026-12-19，回傳的卡片 JSON 含「🎄 聖誕限定」 [after: 3.1]
+- [x] 3.2 完成 Requirement: Occasion badge on suggestion cards：`Plan` 帶出卡片日期有效的節慶，supabase/functions/line-webhook/cards.ts 在標題上方顯示「🎄 聖誕限定」「🌸 櫻花季」，`planFor`（每週推播 picks）同樣生效；以 `deploy_edge_function` 部署到舊專案 `zvomerdcsxvuymnpuvxk` 的 `line-webhook`。驗證：部署成功；`push` 以 `dryRun: true` 帶一條標 xmas 的路線與 2026-12-19，回傳的卡片 JSON 含「🎄 聖誕限定」 [after: 3.1]
 
 ## 4. 每週排程與文件
 
