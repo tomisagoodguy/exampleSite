@@ -2,6 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
+import { displayName, guideFeatures, normalizeRows, personGuideTaste, tasteHintLine, type TastePersonRow } from './taste.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
 export type SuggestWhen = 'tmr' | 'wknd';
@@ -195,6 +196,10 @@ const DONE_PENALTY = 0.5;
 const DISTANCE_PENALTY = 0.3;
 /** 喜好分數加權（小於想做清單 1 與節慶 1.5）；guideTaste 介於 -1 到 1，最多影響 ±0.5（約 0.6–1.65 倍機率） */
 export const TASTE_BOOST = 0.5;
+/** 寶寶個人喜好（偏好偵探 dating_map_taste_person）的額外加權，比兩人合計的 TASTE_BOOST 小；personGuideTaste 介於 -1 到 1 */
+export const PERSON_TASTE_BOOST = 0.3;
+/** 偏好偵探看誰的喜好：寶寶（資料裡的身分名） */
+export const DETECTIVE_PERSON = '小黃';
 /** 省錢月份對便宜路線的加權（小於想做清單 1，約 2.2 倍機率） */
 export const THRIFTY_BOOST = 0.8;
 export const THRIFTY_BADGE = '💸 這個月省一點';
@@ -458,6 +463,8 @@ export interface RankingContext {
   thrifty?: boolean;
   /** 懶人包 id → 距離上次推給發話者幾天（小數）；沒推過的不在裡面 */
   recent?: ReadonlyMap<number, number>;
+  /** 寶寶個人喜好 key → weight（偏好偵探）；讀不到是空 Map */
+  personTaste?: ReadonlyMap<string, number>;
 }
 
 /** 懶人包喜好分數：各站地點去重分類與懶人包場景的平均 weight；view 裡沒有的 key 當 0 */
@@ -493,16 +500,18 @@ export function recentPenalty(ageDays: number | undefined): number {
   return RECENT_PENALTY * Math.max(0, 1 - Math.max(0, ageDays) / RECENT_DAYS);
 }
 
-/** 偏好分數：按讚、想做清單、節慶期間、喜好分數與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
+/** 偏好分數：按讚、想做清單、節慶期間、喜好分數（兩人合計＋寶寶個人）與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
 export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: RankingContext): number {
   const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
   const tasteTerm = ctx?.taste?.size ? TASTE_BOOST * guideTaste(c.guide, ctx.taste) : 0;
   const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
+  const personTerm = ctx?.personTaste?.size ? PERSON_TASTE_BOOST * personGuideTaste(guideFeatures(c.guide), ctx.personTaste) : 0;
   return (
     (c.liked ? LIKED_BOOST : 0) +
     (c.wish.length ? WISH_BOOST : 0) +
     (c.occasions.length ? OCCASION_BOOST : 0) +
     tasteTerm +
+    personTerm +
     thriftyTerm -
     c.doneShare * DONE_PENALTY -
     distPenalty -
@@ -753,6 +762,8 @@ export interface Plan {
   badges?: string[];
   /** 📖 景點故事；讀不到是 null，卡片就不放故事 */
   stories?: GuideStories | null;
+  /** 偏好偵探線索夠時的一行，例如「🕵️ 寶寶最近偏好：⛰️ 山・☕ 咖啡甜點」 */
+  tasteHint?: string;
 }
 
 /** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
@@ -849,6 +860,24 @@ export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number
   }
 }
 
+/** 讀取寶寶的個人喜好（偏好偵探 view）；失敗或 view 還沒建時回空陣列，排序與卡片不受影響 */
+async function fetchPersonTaste(db: SupabaseClient, person: string): Promise<TastePersonRow[]> {
+  try {
+    const { data, error } = await db
+      .from('dating_map_taste_person')
+      .select('key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence')
+      .eq('person', person);
+    if (error) {
+      console.error('[line-webhook] 個人喜好查詢失敗', error.message);
+      return [];
+    }
+    return normalizeRows(data);
+  } catch (err) {
+    console.error('[line-webhook] 個人喜好查詢例外', err instanceof Error ? err.message : 'unknown');
+    return [];
+  }
+}
+
 /** 讀取本月是否進入省錢模式；失敗時當非省錢，推薦照常 */
 async function fetchThrifty(db: SupabaseClient, today: string): Promise<boolean> {
   const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
@@ -913,13 +942,15 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
   const today = taipeiToday(now);
-  const [guides, occasions, taste, thrifty, recent] = await Promise.all([
+  const [guides, occasions, taste, thrifty, recent, personRows] = await Promise.all([
     fetchGuides(db),
     fetchOccasions(db, dates),
     fetchTaste(db),
     fetchThrifty(db, today),
     fetchRecent(db, req.person, now),
+    fetchPersonTaste(db, DETECTIVE_PERSON),
   ]);
+  const personTaste = new Map(personRows.map((r) => [r.key, r.weight]));
   const { candidates: all, originLabel, originNotice } = resolveCandidates(
     guides,
     MONTH_SEASON[Number(dates[0].slice(5, 7)) - 1],
@@ -928,7 +959,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const rankCtx: RankingContext = { taste, thrifty, recent };
+  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste };
   const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, today);
@@ -949,8 +980,9 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     ...(thrifty && isCheapGuide(picked.candidate.guide) ? [THRIFTY_BADGE] : []),
   ];
   const finalNotice = [originNotice, note].filter(Boolean).join('；') || null;
+  const tasteHint = tasteHintLine(personRows, displayName(DETECTIVE_PERSON), guideFeatures(picked.candidate.guide)) ?? undefined;
   const [backup, stories] = await Promise.all([fetchBackup(db, picked, hours), fetchGuideStories(db, picked.candidate.guide)]);
-  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories };
+  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, ...(tasteHint ? { tasteHint } : {}) };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -1036,6 +1068,14 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     const [backup, stories] = await Promise.all([fetchBackup(db, option, hours), fetchGuideStories(db, candidate.guide)]);
     return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories };
   }));
+}
+
+/** 偏好偵探二選一的題庫：一日／半日、不是多日旅行或離島、也不是要申請或有危險的路線（不看季節，只問口味） */
+export async function fetchGamePool(db: SupabaseClient): Promise<GuideRow[]> {
+  const guides = await fetchGuides(db, { mode: 'day' });
+  return guides.filter(
+    (g) => !g.trip_key && g.region !== 'islands' && g.stops.length > 0 && !NOT_CASUAL.test(guideRiskText(g))
+  );
 }
 
 export async function fetchGuide(db: SupabaseClient, id: number): Promise<GuideRow | null> {

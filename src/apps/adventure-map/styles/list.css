@@ -4597,6 +4597,95 @@ button.adv-ach-place small {
   font-weight: 400;
 }
 
+/* 懶人包分頁頂部的「🕵️ 寶寶偏好偵探」卡（taste.ts renderTasteCard，動態載入） */
+.adv-taste-mount[hidden] {
+  display: none;
+}
+
+.adv-taste {
+  display: grid;
+  gap: 6px;
+  margin: 0 2px 12px;
+  padding: 12px 14px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-taste-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adv-taste-title {
+  font-family: var(--adv-font);
+  font-size: 1rem;
+  color: var(--adv-ink);
+}
+
+.adv-taste-conf {
+  padding: 1px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.82rem;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.adv-taste-meta,
+.adv-taste-lines,
+.adv-taste-thin,
+.adv-taste-hint {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--adv-ink);
+}
+
+.adv-taste-meta {
+  color: var(--adv-muted);
+  font-size: 0.8rem;
+}
+
+.adv-taste-hint {
+  padding-top: 6px;
+  border-top: 2px dashed var(--adv-line);
+  color: var(--adv-muted);
+}
+
+.adv-taste-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-taste-trait {
+  display: grid;
+  gap: 1px;
+  padding: 4px 10px;
+  border: 2px solid var(--adv-line);
+  border-radius: 12px;
+  background: var(--adv-paper);
+}
+
+.adv-taste-trait__label {
+  font-family: var(--adv-font);
+  font-size: 0.92rem;
+  color: var(--adv-ink);
+}
+
+.adv-taste-trait__ev {
+  font-size: 0.74rem;
+  color: var(--adv-muted);
+}
+
 /* 懶人包分頁頂部的節慶＋天氣卡（occasions.ts renderOccasionCard） */
 .adv-occasion-mount[hidden] {
   display: none;

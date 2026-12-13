@@ -18,7 +18,7 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { ORIGIN, isWet, tomorrowDate } from './suggest.ts';
+import { DETECTIVE_PERSON, ORIGIN, isWet, tomorrowDate } from './suggest.ts';
 import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
@@ -27,6 +27,7 @@ import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderS
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
+import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -628,6 +629,10 @@ async function onRainPostback(replyToken: string, actor: string, raw: string): P
   }
 }
 
+async function replyDetective(replyToken: string, res: DetectiveReply): Promise<void> {
+  await replyMessage(replyToken, res.message, res.say.map((b) => messageButton(b.label, b.text)));
+}
+
 async function replyWish(replyToken: string, res: WishReply): Promise<void> {
   await reply(replyToken, res.text, res.buttons.map((b) => button(b.label, b.data)));
 }
@@ -658,6 +663,10 @@ async function onText(
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
+  if (parsed.type === 'duel') await replyDetective(replyToken, await startDuel(db, actor));
+  if (parsed.type === 'taste_report') {
+    await replyDetective(replyToken, await tasteReport(db, parsed.who === 'baby' ? DETECTIVE_PERSON : actor, actor));
+  }
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
   }
@@ -725,6 +734,11 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
       console.error('[line-webhook] 記活動反應失敗', err instanceof Error ? err.message : JSON.stringify(err));
       await reply(replyToken, '沒記到，等一下再按一次');
     }
+    return;
+  }
+  if (isDuelData(raw)) {
+    const res = await answerDuel(dbFor(actor), passphrase(), actor, raw);
+    if (res) await replyDetective(replyToken, res);
     return;
   }
   const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
