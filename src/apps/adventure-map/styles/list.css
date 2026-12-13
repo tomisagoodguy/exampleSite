@@ -1380,6 +1380,31 @@ body.adv-tripmap-open {
   display: none;
 }
 
+.adv-island-alert {
+  color: #b45309;
+}
+
+.adv-island-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.adv-island-link {
+  padding: 2px 10px;
+  border: 1.5px solid var(--adv-ink);
+  border-radius: 999px;
+  color: var(--adv-ink);
+  font-size: 0.75rem;
+  text-decoration: none;
+  transition: transform 0.2s;
+}
+
+.adv-island-link:hover {
+  transform: scale(1.04);
+}
+
 .adv-region-head {
   display: flex;
   justify-content: space-between;

@@ -58,6 +58,14 @@ export interface RegionInfo {
 }
 
 /** 選了地區篩選時頂部顯示的介紹卡；離島的船班航班隨季節變動，文字只寫大方向 */
+/** 離島出發前要查的官方來源；船班航班每日變動，這裡只放入口連結，不寫死班次 */
+export const ISLAND_TRANSPORT_LINKS: { label: string; url: string }[] = [
+  { label: '🌤️ 中央氣象署', url: 'https://www.cwa.gov.tw/' },
+  { label: '⚓ 台灣港務公司', url: 'https://www.twport.com.tw/' },
+  { label: '✈️ 民航局', url: 'https://www.caa.gov.tw/' },
+  { label: '🔎 今日船班停航', url: 'https://www.google.com/search?q=%E9%9B%A2%E5%B3%B6+%E4%BB%8A%E6%97%A5+%E8%88%B9%E7%8F%AD+%E5%81%9C%E8%88%AA' },
+];
+
 export const REGION_INFO: Record<Region, RegionInfo> = {
   north: {
     emoji: '🏙️',

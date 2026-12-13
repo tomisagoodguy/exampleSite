@@ -11,6 +11,7 @@ import {
   ACHIEVEMENT_BOOKS,
   AchievementBook,
   REGION_INFO,
+  ISLAND_TRANSPORT_LINKS,
   IDEA_TIER,
   IdeaTier,
   ideaTier,
@@ -126,6 +127,17 @@ export function renderAttrBar(
   });
 }
 
+/** 離島停航風險提示：風浪大或颱風時船班航班會停，出發前一天與當天都要查官方來源 */
+function islandAlertHTML(): string {
+  const links = ISLAND_TRANSPORT_LINKS
+    .map(l => `<a class="adv-island-link" href="${l.url}" target="_blank" rel="noopener noreferrer">${l.label}</a>`)
+    .join('');
+  return `
+    <div class="adv-region-row adv-island-alert">⚠️ 風浪、颱風、東北季風（約 10～3 月）常讓船班航班停駛，出發前一天與當天都要確認，行程留一天彈性。</div>
+    <div class="adv-island-links">${links}</div>
+  `;
+}
+
 /** 選了某個地區時，在篩選列下方介紹這區：一句話、代表美食、交通，加上你們在這區的進度 */
 export function renderRegionCard(allPlaces: PlaceEntry[], region: Region | 'all') {
   const mount = document.getElementById('adv-region-mount');
@@ -149,6 +161,7 @@ export function renderRegionCard(allPlaces: PlaceEntry[], region: Region | 'all'
     <div class="adv-region-tagline">${info.tagline}</div>
     <div class="adv-region-row">🍜 ${info.foods.join('、')}</div>
     <div class="adv-region-row">🚆 ${info.transport}</div>
+    ${region === 'islands' ? islandAlertHTML() : ''}
   `;
 }
 
