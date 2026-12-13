@@ -4224,9 +4224,15 @@ button.adv-ach-place small {
   background: var(--adv-water);
 }
 
-.adv-occ-when {
+.adv-occ-when,
+.adv-occ-sep {
   font-size: 0.88rem;
   color: var(--adv-coral-deep);
+}
+
+/* 與標籤、倒數之間的 gap 合起來太寬，往回收 */
+.adv-occ-sep {
+  margin: 0 -4px;
 }
 
 .adv-occ-guides {

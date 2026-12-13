@@ -965,8 +965,9 @@ async function handlePush(req: Request): Promise<Response> {
     if (picks) cards = await weeklyMessage(pushDb, picks);
     if (includeEvents) eventCards = await weeklyEventsMessage(pushDb);
   } catch (err) {
-    console.error('[line-webhook] 推薦卡片失敗', err instanceof Error ? err.message : JSON.stringify(err));
-    return jsonResponse({ error: 'cards' }, 422);
+    const detail = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 推薦卡片失敗', detail);
+    return jsonResponse({ error: 'cards', detail }, 422);
   }
   const messages: Message[] = [
     { type: 'text', text },

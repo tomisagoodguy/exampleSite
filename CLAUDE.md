@@ -169,7 +169,8 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **同一天給兩條路線挑**：拆成兩條懶人包，標題寫「Day 3 路線 A：…」「Day 3 路線 B：…」（`data.ts` `guideDay()` 解析），卡片標「第 3／3 天・路線 A」，行程地圖各畫一條線、按鈕是「Day 3 A／B」；標題沒寫 `Day N` 的照 `sort_order` 第幾條算
 - **節慶時令表 `dating_map_occasions`**（2026-12-13 起，SQL 在 `supabase/sql/dating_map_occasions.sql`）：一個節慶每年一列（`key`、`label`、`emoji`、`kind` = `festival` 節日／`bloom` 花季、`start_date`、`end_date`、`lead_days`），推薦期間＝`start_date − lead_days` 到 `end_date`。目前有 `newyear`／`valentine`／`xmas`／`lantern`／`dragonboat`／`midautumn`（節日提前 21 天）與 `sakura`／`tung`／`firefly`／`silvergrass`／`maple`（花季提前 7 天，日期是北部估計值），資料寫到 2030 年；農曆節日直接寫每年日期，**2031 年起要用 SQL 補新的一年**。讀取要密碼，沒接 Realtime
   - 懶人包 `occasions text[]`（元素是節慶 `key`）：**有標的只在節慶推薦期間推**（LINE 與每週推薦），所以只標「路線重點就是這個節慶」的，平常也能走的別標。網頁修改表單可勾選，寫入走 `dating_map_set_guide_occasions`（未知 key 拒絕），沒改 `dating_map_save_guide` 的簽章
-  - 懶人包分頁頂部「節慶＋天氣卡」（`occasions.ts` `renderOccasionCard`，`#adv-occasion-mount`）：推薦期間的節慶倒數＋最多 3 條路線、這週末士林的 open-meteo 天氣（模組內快取 1 小時）；降雨機率 ≥ 60 時室內為主的排前，另列「☔ 下雨也能去」。點路線會清篩選、捲到並展開。篩選列最後一組是節慶按鈕（只列有路線標的）
+  - 懶人包分頁頂部「節慶＋天氣卡」（`occasions.ts` `renderOccasionCard`，`#adv-occasion-mount`）：推薦期間的節慶倒數＋最多 3 條路線、這週末士林的 open-meteo 天氣（模組內快取 1 小時）；降雨機率 ≥ 60 時室內為主的排前，另列「☔ 下雨也能去」。點路線會清篩選、捲到並展開。篩選列最後一組是節慶按鈕（只列有路線標的）；另有「☔ 雨天也能走」（`GuideFilter.rain`），只留室內為主的路線（`occasions.ts` `isIndoorMajority`：有連地點的站至少一半 `is_indoor`）
+  - LINE 推播指定的路線（`planFor`）不在節慶推薦期間時直接丟錯，`push` 回 422 並在 `detail` 寫明哪條、哪天；即時推薦也只把節慶路線排在期間內的那天（`occasionDateOk`），加權和卡片標籤才一致
 - 加入 14 天內的懶人包卡片標「🆕 新的・M/D 加入」並排到最前面（`ui.ts` `GUIDE_NEW_DAYS`，依 `created_at`）
 - 懶人包篩選列是季節｜場景｜天數放在同一列（`ui.ts` `renderGuideFilterBar`），三組可疊加，再點一次已選的按鈕即取消。手機橫捲；桌面 ≥900px 改換行（`list.css` 與 `#adv-idea-tiers` 同一條 media query），橫捲會把頭尾按鈕截一半、看起來像跑版
 - 圖卡上「N 條步道各自獨立」這種清單不是一日路線，依區域拆成幾條、摘要註明「挑 1–2 條走」，避免「照這個排行程」把全部排進同一天

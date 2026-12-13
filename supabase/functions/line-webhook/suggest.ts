@@ -246,6 +246,11 @@ export function occasionBadges(guide: GuideRow, rows: OccasionRow[], date: strin
     .map((o) => `${o.emoji} ${o.label}${o.kind === 'festival' ? '限定' : '季'}`);
 }
 
+/** 有標節慶的路線只能排在該節慶推薦期間的日子；沒標的哪天都行。rows 為 null（讀不到節慶表）時有標的一律不行 */
+export function occasionDateOk(guide: GuideRow, rows: OccasionRow[] | null, date: string): boolean {
+  return !guide.occasions?.length || occasionBadges(guide, rows ?? [], date).length > 0;
+}
+
 /**
  * activeKeys：目標日期內在推薦期間的節慶。有標節慶的路線只有對得上時才進候選，而且不看季節
  * （2 月的賞櫻依月份算是冬天）；讀不到節慶表就傳空集合，有標節慶的全部不推
@@ -680,12 +685,14 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   const { sample, notice } = sampleCandidates(all, req);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, taipeiToday(now));
-  let picked = await firstOpen(rank(sample, forecasts, req.kind, dates), hours);
+  // 節慶路線只排在節慶期間的那天（例如週六還在花季、週日已過），加權與卡片標籤才會一致
+  const inWindow = (options: Option[]) => options.filter((o) => occasionDateOk(o.candidate.guide, occasions, o.date));
+  let picked = await firstOpen(inWindow(rank(sample, forecasts, req.kind, dates)), hours);
   let note = notice;
   if (!picked) {
     // 這個範圍都是戶外，又下雨、風大或查不到天氣：改給一日內到得了、室內最多的
     const indoor = sampleCandidates(all, { ...req, kind: 'in', km: undefined }).sample;
-    picked = await firstOpen(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates), hours);
+    picked = await firstOpen(inWindow(rank(indoor, forecasts && (await fetchWeather(indoor, dates)), 'in', dates)), hours);
     note = forecasts ? `這個範圍${when === 'wknd' ? '這週末' : '明天'}的天氣不適合，改給你室內為主的` : null;
   }
   if (!picked) throw new Error('挑不到適合的懶人包');
@@ -762,6 +769,12 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
   });
   const dates = wanted.map((w) => w.date).sort();
   const [forecasts, occasions] = await Promise.all([fetchWeather(candidates, [...new Set(dates)]), fetchOccasions(db, dates)]);
+  // 規格：有標節慶的路線只在推薦期間推；排程指定錯日子就整則不做卡片，由呼叫端改成文字
+  wanted.forEach(({ guide, date }, i) => {
+    if (!occasionDateOk(candidates[i].guide, occasions, date)) {
+      throw new Error(`懶人包 ${guide} 是節慶限定，${date} 不在推薦期間${occasions ? '' : '（節慶表讀不到）'}`);
+    }
+  });
   const hours = new HoursLookup(db, taipeiToday(now));
   await hours.load(candidates.flatMap(locatedStops));
   return await Promise.all(candidates.map(async (candidate, i) => {

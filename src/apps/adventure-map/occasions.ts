@@ -226,7 +226,7 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
           }</div>`
         : '<p class="adv-occ-empty">還沒有這個節慶的路線，每週四的排程會幫忙找</p>';
       return `<div class="adv-occ-item">
-          <div class="adv-occ-item__head"><span class="adv-occ-badge">${escapeHtml(occasionBadge(o))}</span><span class="adv-occ-when">${when}</span></div>
+          <div class="adv-occ-item__head"><span class="adv-occ-badge">${escapeHtml(occasionBadge(o))}</span><span class="adv-occ-sep" aria-hidden="true">・</span><span class="adv-occ-when">${when}</span></div>
           ${body}
         </div>`;
     })
