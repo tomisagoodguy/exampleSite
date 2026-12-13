@@ -19,14 +19,16 @@ import {
   type SuggestWhen,
 } from './suggest.ts';
 import type { LightUpView } from './lightup.ts';
+import { teaserBody, type GuideStories } from './stories.ts';
 
 /**
- * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
+ * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店。
  * 跟帳無關，不限誰按
  */
 export type OutingStep =
   | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen; l?: number }
   | { s: 'info'; g: number }
+  | { s: 'story'; g: number }
   | { s: 'type'; km?: number; x: number[]; w?: SuggestWhen }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | (Omit<FoodStep, 's'> & { s: 'price' })
@@ -62,6 +64,7 @@ const ALT_MAX = 300;
 const POSTBACK_MAX = 300;
 const NAME_MAX = 20;
 const CAROUSEL_MAX = 12;
+const TEASER_MAX = 60;
 const WEEKDAY = ['日', '一', '二', '三', '四', '五', '六'];
 const DURATION_TEXT: Record<string, string> = { half: '半日', day: '一日', multi: '多日' };
 const SEASON_LABEL: Record<string, string> = { spring: '🌸 春', summer: '☀️ 夏', autumn: '🍁 秋', winter: '❄️ 冬' };
@@ -235,6 +238,11 @@ export function planBubble(
     body.push(note('🌡 這次查不到天氣，出門前看一下', C.coralBg));
   }
   body.push(line, ...guide.stops.map((s, i) => stopRow(s, i, date, hours)), line);
+  // 📖 景點故事：卡片只放第一個有故事那站的一句鉤子，完整故事按「📖 聽故事」
+  const storied = plan.stories?.stops ?? [];
+  if (storied.length) {
+    body.push(text(`💬 你知道嗎？${clip(teaserBody(storied[0].story.teaser), TEASER_MAX)}`, { size: 'sm', color: C.soft, margin: 'lg' }));
+  }
 
   if ((!w || w.rainChance >= 30) && c.outdoor.length) {
     const rain = c.indoorShare === 0 ? '整條都在戶外，下雨就改天' : `下雨就跳過：${c.outdoor.join('、')}`;
@@ -262,7 +270,7 @@ export function planBubble(
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
-  ], size);
+  ], size, storied.length ? button('📖 聽故事', { s: 'story', g: guide.id }, C.green) : undefined);
 }
 
 export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr', logId?: number): Message => ({
@@ -723,20 +731,60 @@ export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date
   };
 }
 
-/** 「📖 詳細」：卡片放不下的交通、說明、必點、花費 */
-export function detailText(guide: GuideRow, withTips = true): string {
+/** 「📖 詳細」：卡片放不下的交通、說明、必點、花費；storied 是有景點故事的地點 id，那站標「📖」 */
+export function detailText(guide: GuideRow, withTips = true, storied: ReadonlySet<number> = new Set()): string {
   const lines = [`📖 ${guide.title}`];
   if (guide.summary) lines.push('', guide.summary);
   guide.stops.forEach((s, i) => {
-    lines.push('', `${i + 1}. ${[s.time_text, s.label].filter(Boolean).join(' ')}`);
+    const tag = s.place && storied.has(s.place.id) ? '　📖' : '';
+    lines.push('', `${i + 1}. ${[s.time_text, s.label].filter(Boolean).join(' ')}${tag}`);
     if (s.transit) lines.push(/^\p{Extended_Pictographic}/u.test(s.transit) ? s.transit : `🚌 ${s.transit}`);
     if (s.tip && withTips) lines.push(s.tip);
     if (s.must_try) lines.push(`👍 ${s.must_try}`);
     if (s.cost) lines.push(`💰 ${s.cost}`);
   });
+  if (storied.size) lines.push('', '📖 標記的站有景點故事，按卡片上的「📖 聽故事」');
   const full = lines.join('\n');
   if (full.length <= TEXT_MAX) return full;
-  return withTips ? detailText(guide, false) : `${full.slice(0, TEXT_MAX - 1)}…`;
+  return withTips ? detailText(guide, false, storied) : `${full.slice(0, TEXT_MAX - 1)}…`;
+}
+
+/**
+ * 「📖 聽故事」：開場＋依路線順序每站一段故事，出處用〔編號〕，網址統一列在最後（同一個來源只列一次）。
+ * 太長時依序拿掉「💡 小知識」、開場、最後幾站，絕不截斷故事或網址
+ */
+export function storyText(guide: GuideRow, stories: GuideStories): string {
+  const build = (stops: GuideStories['stops'], withIntro: boolean, withFacts: boolean): string => {
+    const urls: { title: string; url: string }[] = [];
+    const ref = (sources: { title: string; url: string }[]) =>
+      sources.map((src) => {
+        let n = urls.findIndex((u) => u.url === src.url);
+        if (n < 0) n = urls.push(src) - 1;
+        return `〔${n + 1}〕`;
+      }).join('');
+    const lines = [`📖 ${guide.title}・故事模式`];
+    if (withIntro && stories.intro) lines.push('', stories.intro.text, `出處 ${ref(stories.intro.sources)}`);
+    for (const { index, label, story } of stops) {
+      lines.push('', `${index + 1}. ${label}`, story.story.trim());
+      if (withFacts && story.fun_fact?.trim()) lines.push(`💡 ${story.fun_fact.trim()}`);
+      lines.push(`出處 ${ref(story.sources)}`);
+    }
+    const left = stories.stops.length - stops.length;
+    if (left > 0) lines.push('', `還有 ${left} 站的故事放不下，到網站懶人包展開「📖 故事」看`);
+    lines.push('', '──────', '📚 出處（依這些頁面改寫，開放時間與現況以官方公告為準）');
+    urls.forEach((u, i) => lines.push(`〔${i + 1}〕${u.title}`, u.url));
+    return lines.join('\n');
+  };
+  const tries: [boolean, boolean][] = [[true, true], [true, false], [false, false]];
+  for (const [withIntro, withFacts] of tries) {
+    const full = build(stories.stops, withIntro, withFacts);
+    if (full.length <= TEXT_MAX) return full;
+  }
+  for (let n = stories.stops.length - 1; n >= 1; n--) {
+    const full = build(stories.stops.slice(0, n), false, false);
+    if (full.length <= TEXT_MAX) return full;
+  }
+  return build(stories.stops.slice(0, 1), false, false).slice(0, TEXT_MAX);
 }
 
 /** 「點亮」：🏮 點亮台灣進度、還沒去的縣市、下一塊拼圖；按鈕看那裡的懶人包詳細（沿用「📖 詳細」的 info postback） */

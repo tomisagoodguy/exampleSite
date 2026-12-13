@@ -1,8 +1,9 @@
 /** 出遊推薦的流程：收到按鈕或文字，查資料，交給 cards.ts 排版 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, typeMenu, type Message, type OutingStep } from './cards.ts';
+import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, storyText, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
 import { findBlindFood } from './pick.ts';
+import { fetchGuideStories } from './stories.ts';
 import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
 
 const PICKS_MAX = 5;
@@ -28,7 +29,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
     );
   }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
-  if (d.s === 'info') return isId(d.g);
+  if (d.s === 'info' || d.s === 'story') return isId(d.g);
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
     return (
       Object.hasOwn(FOOD, String(d.c)) && isCoord(d.p) && typeof d.n === 'string' &&
@@ -120,7 +121,21 @@ export async function outingMessage(
       return priceMenu(step);
     case 'info': {
       const guide = await fetchGuide(db, step.g);
-      return { type: 'text', text: guide ? detailText(guide) : '這條懶人包已經刪掉了，按「換一個」看別的' };
+      if (!guide) return { type: 'text', text: '這條懶人包已經刪掉了，按「換一個」看別的' };
+      // 故事讀不到就不標，詳細照常
+      const stories = await fetchGuideStories(db, guide);
+      const storied = new Set((stories?.stops ?? []).map((s) => s.story.place_id));
+      return { type: 'text', text: detailText(guide, true, storied) };
+    }
+    case 'story': {
+      const guide = await fetchGuide(db, step.g);
+      if (!guide) return { type: 'text', text: '這條懶人包已經刪掉了，按「換一個」看別的' };
+      const stories = await fetchGuideStories(db, guide);
+      if (!stories) return { type: 'text', text: '📖 景點故事暫時讀不到，晚點再試；行程照卡片走就好' };
+      if (!stories.stops.length) {
+        return { type: 'text', text: '📖 這條路線還沒有寫好的景點故事（故事都要找到可靠出處才會寫），先看「📖 詳細」' };
+      }
+      return { type: 'text', text: storyText(guide, stories) };
     }
     case 'food': {
       const result = await findFood(db, step, now);

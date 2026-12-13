@@ -42,7 +42,30 @@ function toSpeakable(text: string): string {
     .trim();
 }
 
-/** 一段一個 utterance：可以知道念到哪一站，也避開 Chrome 長句念到一半被截斷的問題 */
+/** 一句最多幾個字：📖 景點故事讓一站的段落變長，切成幾句念，避開 Chrome 長句念到一半被截斷 */
+const CHUNK_MAX = 120;
+
+/** 依句號切成不超過 CHUNK_MAX 的幾句；單句本身太長就硬切 */
+function chunks(text: string): string[] {
+  const sentences = text.match(/[^。！？!?]+[。！？!?]*/g) ?? [text];
+  const out: string[] = [];
+  let cur = '';
+  for (const s of sentences) {
+    if (cur && (cur + s).length > CHUNK_MAX) {
+      out.push(cur);
+      cur = '';
+    }
+    cur += s;
+    while (cur.length > CHUNK_MAX) {
+      out.push(cur.slice(0, CHUNK_MAX));
+      cur = cur.slice(CHUNK_MAX);
+    }
+  }
+  if (cur.trim()) out.push(cur);
+  return out.length ? out : [text];
+}
+
+/** 一段（開場／一站／收尾）切成幾個 utterance，都回報同一個段號：可以知道念到哪一站，也避開長句被截斷 */
 export function speak(guideId: number, segments: string[]): void {
   if (!speechSupported || !segments.length) return;
   stopSpeech();
@@ -50,22 +73,25 @@ export function speak(guideId: number, segments: string[]): void {
   const voice = pickVoice();
 
   segments.forEach((text, i) => {
-    const u = new SpeechSynthesisUtterance(toSpeakable(text));
-    u.lang = 'zh-TW';
-    if (voice) u.voice = voice;
-    u.onstart = () => {
-      if (run === runId) setState({ guideId, segment: i });
-    };
-    const finish = () => {
-      if (run === runId && i === segments.length - 1) setState(null);
-    };
-    u.onend = finish;
-    u.onerror = (e) => {
-      if (run !== runId) return;
-      console.warn('語音導覽播放失敗：', e.error);
-      stopSpeech();
-    };
-    window.speechSynthesis.speak(u);
+    const parts = chunks(toSpeakable(text));
+    parts.forEach((part, j) => {
+      const u = new SpeechSynthesisUtterance(part);
+      u.lang = 'zh-TW';
+      if (voice) u.voice = voice;
+      u.onstart = () => {
+        if (run === runId && j === 0) setState({ guideId, segment: i });
+      };
+      const finish = () => {
+        if (run === runId && i === segments.length - 1 && j === parts.length - 1) setState(null);
+      };
+      u.onend = finish;
+      u.onerror = (e) => {
+        if (run !== runId) return;
+        console.warn('語音導覽播放失敗：', e.error);
+        stopSpeech();
+      };
+      window.speechSynthesis.speak(u);
+    });
   });
 
   setState({ guideId, segment: 0 });
