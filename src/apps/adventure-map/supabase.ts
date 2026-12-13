@@ -161,6 +161,44 @@ export async function fetchOccasions(): Promise<Occasion[]> {
   return (data || []) as Occasion[];
 }
 
+/** 🕵️ 偏好偵探：view dating_map_taste_person 的一列（某人 × 一個喜好 key） */
+export interface TastePersonRow {
+  key: string;
+  kind: string;
+  raw: number;
+  weight: number;
+  recent: number;
+  evidence_n: number;
+  /** 來源（vote／like／proposal／feedback／swap）→ [正向筆數, 負向筆數] */
+  evidence: Record<string, [number, number]>;
+  person_events: number;
+  person_sources: Record<string, number>;
+  confidence: number;
+}
+
+/** 讀某人的偏好偵探線索；view 還沒建或讀取失敗會丟錯，由呼叫端藏起卡片 */
+export async function fetchTastePerson(person: string): Promise<TastePersonRow[]> {
+  const { data, error } = await supabase
+    .from('dating_map_taste_person')
+    .select('key,kind,raw,weight,recent,evidence_n,evidence,person_events,person_sources,confidence')
+    .eq('person', person);
+
+  if (error) throw error;
+  // numeric 欄位 PostgREST 回字串
+  return ((data || []) as Record<string, unknown>[]).map((r) => ({
+    key: String(r.key ?? ''),
+    kind: String(r.kind ?? ''),
+    raw: Number(r.raw) || 0,
+    weight: Number(r.weight) || 0,
+    recent: Number(r.recent) || 0,
+    evidence_n: Number(r.evidence_n) || 0,
+    evidence: (r.evidence && typeof r.evidence === 'object' ? r.evidence : {}) as Record<string, [number, number]>,
+    person_events: Number(r.person_events) || 0,
+    person_sources: (r.person_sources && typeof r.person_sources === 'object' ? r.person_sources : {}) as Record<string, number>,
+    confidence: Number(r.confidence) || 0,
+  }));
+}
+
 /** 整組換掉一條懶人包的節慶標記；不在節慶表裡的 key 由 RPC 拒絕 */
 export async function setGuideOccasions(passphrase: string, id: number, occasions: string[]): Promise<void> {
   const { error } = await supabase.rpc('dating_map_set_guide_occasions', {
