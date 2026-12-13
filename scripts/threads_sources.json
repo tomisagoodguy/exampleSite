@@ -1,0 +1,38 @@
+{
+  "_說明": "scripts/threads_scrape.py 的抓取清單。量刻意開小（每次最多 6 個關鍵字、5 個帳號），每頁之間隨機等 15–30 秒，避免被 Threads 擋。accounts 填帳號名稱（不含 @）。",
+  "keywords": [
+    "台北 一日遊",
+    "台北 散步 路線",
+    "新北 一日遊",
+    "基隆 一日遊",
+    "台北 約會 景點",
+    "宜蘭 一日遊"
+  ],
+  "accounts": [],
+  "account_must_match": [
+    "一日遊",
+    "半日",
+    "路線",
+    "行程",
+    "景點",
+    "散步",
+    "步道",
+    "老街",
+    "咖啡",
+    "市集",
+    "展覽",
+    "秘境",
+    "約會",
+    "週末",
+    "捷運"
+  ],
+  "max_keywords": 6,
+  "max_accounts": 5,
+  "scrolls": 1,
+  "min_text_length": 40,
+  "min_likes": 5,
+  "max_age_days": 45,
+  "max_posts": 40,
+  "expand_top": 5,
+  "delay_seconds": [15, 30]
+}
