@@ -25,6 +25,7 @@ import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePo
 import { photoStripHTML } from './photos';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
+import { isIndoorMajority } from './occasions';
 
 /**
  * 依實際出現在資料中的分類，動態產生篩選 chips
@@ -895,9 +896,14 @@ export interface GuideFilter {
   duration: 'all' | GuideDuration;
   /** 節慶 key（dating_map_occasions.key） */
   occasion: 'all' | string;
+  /** 'indoor' = 只看室內為主的路線（occasions.ts isIndoorMajority，依各站地點的 is_indoor 判斷） */
+  rain: 'all' | 'indoor';
 }
 
-export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all' };
+export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all' };
+
+/** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
+let guidePlaceById = new Map<number, PlaceEntry>();
 
 type OccasionKind = Pick<Occasion, 'key' | 'label' | 'emoji' | 'kind'>;
 /** 節慶標籤資料（每個 key 一筆），由 index.ts 讀到節慶表後傳入；讀不到就是空陣列，節慶篩選與表單勾選都不出現 */
@@ -918,6 +924,7 @@ function matchOwn(guide: Guide, f: GuideFilter): boolean {
   if (f.season !== 'all' && f.season !== 'anytime' && !guide.seasons.includes(f.season)) return false;
   if (f.scene !== 'all' && !guide.scenes.includes(f.scene)) return false;
   if (f.duration !== 'all' && guide.duration !== f.duration) return false;
+  if (f.rain === 'indoor' && !isIndoorMajority(guide, guidePlaceById)) return false;
   return true;
 }
 
@@ -1006,13 +1013,15 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}">${label}<span class="adv-guide-season-count">${count}</span></button>`;
   };
   const sep = '<span class="adv-guide-filter-sep" aria-hidden="true"></span>';
-  const noneActive = current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all';
+  const noneActive =
+    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all';
   // 只列至少一條路線有標的節慶
   const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
 
   bar.innerHTML = [
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
+    chip('rain', 'indoor', '☔ 雨天也能走'),
     sep,
     ...(Object.entries(SEASON_LABEL) as [Season, string][]).map(([v, l]) => chip('season', v, l)),
     chip('season', 'anytime', '全年皆宜'),
@@ -1055,8 +1064,9 @@ export function renderGuides(
   const mount = document.getElementById('adv-section-guides');
   if (!mount) return;
 
-  renderGuideFilterBar(searchedGuides, filter, onFilterChange);
   const placeById = new Map(allPlaces.map((p) => [p.id, p]));
+  guidePlaceById = placeById;
+  renderGuideFilterBar(searchedGuides, filter, onFilterChange);
   const filtered = filterGuideList(searchedGuides, filter);
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
