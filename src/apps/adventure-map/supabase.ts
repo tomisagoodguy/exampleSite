@@ -192,6 +192,42 @@ export async function fetchGuides(): Promise<Guide[]> {
   }));
 }
 
+/** 📖 景點故事的出處：資料庫保證至少一筆、url 是 https */
+export interface StorySource {
+  title: string;
+  url: string;
+}
+
+/** 一個地點的背景故事，所有懶人包共用（change: guide-stories） */
+export interface PlaceStory {
+  place_id: number;
+  teaser: string;
+  story: string;
+  fun_fact: string | null;
+  sources: StorySource[];
+}
+
+/** 一條懶人包的故事開場（選填） */
+export interface GuideStory {
+  guide_id: number;
+  intro: string;
+  sources: StorySource[];
+}
+
+/** 讀全部景點故事；表還沒建時丟錯，由呼叫端當作沒有故事 */
+export async function fetchStories(): Promise<{ places: PlaceStory[]; guides: GuideStory[] }> {
+  const [places, guides] = await Promise.all([
+    supabase.from('dating_map_place_stories').select('place_id,teaser,story,fun_fact,sources'),
+    supabase.from('dating_map_guide_stories').select('guide_id,intro,sources'),
+  ]);
+  if (places.error) throw places.error;
+  return {
+    places: (places.data || []) as PlaceStory[],
+    // 開場表讀不到只少開場
+    guides: guides.error ? [] : ((guides.data || []) as GuideStory[]),
+  };
+}
+
 export type GuideStopInput = Omit<GuideStop, 'id' | 'seq'>;
 
 export interface GuideInput {

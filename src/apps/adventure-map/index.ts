@@ -21,6 +21,7 @@ import {
   GuideFilter,
   GUIDE_FILTER_ALL,
   setOccasionKinds,
+  setStories,
   clearGuideMapFilter,
   setGuideMapCounty,
   focusGuide,
@@ -68,6 +69,7 @@ import {
   type EventEntry,
   fetchGuides,
   fetchOccasions,
+  fetchStories,
   setGuideOccasions,
   type Occasion,
   Guide,
@@ -254,7 +256,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
 
     this.renderAll();
     this.setupFab();
@@ -1322,6 +1324,17 @@ class DatingMapApp {
     }
   }
 
+  /** 📖 景點故事：表還沒建或讀不到就當沒有，懶人包照常顯示 */
+  private async loadStories() {
+    try {
+      const { places, guides } = await fetchStories();
+      setStories(places, guides);
+    } catch (err) {
+      console.warn('讀取景點故事失敗，先不顯示故事', err);
+      setStories([], []);
+    }
+  }
+
   /** 懶人包分頁頂部的節慶＋天氣卡；天氣查完只重畫這張卡 */
   private renderOccasion() {
     renderOccasionCard({
@@ -1947,7 +1960,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
     this.renderAll();
   }
 }

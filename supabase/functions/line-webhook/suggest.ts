@@ -1,5 +1,6 @@
 /** 「換一個」出遊推薦：從懶人包挑一條適合明天（或這週末）天氣、而且那天有開的，跟記帳無關。排版在 cards.ts */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
@@ -749,6 +750,8 @@ export interface Plan {
   wishLeft?: string[];
   /** 卡片日期在推薦期間的節慶標籤，例如「🎄 聖誕限定」 */
   badges?: string[];
+  /** 📖 景點故事；讀不到是 null，卡片就不放故事 */
+  stories?: GuideStories | null;
 }
 
 /** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
@@ -945,7 +948,8 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     ...(thrifty && isCheapGuide(picked.candidate.guide) ? [THRIFTY_BADGE] : []),
   ];
   const finalNotice = [originNotice, note].filter(Boolean).join('；') || null;
-  return { pick: { ...picked, notice: finalNotice }, backup: await fetchBackup(db, picked, hours), hours, originLabel, wishLeft, badges };
+  const [backup, stories] = await Promise.all([fetchBackup(db, picked, hours), fetchGuideStories(db, picked.candidate.guide)]);
+  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -1028,7 +1032,8 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
     const badges = occasionBadges(candidate.guide, occasions ?? [], date);
-    return { pick: { ...option, notice: null }, backup: await fetchBackup(db, option, hours), hours, originLabel: SHILIN_LABEL, badges };
+    const [backup, stories] = await Promise.all([fetchBackup(db, option, hours), fetchGuideStories(db, candidate.guide)]);
+    return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories };
   }));
 }
 

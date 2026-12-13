@@ -1540,6 +1540,61 @@ body.adv-tripmap-open {
   padding: 0 9px;
 }
 
+/* 📖 景點故事：預設收起，展開後像書頁裡的小便條 */
+.adv-guide-story {
+  margin-top: 5px;
+  font-size: 0.8rem;
+  color: var(--adv-ink);
+}
+
+.adv-guide-story > summary {
+  display: inline-block;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--adv-ink);
+  background: var(--adv-chip);
+  border-radius: 999px;
+  padding: 1px 10px;
+}
+
+.adv-guide-story > summary::-webkit-details-marker {
+  display: none;
+}
+
+.adv-guide-story[open] > summary {
+  background: var(--adv-yellow);
+}
+
+.adv-guide-story-text,
+.adv-guide-story-fact {
+  margin: 6px 0 0;
+  line-height: 1.7;
+}
+
+.adv-guide-story[open] {
+  background: var(--adv-washi);
+  border: 2px dashed var(--adv-line);
+  border-radius: 12px;
+  padding: 6px 10px 8px;
+}
+
+.adv-guide-story-src {
+  margin-top: 6px;
+  font-size: 0.72rem;
+  color: var(--adv-muted);
+  word-break: break-word;
+}
+
+.adv-guide-story-src a {
+  color: var(--adv-blue);
+}
+
+.adv-guide-story--intro {
+  margin: 0 0 10px;
+}
+
 /* 語音導覽念到的那一站 */
 .adv-guide-stop.is-speaking {
   --speak-hl: color-mix(in srgb, var(--adv-yellow) 35%, transparent);

@@ -19,7 +19,7 @@ import {
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
-  Achievement, AchievementInput, Trip, TripInput, Occasion,
+  Achievement, AchievementInput, Trip, TripInput, Occasion, PlaceStory, GuideStory, StorySource,
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
@@ -785,7 +785,67 @@ function guideRouteUrl(guide: Guide, placeById: Map<number, PlaceEntry>): string
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 
-function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: number): string {
+// ───────────────────────── 📖 景點故事 ─────────────────────────
+
+/** 地點 id → 故事、懶人包 id → 開場；讀不到時是空的，畫面就跟原本一樣 */
+let placeStories = new Map<number, PlaceStory>();
+let guideStories = new Map<number, GuideStory>();
+
+/** 只留有標題、https 的出處；沒有出處的故事不顯示 */
+function cleanSources(sources: StorySource[] | null | undefined): StorySource[] {
+  return (Array.isArray(sources) ? sources : []).filter(
+    (s) => s && typeof s.title === 'string' && s.title.trim() !== '' && typeof s.url === 'string' && /^https:\/\/\S+$/.test(s.url)
+  );
+}
+
+export function setStories(places: PlaceStory[], guides: GuideStory[]): void {
+  placeStories = new Map(
+    places.filter((p) => p.story?.trim() && cleanSources(p.sources).length).map((p) => [p.place_id, { ...p, sources: cleanSources(p.sources) }])
+  );
+  guideStories = new Map(
+    guides.filter((g) => g.intro?.trim() && cleanSources(g.sources).length).map((g) => [g.guide_id, { ...g, sources: cleanSources(g.sources) }])
+  );
+}
+
+/** 同一個地點在一條路線出現兩次時，只在第一次掛故事 */
+function storyForStop(guide: Guide, index: number): PlaceStory | undefined {
+  const id = guide.stops[index]?.place_id;
+  if (id == null) return undefined;
+  if (guide.stops.findIndex((s) => s.place_id === id) !== index) return undefined;
+  return placeStories.get(id);
+}
+
+function storySourcesHTML(sources: StorySource[]): string {
+  return `<div class="adv-guide-story-src">出處：${sources
+    .map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`)
+    .join('、')}</div>`;
+}
+
+/** 可收合的「📖 故事」，預設收起不佔版面 */
+function storyHTML(story: PlaceStory): string {
+  return `
+    <details class="adv-guide-story">
+      <summary>📖 故事</summary>
+      <p class="adv-guide-story-text">${esc(story.story)}</p>
+      ${story.fun_fact ? `<p class="adv-guide-story-fact">💡 ${esc(story.fun_fact)}</p>` : ''}
+      ${storySourcesHTML(story.sources)}
+    </details>
+  `;
+}
+
+function guideIntroHTML(guide: Guide): string {
+  const intro = guideStories.get(guide.id);
+  if (!intro) return '';
+  return `
+    <details class="adv-guide-story adv-guide-story--intro">
+      <summary>📖 這條路線的故事</summary>
+      <p class="adv-guide-story-text">${esc(intro.intro)}</p>
+      ${storySourcesHTML(intro.sources)}
+    </details>
+  `;
+}
+
+function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: number, story?: PlaceStory): string {
   const config = place ? CATEGORY_CONFIG[place.category] : undefined;
   const color = config?.color || 'var(--adv-muted)';
   const meta = place ? metaLine(place) : '';
@@ -807,6 +867,7 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
           ${stop.cost ? `<span class="adv-guide-chip">💰 ${esc(stop.cost)}</span>` : ''}
         </div>` : ''}
         ${stop.tip ? `<div class="adv-guide-stop-tip">💡 ${esc(stop.tip)}</div>` : ''}
+        ${story ? storyHTML(story) : ''}
       </div>
       ${hasCoords(place)
         ? `<a class="adv-card-btn adv-card-btn--icon adv-guide-stop-nav" href="https://www.google.com/maps?q=${place.lat},${place.lng}" target="_blank" rel="noopener" title="導航到這一站">🗺️</a>`
@@ -854,8 +915,9 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
         </div>
       </button>
       <div class="adv-guide-detail" id="adv-guide-detail-${guide.id}" hidden>
+        ${guideIntroHTML(guide)}
         <div class="adv-guide-timeline">
-          ${guide.stops.map((s, i) => guideStopHTML(s, s.place_id != null ? placeById.get(s.place_id) : undefined, i)).join('')}
+          ${guide.stops.map((s, i) => guideStopHTML(s, s.place_id != null ? placeById.get(s.place_id) : undefined, i, storyForStop(guide, i))).join('')}
         </div>
         <div class="adv-card-actions">
           ${speechSupported ? `<button class="adv-card-btn" data-guide-action="speak" data-guide-id="${guide.id}">🔊 聽導覽</button>` : ''}
@@ -875,14 +937,24 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
 /** 朗讀稿：第 0 段是開場，第 1..n 段對應各站（段號 - 1 = 站的 index），最後一段收尾 */
 function guideSpeechSegments(guide: Guide): string[] {
   const sentence = (text: string) => (/[。！？!?]$/.test(text) ? text : `${text}。`);
-  const intro = [sentence(guide.title), guide.summary ? sentence(guide.summary) : '', `總共 ${guide.stops.length} 站。`].join('');
-  const stops = guide.stops.map((s) => [
+  const storySpeech = (story: PlaceStory | undefined) =>
+    story ? `說個小故事：${sentence(story.story.trim())}${story.fun_fact ? `還有，${sentence(story.fun_fact.trim())}` : ''}` : '';
+  const opening = guideStories.get(guide.id);
+  const intro = [
+    sentence(guide.title),
+    guide.summary ? sentence(guide.summary) : '',
+    `總共 ${guide.stops.length} 站。`,
+    opening ? sentence(opening.intro) : '',
+  ].join('');
+  // 📖 有故事的站：念完該站資訊再說故事，仍是同一段，段號與站的對應不變
+  const stops = guide.stops.map((s, i) => [
     `第 ${s.seq} 站，${s.label}。`,
     s.time_text ? `時間：${s.time_text}。` : '',
     s.transit ? `怎麼去：${s.transit}。` : '',
     s.must_try ? `必點：${s.must_try}。` : '',
     s.cost ? `花費：${s.cost}。` : '',
     s.tip ? `${s.tip}。` : '',
+    storySpeech(storyForStop(guide, i)),
   ].join(''));
   return [intro, ...stops, '以上就是這條路線，玩得開心！'];
 }
