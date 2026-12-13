@@ -120,6 +120,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 > **CRITICAL：破關地圖有自己的 Supabase 專案 `adventure-map`（`ugjqncbaaeghujjpkvnv`）**，2026-11-29 從 `my-case-tracker`（`zvomerdcsxvuymnpuvxk`）搬出：舊專案與 scrivener-flow 的 ETF 程式共用，容量用到 491／500 MB、IO 被耗盡，破關地圖整個停擺。SQL、RPC、資料一律對新專案下。
 > - **例外：LINE 記帳 webhook `line-webhook` 仍部署在舊專案**（LINE 的 webhook 網址與 secrets 都在那，搬了要到 LINE 後台重設），程式裡寫死 `DB_URL` 直連新專案，不用自動提供的 `SUPABASE_URL`。部署這支函式時 `project_id` 要用 `zvomerdcsxvuymnpuvxk`；`static/adventure-map/line-ledger/` 的 `API_URL` 也保持舊專案網址
+> - **沒有 Supabase CLI 時的部署方式**（2026-12-13 起，v47）：Supabase MCP 的 `deploy_edge_function` 只上傳一支 `index.ts`，內容是一行 `import "https://raw.githubusercontent.com/tomisagoodguy/exampleSite/<完整 commit SHA>/supabase/functions/line-webhook/index.ts";`（repo 公開，部署時由 Supabase 抓檔打包）。一定要用完整 SHA 釘版本，不要用 `main`；改完程式要先 push，再用新的 SHA 重新部署。部署前可在本機對這支一行的檔案跑 `deno check`，確認各檔都抓得到。有 CLI 時照常 `supabase functions deploy line-webhook --project-ref zvomerdcsxvuymnpuvxk --no-verify-jwt`
 > - 舊專案裡的 `dating_map_*` 表與函式已於 2026-11-29 刪除
 > - 搬家暫存表 `tmp_migrate` 與 `http` 擴充已於 2026-11-29 刪除，搬家沒有留下任何暫存物件
 
