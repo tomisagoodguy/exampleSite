@@ -21,7 +21,8 @@ import {
 import { DETECTIVE_PERSON, ORIGIN, isWet, tomorrowDate } from './suggest.ts';
 import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
-import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
+import { accuracyReport } from './accuracy.ts';
+import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weatherTag, weeklyMessage } from './outing.ts';
 import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { transitReport } from './tdx.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
@@ -680,6 +681,7 @@ async function onText(
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'duel') await replyDetective(replyToken, await startDuel(db, actor));
+  if (parsed.type === 'accuracy') await reply(replyToken, await accuracyReport(db), [messageButton('🎲 明天隨便挑', '明天隨便挑')]);
   if (parsed.type === 'taste_report') {
     await replyDetective(replyToken, await tasteReport(db, parsed.who === 'baby' ? DETECTIVE_PERSON : actor, actor));
   }
@@ -1133,7 +1135,13 @@ async function handlePush(req: Request): Promise<Response> {
         picks.map((pick) =>
           logOuting(
             logDb,
-            { kind: 'weekly', guideId: pick.guide, targetDate: pick.date, person: name },
+            {
+              kind: 'weekly',
+              guideId: pick.guide,
+              targetDate: pick.date,
+              person: name,
+              weather: weatherTag(cards?.report.find((r) => r.guide === pick.guide && r.date === pick.date)?.weather),
+            },
             passphrase()
           )
         )

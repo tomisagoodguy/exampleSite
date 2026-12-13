@@ -47,6 +47,7 @@ export type Parsed =
   | { type: 'rain_check' }
   | { type: 'duel' }
   | { type: 'taste_report'; who: 'baby' | 'self' }
+  | { type: 'accuracy' }
   | { type: 'day_plan'; req: DayRequest }
   | { type: 'route'; names: string[] };
 
@@ -166,6 +167,8 @@ const COMMANDS: Record<string, Parsed> = {
   寶寶喜歡什麼: { type: 'taste_report', who: 'baby' },
   偏好偵探: { type: 'taste_report', who: 'baby' },
   我喜歡什麼: { type: 'taste_report', who: 'self' },
+  推薦準不準: { type: 'accuracy' },
+  推薦準確度: { type: 'accuracy' },
 };
 
 const METHOD_WORDS = new Map(

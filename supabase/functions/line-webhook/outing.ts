@@ -4,7 +4,7 @@ import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, 
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuideStories } from './stories.ts';
-import { fetchGuide, planFor, suggest, suggestMulti, SUGGEST_LABEL, type Plan } from './suggest.ts';
+import { fetchGuide, isWet, planFor, suggest, suggestMulti, SUGGEST_LABEL, type DayWeather, type Plan } from './suggest.ts';
 import { transitReport } from './tdx.ts';
 
 const PICKS_MAX = 5;
@@ -31,6 +31,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
   }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info' || d.s === 'story') return isId(d.g);
+  if (d.s === 'take') return isId(d.g) && isDate(d.d) && (d.l === undefined || isId(d.l));
   if (d.s === 'tr') return isCoord(d.p) && typeof d.n === 'string' && d.n.length <= 40;
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
     return (
@@ -44,6 +45,9 @@ export function isOutingStep(data: unknown): data is OutingStep {
   return false;
 }
 
+/** 推薦紀錄記的天氣：會下雨 wet、不會 dry，查不到 undefined（情境喜好用） */
+export const weatherTag = (w: DayWeather | null | undefined): 'wet' | 'dry' | undefined => (w ? (isWet(w) ? 'wet' : 'dry') : undefined);
+
 /** 寫一筆推薦紀錄；失敗只記 console.error，絕不影響原本回覆 */
 export async function logOuting(
   db: SupabaseClient,
@@ -53,6 +57,7 @@ export async function logOuting(
     targetDate: string;
     person: string;
     replacedLogId?: number;
+    weather?: 'wet' | 'dry';
   },
   pass?: string
 ): Promise<number | undefined> {
@@ -61,15 +66,20 @@ export async function logOuting(
     console.error('[line-webhook] 寫推薦紀錄失敗：DATING_MAP_PASSPHRASE 未設定');
     return undefined;
   }
+  const args = {
+    p_passphrase: secret,
+    p_kind: params.kind,
+    p_guide_id: params.guideId,
+    p_target_date: params.targetDate,
+    p_person: params.person,
+    p_replaced_log_id: params.replacedLogId ?? null,
+  };
   try {
-    const { data, error } = await db.rpc('dating_map_log_outing', {
-      p_passphrase: secret,
-      p_kind: params.kind,
-      p_guide_id: params.guideId,
-      p_target_date: params.targetDate,
-      p_person: params.person,
-      p_replaced_log_id: params.replacedLogId ?? null,
-    });
+    let { data, error } = await db.rpc('dating_map_log_outing', params.weather ? { ...args, p_weather: params.weather } : args);
+    // SQL 還沒換成有 p_weather 的版本（PGRST202 找不到函式）：不帶天氣再寫一次
+    if (error && params.weather && error.code === 'PGRST202') {
+      ({ data, error } = await db.rpc('dating_map_log_outing', args));
+    }
     if (error) {
       console.error('[line-webhook] 寫推薦紀錄失敗', error.message);
       return undefined;
@@ -111,10 +121,13 @@ export async function outingMessage(
               targetDate: plan.pick.date,
               person: actor,
               replacedLogId: step.l,
+              weather: weatherTag(plan.pick.weather),
             })
           : undefined;
         return planMessage(plan, step.x, step.w, logId);
       }
+    case 'take':
+      return { type: 'text', text: actor ? await takeGuide(db, actor, step) : '這個按鈕只記得 LINE 帳號有登記的人' };
     case 'type':
       return typeMenu(step.km, step.x, step.w);
     case 'eat':
@@ -149,6 +162,30 @@ export async function outingMessage(
       const result = await findBlindFood(db, step, now);
       return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : blindFoodMessage(step, result, now);
     }
+  }
+}
+
+/** 「👍 就去這條」：記成選了這條（加分線索），週一會一起問玩得如何 */
+async function takeGuide(db: SupabaseClient, actor: string, step: { g: number; d: string; l?: number }): Promise<string> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return '沒記到，等一下再按一次';
+  try {
+    const { data: title, error } = await db.rpc('dating_map_outing_pick', {
+      p_passphrase: pass,
+      p_person: actor,
+      p_guide_id: step.g,
+      p_target_date: step.d,
+      p_log_id: step.l ?? null,
+    });
+    if (error) throw error;
+    const day = `${Number(step.d.slice(5, 7))}/${Number(step.d.slice(8, 10))}`;
+    // 週一的回饋詢問只問上週六日的推薦
+    const dow = new Date(`${step.d}T00:00:00Z`).getUTCDay();
+    const ask = dow === 0 || dow === 6 ? '；玩完隔週一會問你們覺得如何' : '';
+    return `👍 就去「${title || '這條'}」（${day}）！記下了，之後會多推這類的${ask}`;
+  } catch (err) {
+    console.error('[line-webhook] 記錄選擇失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return '沒記到，等一下再按一次';
   }
 }
 

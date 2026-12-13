@@ -170,7 +170,7 @@ export interface TastePersonRow {
   weight: number;
   recent: number;
   evidence_n: number;
-  /** 來源 → [正向筆數, 負向筆數]；來源是 vote／like／proposal／feedback／swap */
+  /** 來源 → [正向筆數, 負向筆數]；來源是 vote／like／proposal／feedback／pick／went／swap */
   evidence: Record<string, [number, number]>;
   person_events: number;
   person_sources: Record<string, number>;
@@ -212,12 +212,14 @@ const SOURCE_WORD: Record<string, (n: number) => string> = {
   proposal: (n) => `自己提案 ${n} 個`,
   feedback: (n) => `回饋 ${n} 次`,
   swap: (n) => `換掉 ${n} 次`,
+  pick: (n) => `按「就去這條」${n} 次`,
+  went: (n) => `真的出門 ${n} 次`,
 };
 
 /** 白話線索：只算跟這個方向同邊的，例如「二選一選了 3 次、按讚 1 個地點」 */
 export function evidenceText(row: TastePersonRow): string {
   const idx = row.raw >= 0 ? 0 : 1;
-  const parts = ['vote', 'like', 'proposal', 'feedback', 'swap'].flatMap((src) => {
+  const parts = ['vote', 'like', 'proposal', 'feedback', 'pick', 'went', 'swap'].flatMap((src) => {
     const n = Number(row.evidence?.[src]?.[idx] ?? 0);
     // 換一個是負向線索：只有在講「不愛」那邊時才算數
     if (src === 'swap' && idx === 0) return [];
@@ -339,3 +341,91 @@ export function persona(sides: string[]): string {
 }
 
 export const displayName = (person: string) => (person === '小黃' ? '寶寶' : person);
+
+/** 一個人的喜好：key → weight，confidence 是 dating_map_taste_person 的可信度（0–1） */
+export interface PersonTaste {
+  person: string;
+  weights: ReadonlyMap<string, number>;
+  confidence: number;
+}
+
+/**
+ * 兩人都喜歡：trust × 最低分 + (1 − trust) × 依 confidence 加權平均，trust＝線索較少那人 ÷ 較多那人的 confidence。
+ * 一人線索很少時主要看另一人；兩人線索都夠時看比較不喜歡的那位。跟 SQL view dating_map_taste 的 weight 同一套
+ */
+export function pairScore(scores: { score: number; confidence: number }[]): number {
+  const known = scores.filter((s) => s.confidence > 0 && Number.isFinite(s.score));
+  if (!known.length) return 0;
+  const sumC = known.reduce((t, s) => t + s.confidence, 0);
+  const mean = known.reduce((t, s) => t + s.score * s.confidence, 0) / sumC;
+  if (known.length === 1) return mean;
+  const lo = Math.min(...known.map((s) => s.score));
+  const cs = known.map((s) => s.confidence);
+  const trust = Math.min(...cs) / Math.max(...cs);
+  return trust * lo + (1 - trust) * mean;
+}
+
+/** 一條懶人包對兩人合起來的喜好分數，介於 −1 到 1；沒有人有線索回 0 */
+export function pairGuideTaste(f: GuideFeatures, people: readonly PersonTaste[]): number {
+  return pairScore(people.map((p) => ({ score: personGuideTaste(f, p.weights), confidence: p.confidence })));
+}
+
+/** dating_map_taste_context 的一列：weight 已經依線索件數跟整體混過 */
+export interface ContextRow {
+  person: string;
+  dim: string;
+  ctx: string;
+  key: string;
+  weight: number;
+}
+
+export type ContextPick = { dim: 'season' | 'daytype' | 'weather'; ctx: string };
+
+/**
+ * 某個情境下的 key → weight：每個要看的情境有列就用那列，沒有就用整體 weight，再把幾個情境平均。
+ * 例如冬天＋假日：冬天出遊學到的、假日出遊學到的各算一次取平均；兩邊都沒資料就是整體
+ */
+export function contextWeights(
+  overall: ReadonlyMap<string, number>,
+  rows: readonly ContextRow[],
+  person: string,
+  picks: readonly ContextPick[]
+): Map<string, number> {
+  if (!picks.length) return new Map(overall);
+  const byCtx = new Map<string, number>();
+  for (const r of rows) {
+    if (r.person === person) byCtx.set(`${r.dim}|${r.ctx}|${r.key}`, r.weight);
+  }
+  const keys = new Set([...overall.keys(), ...rows.filter((r) => r.person === person).map((r) => r.key)]);
+  const out = new Map<string, number>();
+  for (const k of keys) {
+    let sum = 0;
+    for (const p of picks) sum += byCtx.get(`${p.dim}|${p.ctx}|${k}`) ?? overall.get(k) ?? 0;
+    out.set(k, sum / picks.length);
+  }
+  return out;
+}
+
+/** 台北日期 → 季節（同 suggest.ts MONTH_SEASON 與 SQL）與平日／假日 */
+const SEASON_OF_MONTH = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter'];
+export function dateContext(date: string): ContextPick[] {
+  const d = new Date(`${date}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return [];
+  const dow = d.getUTCDay();
+  return [
+    { dim: 'season', ctx: SEASON_OF_MONTH[d.getUTCMonth()] },
+    { dim: 'daytype', ctx: dow === 0 || dow === 6 ? 'weekend' : 'weekday' },
+  ];
+}
+
+/** PostgREST 回的情境列轉成數字；不認得的 key 丟掉 */
+export function normalizeContextRows(data: unknown): ContextRow[] {
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((r) => {
+    const row = r as Record<string, unknown>;
+    const key = String(row.key ?? '');
+    const weight = Number(row.weight);
+    if (!Object.hasOwn(TRAIT_LABEL, key) || !Number.isFinite(weight)) return [];
+    return [{ person: String(row.person ?? ''), dim: String(row.dim ?? ''), ctx: String(row.ctx ?? ''), key, weight }];
+  });
+}
