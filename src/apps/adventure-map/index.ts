@@ -73,6 +73,8 @@ import {
   fetchStories,
   setGuideOccasions,
   type Occasion,
+  fetchTastePerson,
+  type TastePersonRow,
   Guide,
   fetchAchievements,
   setAchievement,
@@ -148,6 +150,10 @@ function readAchBook(): AchievementView {
 }
 
 
+/** 偏好偵探看誰的喜好（資料裡的身分名，畫面上叫寶寶）；線索多久重讀一次 */
+const DETECTIVE_PERSON = '小黃';
+const TASTE_TTL_MS = 5 * 60 * 1000;
+
 type LedgerModule = typeof import('./ledger');
 let ledgerModule: LedgerModule | null = null;
 let ledgerLoading: Promise<LedgerModule> | null = null;
@@ -215,6 +221,10 @@ class DatingMapApp {
   private rainPlanModule: Promise<typeof import('./rainplan') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
+  /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
+  private tasteRows: TastePersonRow[] | null = null;
+  private tasteLoadedAt = 0;
+  private tasteLoading = false;
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
   private achievements: Achievement[] = [];
   private currentAchFilter: AchievementFilter = 'all';
@@ -460,6 +470,7 @@ class DatingMapApp {
         btn.setAttribute('aria-current', String(btn.dataset.flowStep === tab));
       });
       if (root) root.dataset.activeTab = tab;
+      if (tab === 'guides') this.renderTaste();
       // 已經捲過看板頂端才拉回看板開頭；還在上方就不動，避免每次換頁都重看一次 Hero
       if (board) {
         const boardTop = board.getBoundingClientRect().top + window.scrollY;
@@ -676,6 +687,7 @@ class DatingMapApp {
       }
     );
     this.renderOccasion();
+    this.renderTaste();
     renderAchievements(
       this.achievements,
       this.filterAchievements(),
@@ -1387,6 +1399,46 @@ class DatingMapApp {
       },
       rerender: () => this.renderOccasion(),
     });
+  }
+
+  /**
+   * 懶人包分頁頂部的「🕵️ 寶寶偏好偵探」卡：分包用到才載入，線索 5 分鐘內不重讀。
+   * 讀不到（view 還沒建、網路失敗）就不畫，不跳錯誤訊息
+   */
+  private renderTaste() {
+    const mount = document.getElementById('adv-taste-mount');
+    if (!mount) return;
+    // 沒打開懶人包分頁就不讀 view、不載分包；切到懶人包時 setActive 會再叫一次
+    if (document.getElementById('adv-app-root')?.dataset.activeTab !== 'guides') return;
+    const stale = Date.now() - this.tasteLoadedAt > TASTE_TTL_MS;
+    if (stale && !this.tasteLoading) {
+      this.tasteLoading = true;
+      fetchTastePerson(DETECTIVE_PERSON)
+        .then((rows) => {
+          this.tasteRows = rows;
+        })
+        .catch((err) => {
+          console.warn('讀取偏好偵探失敗', err);
+          this.tasteRows = null;
+        })
+        .finally(() => {
+          this.tasteLoading = false;
+          this.tasteLoadedAt = Date.now();
+          this.renderTaste();
+        });
+      return;
+    }
+    const rows = this.tasteRows;
+    if (!rows) {
+      mount.hidden = true;
+      return;
+    }
+    import('./taste')
+      .then((mod) => mod.renderTasteCard(mount, rows, { name: '寶寶' }))
+      .catch((err) => {
+        console.warn('載入偏好偵探失敗', err);
+        mount.hidden = true;
+      });
   }
 
   private async loadGuides() {

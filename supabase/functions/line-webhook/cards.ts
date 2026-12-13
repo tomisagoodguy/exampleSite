@@ -229,6 +229,7 @@ export function planBubble(
     text(`${dateLabel}・${DURATION_TEXT[guide.duration] ?? '一日'}・離${plan.originLabel || '士林'}約 ${Math.max(1, Math.round(c.km))} 公里`, { color: C.soft, margin: 'sm' }),
     ...(why ? [note(`👉 ${why}`, C.green)] : []),
     ...(c.wish.length ? [note(`📝 有你們想做清單的：${c.wish.join('、')}`, C.green)] : []),
+    ...(plan.tasteHint ? [text(plan.tasteHint, { size: 'xs', color: C.soft, margin: 'md' })] : []),
   ];
   if (w) {
     const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
@@ -311,6 +312,65 @@ export function feedbackAskMessage(items: FeedbackDueItem[]): Message {
         text('點一下跟我說感覺如何，之後推薦會越挑越準', { color: C.soft, size: 'xs', margin: 'xs' }),
         ...blocks,
       ], { backgroundColor: C.paper, paddingAll: 'xl' }),
+    },
+  };
+}
+
+/** 偏好偵探二選一的一邊：side 是這邊代表什麼（⛰️ 山），data 是按「選這個」的 postback（td: 開頭，detective.ts 組） */
+export interface DuelOption {
+  side: string;
+  title: string;
+  detail: string;
+  data: string;
+}
+
+export interface DuelCard {
+  round: number;
+  total: number;
+  /** 稱呼玩的人，例如「寶寶」 */
+  who: string;
+  question: string;
+  a: DuelOption;
+  b: DuelOption;
+  /** 「都不太想」的 postback：不記票，直接下一題 */
+  skip: string;
+}
+
+function duelSide(o: DuelOption, bg: string): Flex {
+  return column([
+    text(o.side, { weight: 'bold', size: 'sm', color: C.coral }),
+    text(clip(o.title, 40), { weight: 'bold', size: 'md', margin: 'sm', maxLines: 3 }),
+    text(clip(o.detail, 60), { size: 'xs', color: C.soft, margin: 'sm', maxLines: 4 }),
+    { type: 'filler' },
+    {
+      ...rawPostbackButton('👉 選這個', o.data, bg),
+      flex: 0,
+      margin: 'md',
+      action: { type: 'postback', label: '選這個', data: o.data, displayText: clip(`選這個：${o.title}`, NAME_MAX * 2) },
+    },
+  ], { flex: 1, spacing: 'none', backgroundColor: C.paper, borderColor: C.line, borderWidth: '2px', cornerRadius: 'lg', paddingAll: 'md' });
+}
+
+/** 🕵️ 二選一偵探：兩條懶人包左右並排，各一顆「選這個」，底下「都不太想」跳過 */
+export function duelMessage(d: DuelCard): Message {
+  return {
+    type: 'flex',
+    altText: clip(`🕵️ 二選一 ${d.round}／${d.total}：${d.a.title} 還是 ${d.b.title}？`, ALT_MAX),
+    contents: {
+      type: 'bubble',
+      size: 'giga',
+      body: column([
+        text(`🕵️ 二選一偵探　${d.round}／${d.total}`, { weight: 'bold', size: 'xs', color: C.soft }),
+        text(d.question, { weight: 'bold', size: 'lg', margin: 'sm' }),
+        text(`${d.who}，憑直覺選一個 👇`, { size: 'xs', color: C.soft, margin: 'xs' }),
+        row([duelSide(d.a, C.yellow), duelSide(d.b, C.sky)], { spacing: 'md', margin: 'lg' }),
+      ], { backgroundColor: C.paper, paddingAll: 'xl', paddingBottom: 'md' }),
+      footer: column([row([rawPostbackButton('😶 都不太想，下一題', d.skip, C.line)])], {
+        paddingAll: 'lg',
+        paddingTop: 'sm',
+        backgroundColor: C.paper,
+      }),
+      styles: { footer: { backgroundColor: C.paper } },
     },
   };
 }
