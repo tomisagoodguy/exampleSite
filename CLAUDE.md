@@ -210,9 +210,22 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 **🎪 最近雙北活動**（`line-webhook/events.ts`、`src/apps/adventure-map/events.ts`，規格在 `openspec/changes/line-events-radar/`、`openspec/specs/events-browse/`）：雙北／北北基近期展覽快閃（`exhibition`）、文創市集（`market`）、花季限定（`season`）、演出講座（`music`）統一存於 `adventure-map` 的 `dating_map_events`（RLS 驗密碼，批次寫入走 `dating_map_upsert_events`，手動編輯刪除走 `dating_map_save_event`／`dating_map_delete_event`，SQL 在 `supabase/sql/dating_map_events.sql`）。
 - **混合資料來源**：
-  - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動。來源沒附座標的活動，同步時先用 ArcGIS 以地址、再以場地名補（`fillMissingCoords`：分數 ≥ 90 且落在北北基框內才採用，每次最多 30 筆；已有座標的不重查，`upsert` 以 `coalesce` 保留舊座標），回應的 `geocoded` 是這次補到幾筆。每次 `dating_map_upsert_events` 都會刪掉**所有來源**（含 `manual`、`curated`）結束超過 7 天的活動；網頁本來就只讀還沒結束的。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge、觀光署舊 JSON 404，因此改以文化部全國藝文 Open Data 為主）
+  - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動。來源沒附座標的活動，同步時先用 ArcGIS 以地址、再以場地名補（`fillMissingCoords`：分數 ≥ 90 且落在北北基框內才採用，每次最多 30 筆；已有座標的不重查，`upsert` 以 `coalesce` 保留舊座標），回應的 `geocoded` 是這次補到幾筆。每次 `dating_map_upsert_events` 都會刪掉**所有來源**（含 `manual`、`curated`）結束超過 7 天的活動；網頁本來就只讀還沒結束的。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge，不抓）
+  - 多來源（2026-12-13 起，規格在 `openspec/changes/events-multi-source-taste/`，抓取在 `line-webhook/event-sources.ts`）：同一個 `/events-sync` 平行抓三個來源，每個來源各自 `dating_map_upsert_events(source, items, today, p_prune)`：
+    - `iculture` 文化部：`category=6,5,17,7,15,1,2,3,8,19`（2 戲劇、3 舞蹈、8 電影、19 研習課程為新增），每類有上限，短期類只收 21 天內
+    - `tourism` 觀光署觀光資訊資料庫「活動」V2.0（`media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Event-json.zip`，每日更新，用 `npm:fflate` 解壓），只收北北基、60 天內、最多 60 筆
+    - `ntpc` 新北市文化局藝文活動 CSV（`data.ntpc.gov.tw/api/datasets/781b822e-…/csv/file`），只收「活動、表演與節慶」類、45 天內
+    - `p_prune=true` 只在該來源**整批抓成功且有資料**時才帶，會刪掉同來源這次沒出現的列（下架的活動）；抓失敗就只 upsert 不刪。`curated`／`manual` 不能 prune（RPC 會擋）
+    - **跨來源去重**：`dedupKey`（NFKC、臺→台、去年份括號標點、取前 24 字）相同視為同一場，優先序 `manual` > `curated` > `iculture` > `tourism` > `ntpc`，低優先的那筆不寫入；`/events-sync` 回應有 `bySource`、`duplicates`
+    - 每筆活動多了 `tags text[]`（`art`、`photo`、`design`、`handmade`、`food`、`film`、`theatre`、`dance`、`concert`、`lecture`、`kids`、`popculture`、`history`、`nature`、`lights`、`market`、`pet`、`sports`、`tech`、`books`，由標題／說明關鍵字推）與 `dedup_key`
+    - 試過不採用：臺北旅遊網 blob 鏡像（每月才更新）、KKTIX、Accupass（無公開 API）、華山／松菸官網（要爬站，留給每週去哪玩排程用 `curated` 補）
   - 熱門市集／快閃／花季：每週排程可呼叫 `dating_map_upsert_events('curated', [...])` 寫入（`featured=true` 自動排最前），或在破關地圖網頁的「🎪 活動」分頁手動新增／一鍵收進願望清單
 - **網頁「🎪 活動」分頁**（`#adv-events-mount`，手機「🎒 玩」第七顆子分頁、桌面主題列「旅行」與「記帳」之間）：跟懶人包一樣只吃搜尋框，不吃分類／地區／雨天篩選。分類 chip 旁有票價篩選「不限／🆓 免費／🎫 需購票」（依 `is_free`，false 一律算需購票，選擇只存在 `events.ts` 模組變數）。「🗓️ 快結束的」（預設，精選在前再依結束日）／「📍 離我近的」切換；按下「離我近的」才向瀏覽器要定位，有座標的依直線距離排並標 `N.N km`、沒座標排最後標「位置未知」，此時全部列出不截斷；拒絕定位就退回預設排序並跳 toast。位置只存在 `index.ts` `eventOrigin`（這次開著的頁面），不寫 localStorage、不送伺服器
+- **自動學喜好**（2026-12-13 起，SQL 在 `supabase/sql/dating_map_event_sources_taste.sql`）：
+  - 每張 LINE 活動卡片底部有「💖 想去」「🙅 沒興趣」（postback `evr:<id>:w|k`，`index.ts` `onPostback` 交給 `events.ts` `reactToEvent`）。想去＝找同名地點或 `dating_map_propose` 建一筆 proposed 願望（note 帶活動期間與連結）並按讚；沒興趣＝之後不再推這場
+  - 反應存在 `dating_map_event_signals`（一人一場一筆，`person` 來自 `x-dating-map-who`，寫入只走 `dating_map_event_signal` RPC）；網頁「➕ 收進願望」也會記一筆 `want`（`via='web'`）
+  - `dating_map_event_taste` view 算口味：想去 +2、沒興趣 -2、收進的地點後來標「去過」再 +3，半年衰減；特徵是分類、tag、地區、場地、免費／付費、室內／戶外，另外把既有 `dating_map_taste` 的分類口味當先驗（museum→exhibition、shop→market、scenery/walk→season、diy→music）。這張 view 沒改 `dating_map_taste`，偏好偵探要用可以直接讀
+  - 排序：原本的快結束／免費／精選分數再加口味分（最多 +80）與「有人想去」（+40），按過沒興趣的不出現；有反應資料後第一頁最後一格固定放一張沒推過的類型（🧭 換換口味），避免只推同一類。卡片上會標 💖 誰想去／✨ 你們最近常選「…」
 - **LINE 指令與卡片**：打 `最近活動`／`有什麼活動`／`活動`／`週末活動`／`展覽`／`看展`／`快閃店`／`市集`／`週末市集`／`花季`／`音樂祭`／`演出`／`講座`／`室內活動`／`免費活動`，或從 Quick Reply／LIFF「🗺️ 去哪玩」分頁觸發，回覆最多 5 張繪本風 Flex Carousel（含倒數結束徽章、詳情、地圖與直接連動既有「🍴 找吃的」），底部附 Quick Reply 切換分類／這週末／室內／免費／分頁
 
 **📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/changes/line-reminder-helper/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。
@@ -514,5 +527,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-12-11（雙北近期活動雷達：文化部 Open Data 每日自動同步、LINE 活動卡片與找吃的連動、每週推播 `includeEvents` 與破關地圖網頁同步）
+- **最後更新**：2026-12-13（活動雷達加觀光署、新北文化局來源與跨來源去重；LINE 卡片想去／沒興趣按鈕與活動口味排序）
 - **已知問題**：每週去哪玩的雲端環境還連不上 `sldo.gov.taipei`（士林官邸）與 `www.bella.tw`，這兩處的活動與店家無法核對

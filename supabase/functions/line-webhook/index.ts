@@ -21,7 +21,7 @@ import {
 import { ORIGIN } from './suggest.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weeklyMessage } from './outing.ts';
-import { eventReply, isEventStep, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
+import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
@@ -659,6 +659,18 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     }
     return;
   }
+  if (raw.startsWith('evr:')) {
+    const match = EVENT_REACT_RE.exec(raw);
+    if (!match) return;
+    try {
+      const text = await reactToEvent(dbFor(actor), passphrase(), actor, Number(match[1]), match[2] as 'w' | 'k');
+      await reply(replyToken, text, [messageButton('🎪 再看活動', '最近活動')]);
+    } catch (err) {
+      console.error('[line-webhook] 記活動反應失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
+    return;
+  }
   const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
@@ -1183,7 +1195,7 @@ async function handleRemind(req: Request): Promise<Response> {
   }
 }
 
-/** 每日凌晨由 pg_cron（或手動排程）呼叫：同步文化部雙北／北北基開放資料至 dating_map_events */
+/** 每日凌晨由 pg_cron（或手動排程）呼叫：同步文化部、觀光署、新北文化局的雙北／北北基開放資料至 dating_map_events */
 async function handleEventsSync(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
   const remKey = Deno.env.get('LINE_REMINDER_KEY');
@@ -1200,9 +1212,12 @@ async function handleEventsSync(req: Request): Promise<Response> {
   try {
     const stats = await syncEvents(db);
     const hasData = stats.upserted > 0;
+    const perSource = Object.entries(stats.bySource)
+      .map(([src, v]) => `${src} ${v.upserted}${v.ok ? '' : '⚠'}`)
+      .join('、');
     const detail = hasData
-      ? `同步 ${stats.upserted} 筆（補座標 ${stats.geocoded}）`
-      : '未寫入活動資料';
+      ? `同步 ${stats.upserted} 筆（${perSource}；補座標 ${stats.geocoded}、去重 ${stats.duplicates}）`
+      : `未寫入活動資料（${perSource}）`;
     await reportJobRun(db, pass, 'line-events-sync', hasData, detail);
     return jsonResponse({ ok: true, ...stats });
   } catch (err) {
