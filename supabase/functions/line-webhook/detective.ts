@@ -14,6 +14,7 @@ import {
   normalizeRows,
   persona,
   pickPair,
+  SOURCE_SHORT,
   summarize,
   traitLabel,
   type AxisDef,
@@ -28,8 +29,6 @@ const USED_MAX = 12;
 const PREFIX = 'td:';
 /** td:<局號>:<第幾題>:<這題的軸＋之後要問的軸>:<贏>:<輸>:<出現過的懶人包> ；贏輸都是 0 代表跳過 */
 const DUEL_DATA = /^td:([a-z0-9]{6}):([1-9]):([mieqnf]{1,6}):(\d{1,9}):(\d{1,9}):([\d,]{0,160})$/;
-
-const SOURCE_SHORT: Record<string, string> = { vote: '二選一', like: '按讚', proposal: '提案', feedback: '回饋', swap: '換掉' };
 
 export interface DetectiveReply {
   message: Message;

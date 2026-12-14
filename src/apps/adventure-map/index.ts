@@ -62,7 +62,7 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
-import { guideTasteScore, hasTaste, peopleOn, type TasteBundle } from './pairtaste';
+import { rankGuides, type TasteBundle } from './pairtaste';
 import type { RainPlanOptions } from './rainplan';
 import {
   fetchPlaces,
@@ -76,6 +76,7 @@ import {
   setGuideOccasions,
   type Occasion,
   fetchTasteBundle,
+  fetchThrifty,
   Guide,
   fetchAchievements,
   setAchievement,
@@ -1415,7 +1416,7 @@ class DatingMapApp {
     const stale = Date.now() - this.tasteLoadedAt > TASTE_TTL_MS;
     if (stale && !this.tasteLoading) {
       this.tasteLoading = true;
-      this.ensureTasteBundle().finally(() => {
+      Promise.all([this.ensureTasteBundle(), this.ensureThrifty()]).finally(() => {
         this.tasteLoading = false;
         // 重畫整頁：懶人包的「適合我們」排序也要用剛讀到的線索
         this.renderAll();
@@ -1448,15 +1449,21 @@ class DatingMapApp {
     return this.tasteBundle;
   }
 
-  /** 把「兩人都喜歡」分數交給懶人包分頁排序；還沒有線索時給 null，維持新加入優先 */
+  /** 懶人包分頁的排序分數：跟 LINE「去哪玩」同一套（ranking.ts），以今天為出遊日 */
   private syncGuideTaste() {
-    if (!hasTaste(this.tasteBundle)) {
-      setGuideTaste(null);
-      return;
-    }
     const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
-    const people = peopleOn(this.tasteBundle, todayTaipei());
-    setGuideTaste(new Map(this.guides.map((g) => [g.id, guideTasteScore(g, placeById, people)])));
+    setGuideTaste(
+      rankGuides(this.guides, placeById, { bundle: this.tasteBundle, thrifty: this.thrifty, occasions: this.occasions, date: todayTaipei() })
+    );
+  }
+
+  /** 省錢月：跟 LINE 推薦一樣，便宜的路線加分、卡片標 💸 */
+  private thrifty = false;
+  private thriftyLoaded = false;
+  private async ensureThrifty(): Promise<void> {
+    if (this.thriftyLoaded) return;
+    this.thriftyLoaded = true;
+    this.thrifty = await fetchThrifty(getStoredPassphrase(), todayTaipei());
   }
 
   private async loadGuides() {

@@ -14,12 +14,28 @@ import {
   type PersonTaste,
   type TastePersonRow,
 } from '../../../supabase/functions/line-webhook/taste';
-import type { GuideRow, Place, Stop } from '../../../supabase/functions/line-webhook/suggest';
+import {
+  activeOccasionKeys,
+  candidateScore,
+  DETECTIVE_PERSON,
+  isCheapGuide,
+  isWish,
+  occasionBadges,
+  THRIFTY_BADGE,
+  toCandidate,
+  type GuideRow,
+  type OccasionRow,
+  type Place,
+  type RankingContext,
+  type Stop,
+} from '../../../supabase/functions/line-webhook/ranking';
 
 /** 兩人的個人喜好與情境喜好；讀不到的部分是空的，分數就退回 0（排序維持原樣） */
 export interface TasteBundle {
   byPerson: Map<string, TastePersonRow[]>;
   ctx: ContextRow[];
+  /** 兩人合計的喜好（dating_map_taste）；個人線索不足時 LINE 用它排，網頁也一樣 */
+  group?: Map<string, number>;
 }
 
 /** 分數高於這個才在卡片上標「合你們口味」 */
@@ -91,4 +107,51 @@ export function sortByTaste(guides: readonly Guide[], scoreOf: (g: Guide) => num
     .map((list, order) => ({ list, order, score: list.reduce((s, g) => s + scoreOf(g), 0) / list.length }))
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .flatMap((x) => x.list);
+}
+
+/** 一條懶人包在網頁上的排序結果：score 跟 LINE 「去哪玩」抽樣用的同一個分數，fit 是兩人口味分，badges 是卡片上的理由 */
+export interface GuideRank {
+  score: number;
+  fit: number;
+  badges: string[];
+}
+
+/** 沒有座標的懶人包 LINE 不會推；網頁仍列出，排在有座標的後面 */
+const UNLOCATED_SCORE = -10;
+
+/**
+ * 網頁「💞 適合我們」的排序：直接用 LINE ranking.ts 的 toCandidate＋candidateScore
+ * （想做清單、節慶、兩人口味、省錢月、去過、距離），網頁與 LINE 同一個分數。
+ * 差別只有：LINE 抽樣（加權隨機、最近推過往後放），網頁照分數由高到低固定排。
+ */
+export function rankGuides(
+  guides: readonly Guide[],
+  placeById: ReadonlyMap<number, PlaceEntry>,
+  opts: { bundle: TasteBundle | null; thrifty: boolean; occasions: readonly OccasionRow[]; date: string }
+): Map<number, GuideRank> {
+  const rows = [...opts.occasions];
+  const active = activeOccasionKeys(rows, [opts.date]);
+  const pair = opts.bundle ? peopleOn(opts.bundle, opts.date) : [];
+  const detective = opts.bundle?.byPerson.get(DETECTIVE_PERSON) ?? [];
+  const ctx: RankingContext = {
+    thrifty: opts.thrifty,
+    pair,
+    taste: opts.bundle?.group ?? new Map(),
+    personTaste: new Map(detective.map((r) => [r.key, r.weight])),
+  };
+  const out = new Map<number, GuideRank>();
+  for (const g of guides) {
+    const row = toGuideRow(g, placeById);
+    const fit = pair.some((p) => p.confidence > 0) ? pairGuideTaste(guideFeatures(row), pair) : 0;
+    const base = toCandidate(row);
+    const hit = (row.occasions ?? []).filter((k) => active.has(k));
+    const badges = [
+      ...occasionBadges(row, rows, opts.date),
+      ...(row.stops.some((s) => isWish(s.place)) ? ['📝 想做清單'] : []),
+      ...(opts.thrifty && isCheapGuide(row) ? [THRIFTY_BADGE] : []),
+    ];
+    const score = base ? candidateScore({ ...base, occasions: hit }, 'any', ctx) : UNLOCATED_SCORE + fit;
+    out.set(g.id, { score, fit, badges });
+  }
+  return out;
 }

@@ -199,7 +199,36 @@ export async function fetchTasteBundle(): Promise<TasteBundle> {
   } catch (err) {
     console.warn('讀取情境喜好失敗', err);
   }
-  return { byPerson, ctx };
+  // 兩人合計的喜好：個人線索不足時 LINE 用它排，網頁也一樣
+  const group = new Map<string, number>();
+  try {
+    const res = await supabase.from('dating_map_taste').select('key,weight');
+    if (res.error) console.warn('讀取喜好分數失敗', res.error.message);
+    for (const r of (res.data ?? []) as { key: string; weight: number | string }[]) {
+      const w = Number(r.weight);
+      if (r.key && Number.isFinite(w)) group.set(r.key, w);
+    }
+  } catch (err) {
+    console.warn('讀取喜好分數失敗', err);
+  }
+  return { byPerson, ctx, group };
+}
+
+/** 本月是否進入省錢模式（跟 LINE 同一支 RPC）；沒密語或讀不到時當非省錢 */
+export async function fetchThrifty(passphrase: string | null, today: string): Promise<boolean> {
+  if (!passphrase) return false;
+  try {
+    const { data, error } = await supabase.rpc('dating_map_budget_status', { p_passphrase: passphrase, p_today: today });
+    if (error) {
+      console.warn('讀取預算狀態失敗', error.message);
+      return false;
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as { thrifty?: boolean } | null | undefined;
+    return row?.thrifty === true;
+  } catch (err) {
+    console.warn('讀取預算狀態失敗', err);
+    return false;
+  }
 }
 
 /** 整組換掉一條懶人包的節慶標記；不在節慶表裡的 key 由 RPC 拒絕 */
