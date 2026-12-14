@@ -33,6 +33,9 @@ import { lightUpView } from './lightup.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
+import { checkupReply } from './checkup.ts';
+import { recallPlace, recallYearAgo } from './recall.ts';
+import { travelNews } from './travelnews.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -653,6 +656,16 @@ async function replyWish(replyToken: string, res: WishReply): Promise<void> {
   await reply(replyToken, res.text, res.buttons.map((b) => button(b.label, b.data)));
 }
 
+/** 只讀的文字指令（健檢、回憶、旅遊快訊）：讀失敗回一句話，不讓 bot 沒反應 */
+async function replyReadOnly(replyToken: string, label: string, run: () => Promise<string>, items?: QuickReplyItem[]): Promise<void> {
+  try {
+    await reply(replyToken, await run(), items);
+  } catch (err) {
+    console.error(`[line-webhook] ${label}失敗`, err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, `${label}暫時讀不到，等一下再傳一次`);
+  }
+}
+
 /** 「點亮」：只讀資料算進度與下一塊拼圖；讀失敗回一句話，不讓 bot 沒反應 */
 async function replyLightUp(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
   try {
@@ -681,6 +694,10 @@ async function onText(
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
+  if (parsed.type === 'checkup') await replyReadOnly(replyToken, '行程健檢', () => checkupReply(db, parsed.date, today), [messageButton('☔ B計畫', 'B計畫')]);
+  if (parsed.type === 'recall') await replyReadOnly(replyToken, '回憶', () => recallPlace(db, parsed.q), [messageButton('📔 一年前的今天', '一年前的今天')]);
+  if (parsed.type === 'year_ago') await replyReadOnly(replyToken, '一年前的今天', () => recallYearAgo(db, today));
+  if (parsed.type === 'travel_news') await replyReadOnly(replyToken, '旅遊快訊', () => travelNews());
   if (parsed.type === 'duel') await replyDetective(replyToken, await startDuel(db, actor));
   if (parsed.type === 'saved_guides') await replySavedGuides(db, replyToken, actor);
   if (parsed.type === 'accuracy') await reply(replyToken, await accuracyReport(db), [messageButton('🎲 明天隨便挑', '明天隨便挑')]);
