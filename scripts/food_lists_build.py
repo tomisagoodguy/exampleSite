@@ -4,7 +4,7 @@
 - --raw   第一輪 food-lists-raw 分支（jacksu 各名單 JSON、500碗 My Maps KML）
 - --raw2  第二輪 food-lists-raw-2 分支（黃仁勳名單資訊框與座標、米其林／必比登反查地址），可省略
 - --kh    davidyeh51/kaohsiung-500bowls-guide 的 data 資料夾（補高雄米其林地址與綠星），可省略
-寫：--out 資料夾下 import-1.json、import-2.json…（每檔最多 900 家）與 summary.json
+寫：--out 資料夾下 import-1.json、import-2.json…（每檔最多 300 家）與 summary.json
 
 同一家店上多份名單、多屆只存一家：店名（去掉空白、括號、分店字）相同或互相包含，而且 300 公尺內或地址相同，就算同一家。
 用法：python3 scripts/food_lists_build.py --raw food-lists-raw --raw2 food-lists-raw-2 --kh kh/data --out out
@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import re
+import urllib.parse
 from pathlib import Path
 
 PAGES = {
@@ -47,6 +48,17 @@ REGION_CITY = {
 }
 
 
+# 各縣市大概的中心（只用來抓「地址縣市和座標差太遠」的抄錯資料，門檻 60 公里）
+CITY_CENTER = {
+    "台北市": (25.05, 121.55), "新北市": (25.0, 121.6), "基隆市": (25.13, 121.74), "桃園市": (24.93, 121.25),
+    "新竹市": (24.8, 120.97), "新竹縣": (24.75, 121.1), "苗栗縣": (24.5, 120.9), "台中市": (24.2, 120.75),
+    "彰化縣": (24.0, 120.45), "南投縣": (23.85, 120.95), "雲林縣": (23.7, 120.4), "嘉義市": (23.48, 120.45),
+    "嘉義縣": (23.45, 120.5), "台南市": (23.1, 120.3), "高雄市": (22.75, 120.45), "屏東縣": (22.5, 120.6),
+    "宜蘭縣": (24.65, 121.7), "花蓮縣": (23.85, 121.5), "台東縣": (22.9, 121.1), "澎湖縣": (23.57, 119.6),
+    "金門縣": (24.44, 118.35), "連江縣": (26.16, 119.95),
+}
+
+
 def tw(s: str | None) -> str:
     return (s or "").replace("臺", "台").strip()
 
@@ -56,7 +68,6 @@ def norm_name(s: str) -> str:
     s = re.sub(r"[（(][^）)]*[）)]", "", s).strip()
     s = re.sub(r"\s+\S{1,6}店$", "", s) or s  # 「春韭 晴光店」這種空格後的分店名
     s = re.sub(r"[\s・．.\-－—_/|｜、,，'’\"]", "", s)
-    s = re.sub(r"(總店|本店|創始店|旗艦店|分店)$", "", s) or s
     return s.lower()
 
 
@@ -99,23 +110,41 @@ def km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 6371 * 2 * math.asin(math.sqrt(h))
 
 
+CUISINE_KINDS = [
+    (r"日式|日本|割烹|鐵板燒|歐日", "japanese"),
+    (r"法式|法國|義式|義大利|歐陸|歐美|美式|西式|西班牙|澳式|拉丁|餐酒|無國界|創新|異國", "western"),
+    (r"台式|台灣|中式|客家|粵|港式|江浙|川|湘|滬|上海|北方|小吃|素食|蔬食|原民|私廚", "chinese"),
+    (r"火鍋", "hotpot"),
+    (r"燒烤|燒肉", "bbq"),
+    (r"咖啡", "cafe"),
+    (r"甜點|烘焙", "dessert"),
+]
+
+
 def food_kinds(list_key: str, cuisine: str, name: str, dishes: str) -> list[str]:
-    t = f"{cuisine} {name} {dishes}"
+    """店的料理類型（LINE「找吃的」七類）。有菜系就以菜系為準，沒有才看店名與招牌菜。"""
     k: set[str] = set()
-    if list_key == "sweet500" or re.search(r"甜點|冰品|豆花|蛋糕|麵包|烘焙|冰店|綿綿冰|甜湯|紅豆餅", t):
+    if list_key == "sweet500":
         k.add("dessert")
+    for pat, kind in CUISINE_KINDS:
+        if cuisine and re.search(pat, cuisine):
+            k.add(kind)
+    t = name if cuisine else f"{name} {dishes}"
     if re.search(r"咖啡|coffee|cafe|café", t, re.I):
         k.add("cafe")
-    if re.search(r"火鍋|麻辣鍋|鍋物|羊肉爐|薑母鴨|涮", t):
+    if re.search(r"火鍋|麻辣鍋|鍋物|羊肉爐|薑母鴨|涮涮", t):
         k.add("hotpot")
-    if re.search(r"燒肉|燒烤|烤肉|串燒|居酒屋", t):
+    if re.search(r"(?<!紅)燒肉|燒烤|烤肉|串燒|居酒屋", t):
         k.add("bbq")
-    if re.search(r"日式|日本|壽司|拉麵|丼|天婦羅|割烹|鰻", t):
-        k.add("japanese")
-    if re.search(r"義式|義大利|法式|西式|歐式|美式|西班牙|牛排|披薩|pizza|bistro|歐陸|現代", t, re.I):
-        k.add("western")
-    if re.search(r"中式|台式|台菜|客家|港式|粵|川|湘|滬|江浙|上海|北方|小吃|麵|飯|粥|餃|包|海鮮|熱炒|素食", t):
-        k.add("chinese")
+    if re.search(r"甜點|冰品|豆花|蛋糕|麵包|烘焙|冰店|綿綿冰|甜湯|紅豆餅|甜品", t):
+        k.add("dessert")
+    if not cuisine:
+        if re.search(r"壽司|拉麵|丼|天婦羅|割烹|鰻", t):
+            k.add("japanese")
+        if re.search(r"義式|義大利|法式|牛排|披薩|pizza|bistro", t, re.I):
+            k.add("western")
+        if re.search(r"台菜|客家|港式|粵|川菜|江浙|小吃|麵|飯|粥|餃|包子|湯包|海鮮|熱炒|小館|魯肉|滷肉|豬腳", t):
+            k.add("chinese")
     return sorted(k)
 
 
@@ -137,6 +166,8 @@ class Shops:
         if len(n) >= 2:
             cands += [i for k, v in self.by_name.items() if len(k) >= 2 and k != n and (k in n or n in k) for i in v]
         best = None
+        if not at and not a:
+            return None
         for i in cands:
             s = self.shops[i]
             if at and s["at"]:
@@ -159,13 +190,23 @@ class Shops:
             self.by_name.setdefault(norm_name(e["name"]), []).append(i)
         s = self.shops[i]
         newer = (e.get("edition") or "") >= s["newest"]
-        if e.get("address") and (not s["address"] or newer):
-            s["address"] = clean_addr(e["address"])
-            s["addr_norm"] = norm_addr(e["address"])
-            self.by_addr[s["addr_norm"]] = i
+        if e.get("address"):
+            # 地址取各名單、各屆最常出現的那個（偶爾有一屆抄錯成分店地址）；一樣多取最新的
+            na = norm_addr(e["address"])
+            cnt = s.setdefault("addr_count", {})
+            cnt[na] = cnt.get(na, 0) + 1
+            self.by_addr.setdefault(na, i)
+            if at:
+                s.setdefault("addr_at", {}).setdefault(na, at)
+            if not s["address"] or cnt[na] > cnt.get(s["addr_norm"], 0) or (cnt[na] == cnt.get(s["addr_norm"], 0) and newer):
+                s["address"] = clean_addr(e["address"])
+                s["addr_norm"] = na
+                if s.get("addr_at", {}).get(na):
+                    s["at"] = s["addr_at"][na]
+                    s["geocode_by"] = e.get("geocode_by", "jacksu")
         if e.get("name") and newer and e["list_key"] != "jensen":
             s["name"] = tw(e["name"]).strip()
-        if at and (not s["at"] or newer):
+        if at and not s["at"]:
             s["at"] = at
             s["geocode_by"] = e.get("geocode_by", "jacksu")
         c, ar = city_area(e.get("address") or "", e.get("region"))
@@ -197,11 +238,13 @@ def load_jacksu(raw: Path, rev: dict, kh_mich: dict) -> list[dict]:
                 r = rev.get(x["identifier"], {}) or {}
                 k = kh_mich.get(norm_name(x["name"]))
                 addr = (k or {}).get("address") or ""
-                if not addr and r.get("Address") and r.get("Region"):
-                    addr = tw(r.get("Region", "")) + tw(r.get("Subregion") or r.get("District") or r.get("City") or "") + tw(r["Address"])
+                # 反查只拿縣市與行政區：回來的門牌是座標旁最近的店，不一定是這家，所以不當地址
+                rc, rd = tw(r.get("Region")), tw(r.get("City") or r.get("Subregion") or r.get("District"))
                 e = {
                     "list_key": key, "edition": "", "name": x["name"], "address": addr,
-                    "lat": x["lat"], "lng": x["lng"], "city": CITY_EN.get(x.get("city_name")),
+                    "lat": x["lat"], "lng": x["lng"],
+                    "city": rc if rc in CITIES.split("|") else CITY_EN.get(x.get("city_name")),
+                    "area": (rc + rd) if rc in CITIES.split("|") and re.search(r"[區鄉鎮市]$", rd or "") else None,
                     "award": STARS.get(x.get("michelin_award")) if key == "michelin" else None,
                     "cuisine": (k or {}).get("cuisine"),
                 }
@@ -229,16 +272,28 @@ def load_jensen(raw2: Path) -> list[dict]:
     out = []
     for m in json.loads(f.read_text()):
         gx = geo.get(m["name"], {})
-        addr = gx.get("address") or ""
+        # 資訊框連結的查詢字串是「店名 地址」，比從資訊框文字猜地址可靠
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(m.get("href") or "").query).get("query", [""])[0]
+        addr = q[len(m["name"]):].strip() if q.startswith(m["name"]) else ""
+        addr = addr or gx.get("address") or ""
         lines = [l.strip() for l in (m.get("text") or "").split("\n") if l.strip()]
-        desc = next((l for l in lines if len(l) > 15 and l != addr and "Google" not in l and l != m["name"]), None)
+        desc = next((l for l in lines if len(l) > 15 and re.search(r"[，。]", l) and "Google" not in l), None)
         e = {"list_key": "jensen", "edition": "", "name": m["name"], "address": addr, "dishes": desc}
         good = [c for c in gx.get("candidates", []) if c.get("score", 0) >= 90
-                and c.get("attributes", {}).get("Addr_type") in ("PointAddress", "Subaddress", "StreetAddress", "POI")]
-        if good:
+                and c.get("attributes", {}).get("Addr_type") in ("PointAddress", "Subaddress", "StreetAddress", "POI", "StreetName")]
+        if good and norm_addr(gx.get("address") or "") == norm_addr(addr):
             e["lat"], e["lng"] = good[0]["location"]["y"], good[0]["location"]["x"]
-            e["geocode_by"] = "arcgis"
+            e["geocode_by"] = "arcgis" if good[0]["attributes"]["Addr_type"] != "StreetName" else "arcgis:street"
         out.append(e)
+    # 夜市攤位常查不到門牌：借同一條路上已查到門牌的名單店座標（約略位置，geocode_by 標 approx）
+    road = lambda a: (re.search(r"[區鄉鎮市]([^區鄉鎮市]+?[路街])", tw(a).replace(" ", "")) or [None, None])[1]
+    for e in out:
+        if e.get("lat") or not road(e["address"]):
+            continue
+        anchor = next((o for o in out if o.get("geocode_by") == "arcgis" and road(o["address"]) == road(e["address"])), None) \
+            or next((o for o in out if o.get("lat") and road(o["address"]) == road(e["address"])), None)
+        if anchor:
+            e["lat"], e["lng"], e["geocode_by"] = anchor["lat"], anchor["lng"], f"approx:{anchor['name']}"[:40]
     return out
 
 
@@ -269,6 +324,20 @@ def main() -> None:
     for e in entries + jensen:
         shops.add(e)
 
+    fixed = 0
+    for s in shops.shops:
+        # 地址的縣市離座標 60 公里以上：多半是某一屆抄錯地址，改用其他屆座標對得上的地址
+        if s["at"] and s["address"]:
+            c, _ = city_area(s["address"])
+            if c in CITY_CENTER and km(s["at"], CITY_CENTER[c]) > 60:
+                alt = next((na for na, at in s.get("addr_at", {}).items()
+                            if city_area(na)[0] in CITY_CENTER and km(s["at"], CITY_CENTER[city_area(na)[0]]) <= 60), None)
+                if alt:
+                    s["address"], s["city"], s["area"] = alt, *city_area(alt)
+                else:
+                    s["address"] = None
+                    s["city"], s["area"] = None, None
+                fixed += 1
     rows = []
     keys: dict[str, int] = {}
     for s in shops.shops:
@@ -282,14 +351,15 @@ def main() -> None:
             "geocode_by": s["geocode_by"], "cuisine": s["cuisine"], "food_kinds": sorted(s["kinds"]),
             "awards": list(s["awards"].values()),
         })
-    for i in range(0, len(rows), 900):
-        (out / f"import-{i // 900 + 1}.json").write_text(json.dumps(rows[i:i + 900], ensure_ascii=False))
+    for i in range(0, len(rows), 300):
+        (out / f"import-{i // 300 + 1}.json").write_text(json.dumps(rows[i:i + 300], ensure_ascii=False))
     summary = {
         "shops": len(rows),
         "no_coords": sum(1 for r in rows if r["lat"] is None),
         "by_list": {},
         "multi_list": sum(1 for r in rows if len({w["list_key"] for w in r["awards"]}) > 1),
         "entries": len(entries) + len(jensen),
+        "address_fixed": fixed,
     }
     for r in rows:
         for lk in {w["list_key"] for w in r["awards"]}:
