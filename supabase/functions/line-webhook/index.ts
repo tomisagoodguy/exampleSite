@@ -1470,6 +1470,52 @@ async function notifyMatches(db: SupabaseClient, actor: string, guideId: number)
   }
 }
 
+const webCorsHeaders = {
+  'Access-Control-Allow-Origin': FORM_ORIGIN,
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, x-dating-map-pass, x-dating-map-who',
+  Vary: 'Origin',
+};
+
+const webResponse = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...webCorsHeaders, 'Content-Type': 'application/json' } });
+
+/** x-dating-map-who 是網頁用 base64 包的 UTF-8 名字；解不開回空字串 */
+function decodeWho(raw: string | null): string {
+  try {
+    const bytes = Uint8Array.from(atob(raw ?? ''), (c) => c.charCodeAt(0));
+    return new TextDecoder().decode(bytes).trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * 網頁在懶人包按 ❤️ 喜歡、📌 收藏後呼叫：跟 LINE 按鈕一樣檢查兩人是不是都想去，第一次配對就各推「💞 你們都想去」。
+ * 喜歡、收藏本身網頁直接寫 RPC，這裡只負責 LINE 推播；同一條、同一對人只會通知一次（dating_map_outing_matches）
+ */
+async function handleWebMatch(req: Request): Promise<Response> {
+  if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
+  if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
+  if (!Deno.env.get('DATING_MAP_PASSPHRASE')) return webResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-dating-map-pass') ?? '', passphrase()))) {
+    return webResponse({ error: 'forbidden' }, 403);
+  }
+  const actor = decodeWho(req.headers.get('x-dating-map-who'));
+  if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
+  let body: { guide_id?: unknown };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return webResponse({ error: 'invalid' }, 400);
+  }
+  const guideId = Number(body?.guide_id);
+  if (!Number.isInteger(guideId) || guideId <= 0) return webResponse({ error: 'invalid' }, 400);
+  await notifyMatches(dbFor(actor), actor, guideId);
+  return webResponse({ ok: true });
+}
+
 /** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
 async function replySavedGuides(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const tryAgain = [messageButton('🎲 明天隨便挑', '明天隨便挑')];
@@ -1709,6 +1755,7 @@ async function handleHealthCheck(req: Request): Promise<Response> {
 Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
+  if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);

@@ -901,6 +901,19 @@ export function setGuideTaste(ranks: ReadonlyMap<number, GuideRank> | null): voi
   guideRanks = ranks && ranks.size ? ranks : null;
 }
 
+/** 懶人包 id → 收藏的人（LINE「我的收藏」同一份）；卡片標 📌 */
+let guideSaved: ReadonlyMap<number, ReadonlySet<string>> = new Map();
+export function setGuideSaved(saved: ReadonlyMap<number, ReadonlySet<string>>): void {
+  guideSaved = saved;
+}
+
+function guideSavedBadge(guide: Guide): string {
+  const who = [...(guideSaved.get(guide.id) ?? [])];
+  if (!who.length) return '';
+  const text = who.length >= 2 ? '💞 你們都收藏了' : `📌 ${who[0] === '小黃' ? '寶寶' : who[0]}收藏了`;
+  return `<span class="adv-guide-new adv-guide-fit">${esc(text)}</span>`;
+}
+
 /** 卡片上的推薦理由：跟 LINE 推薦卡同樣的字（節慶、想做清單、省錢月、合你們口味） */
 function guideTasteBadge(guide: Guide): string {
   const r = guideRanks?.get(guide.id);
@@ -919,7 +932,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
   return `
     <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
       <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
-        <div class="adv-guide-title">${guideNewBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
+        <div class="adv-guide-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
         ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
         <div class="adv-guide-chain">${chain}</div>
         <div class="adv-guide-meta">
@@ -944,6 +957,9 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
           <button class="adv-card-btn" data-guide-action="poster" data-guide-id="${guide.id}">🎨 海報</button>
           ${routeUrl ? `<a class="adv-card-btn" href="${routeUrl}" target="_blank" rel="noopener">🗺️ 整條路線</a>` : ''}
           ${guide.source_url ? `<a class="adv-card-btn adv-card-btn--ghost" href="${esc(guide.source_url)}" target="_blank" rel="noopener">🔗 原文</a>` : ''}
+          <button class="adv-card-btn" data-guide-action="like" data-guide-id="${guide.id}" title="跟 LINE 的按鈕一樣，之後多推這類">❤️ 喜歡</button>
+          <button class="adv-card-btn" data-guide-action="save" data-guide-id="${guide.id}" title="收進收藏，LINE 傳「我的收藏」也看得到；兩人都收藏會在 LINE 通知">📌 收藏</button>
+          <button class="adv-card-btn" data-guide-action="pick" data-guide-id="${guide.id}" title="記成這週末就去這條，跟 LINE 的按鈕一樣">👍 就去這條</button>
           <button class="adv-card-btn adv-card-btn--primary" data-guide-action="apply" data-guide-id="${guide.id}">📅 照這個排行程</button>
           <button class="adv-card-btn adv-card-btn--ghost" data-guide-action="edit" data-guide-id="${guide.id}">✏️ 修改</button>
           <button class="adv-card-btn adv-card-btn--ghost" data-guide-action="delete" data-guide-id="${guide.id}">🗑️ 刪除</button>
@@ -1190,6 +1206,8 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
 
 export interface GuideHandlers {
   onApply: (guide: Guide) => void;
+  /** ❤️ 喜歡、📌 收藏、👍 就去這條：跟 LINE 每日推薦的三個按鈕同一套紀錄 */
+  onReact: (guide: Guide, action: 'like' | 'save' | 'pick') => void;
   onEdit: (guide: Guide) => void;
   onDelete: (guide: Guide) => void;
 }
@@ -1240,6 +1258,11 @@ export function renderGuides(
     btn.addEventListener('click', () => {
       if (btn.dataset.guideAction === 'apply') {
         handlers.onApply(guide);
+        return;
+      }
+      const act = btn.dataset.guideAction;
+      if (act === 'like' || act === 'save' || act === 'pick') {
+        handlers.onReact(guide, act);
         return;
       }
       if (btn.dataset.guideAction === 'edit') {

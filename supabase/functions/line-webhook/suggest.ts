@@ -21,6 +21,7 @@ import {
 } from './taste.ts';
 import {
   WISH_BOOST,
+  weekendDates,
   LIKED_BOOST,
   isWish,
   isDone,
@@ -64,6 +65,7 @@ import {
 } from './ranking.ts';
 // 排序規則搬到 ranking.ts（網頁也 import 那支），這裡轉出，舊的 import 不用改
 export {
+  weekendDates,
   isWish,
   isDone,
   ORIGIN,
@@ -203,7 +205,6 @@ const BACKUP_KM = 2;
 /** 有站沒開時最多換幾條；每條要查 3–8 次 Google */
 const HOURS_TRIES = 3;
 const BACKUP_TRIES = 3;
-const LATEST_START_HOUR = 15;
 /** 分數差這麼多以內算一樣適合，從中隨機，才不會每次都同一條 */
 const SCORE_TIE = 0.3;
 /** 隨手一按不該推薦的：要事先申請的山，以及攀岩、拉繩、溯溪這類看經驗、雨後更危險的路線 */
@@ -213,21 +214,6 @@ const NOT_CASUAL =
 /** 台北時間的明天（YYYY-MM-DD） */
 export function tomorrowDate(now: Date): string {
   return new Date(now.getTime() + 8 * 3600_000 + 86400_000).toISOString().slice(0, 10);
-}
-
-/** 還來得及出門的週末日期；今天過了下午三點就不算，週日傍晚之後看下週 */
-export function weekendDates(now: Date): string[] {
-  const taipei = new Date(now.getTime() + 8 * 3600_000);
-  const dates: string[] = [];
-  for (let i = 0; i < 8; i++) {
-    const d = new Date(taipei.getTime() + i * 86400_000);
-    const weekday = d.getUTCDay();
-    if (weekday !== 0 && weekday !== 6) continue;
-    if (i === 0 && taipei.getUTCHours() >= LATEST_START_HOUR) continue;
-    dates.push(d.toISOString().slice(0, 10));
-    if (weekday === 0) break;
-  }
-  return dates;
 }
 
 export function targetDates(when: SuggestWhen, now: Date): string[] {

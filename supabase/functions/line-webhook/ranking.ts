@@ -299,3 +299,21 @@ export function candidateOrder(
 ): number {
   return weightedKey(candidateScore(c, kind, ctx), random);
 }
+
+/** 最晚幾點前還算今天出得了門 */
+const LATEST_START_HOUR = 15;
+
+/** 還來得及出門的週末日期；今天過了下午三點就不算，週日傍晚之後看下週 */
+export function weekendDates(now: Date): string[] {
+  const taipei = new Date(now.getTime() + 8 * 3600_000);
+  const dates: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(taipei.getTime() + i * 86400_000);
+    const weekday = d.getUTCDay();
+    if (weekday !== 0 && weekday !== 6) continue;
+    if (i === 0 && taipei.getUTCHours() >= LATEST_START_HOUR) continue;
+    dates.push(d.toISOString().slice(0, 10));
+    if (weekday === 0) break;
+  }
+  return dates;
+}

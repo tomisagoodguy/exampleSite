@@ -21,6 +21,7 @@ import {
   GuideFilter,
   GUIDE_FILTER_ALL,
   setOccasionKinds,
+  setGuideSaved,
   setGuideTaste,
   setStories,
   clearGuideMapFilter,
@@ -63,6 +64,7 @@ import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
 import { rankGuides, type TasteBundle } from './pairtaste';
+import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
 import type { RainPlanOptions } from './rainplan';
 import {
   fetchPlaces,
@@ -76,6 +78,10 @@ import {
   setGuideOccasions,
   type Occasion,
   fetchTasteBundle,
+  fetchSavedGuides,
+  notifyGuideMatch,
+  pickGuide,
+  reactGuide,
   fetchEventTaste,
   fetchThrifty,
   Guide,
@@ -687,6 +693,7 @@ class DatingMapApp {
       },
       {
         onApply: (g) => this.applyGuide(g),
+        onReact: (g, action) => this.reactToGuide(g, action),
         onEdit: (g) => this.editGuide(g),
         onDelete: (g) => this.deleteGuide(g),
       }
@@ -1433,7 +1440,7 @@ class DatingMapApp {
     const stale = Date.now() - this.tasteLoadedAt > TASTE_TTL_MS;
     if (stale && !this.tasteLoading) {
       this.tasteLoading = true;
-      Promise.all([this.ensureTasteBundle(), this.ensureThrifty()]).finally(() => {
+      Promise.all([this.ensureTasteBundle(), this.ensureThrifty(), this.ensureSaved()]).finally(() => {
         this.tasteLoading = false;
         // 重畫整頁：懶人包的「適合我們」排序也要用剛讀到的線索
         this.renderAll();
@@ -1464,6 +1471,36 @@ class DatingMapApp {
     }
     this.tasteLoadedAt = Date.now();
     return this.tasteBundle;
+  }
+
+  /**
+   * ❤️ 喜歡／📌 收藏／👍 就去這條：跟 LINE 每日推薦的按鈕寫同一張推薦紀錄，日期用 LINE「去哪玩」預設的這週末；
+   * 喜歡、收藏完請 LINE bot 檢查兩人是不是都想去
+   */
+  private async reactToGuide(guide: Guide, action: 'like' | 'save' | 'pick') {
+    const person = await this.ensureIdentity();
+    if (!person) return;
+    const date = weekendDates(new Date())[0] ?? todayTaipei();
+    const result = await this.withPassphrase(async (pw) => {
+      const title =
+        action === 'pick' ? await pickGuide(pw, person, guide.id, date) : await reactGuide(pw, person, guide.id, date, action);
+      return { pw, title: title || guide.title };
+    });
+    if (!result) return;
+    const md = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+    if (action === 'like') showToast(`❤️ 記下了，之後多推「${result.title}」這類的`);
+    else if (action === 'save') showToast(`📌 收進收藏了：「${result.title}」`);
+    else showToast(`👍 就去「${result.title}」（${md}）！記下了，之後會多推這類的`);
+    if (action !== 'pick') {
+      void notifyGuideMatch(result.pw, person, guide.id);
+      setGuideSaved(await fetchSavedGuides());
+      this.renderAll();
+    }
+  }
+
+  /** 收藏標記：切到懶人包時跟偏好一起讀 */
+  private async ensureSaved(): Promise<void> {
+    setGuideSaved(await fetchSavedGuides());
   }
 
   /** 懶人包分頁的排序分數：跟 LINE「去哪玩」同一套（ranking.ts），以今天為出遊日 */
