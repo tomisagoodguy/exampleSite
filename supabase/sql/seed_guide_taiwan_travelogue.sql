@@ -1,6 +1,6 @@
 -- 📚 懶人包：《臺灣漫遊錄》七日縱貫線（7 條，trip_key = taiwan-travelogue-7d）
 -- 來源：https://github.com/PeterPanTW/taiwan-travelogue（以楊双子《臺灣漫遊錄》十二道菜排的七日行程）
--- ⚠️ 草稿，使用者說好之後才在 adventure-map（ugjqncbaaeghujjpkvnv）執行；跑兩次會重複，先確認 trip_key 不存在
+-- ✅ 2026-12-14 已在 adventure-map（ugjqncbaaeghujjpkvnv）執行過（7 條、38 站）；跑兩次會被 trip_key 檢查擋下
 --
 -- 整理原則（照 CLAUDE.md 懶人包規則）：
 -- - 標題、摘要、各站說明都是自己改寫，沒有抄原文；原作者自己註明「引文為虛構創作」，所以金句一律不收
