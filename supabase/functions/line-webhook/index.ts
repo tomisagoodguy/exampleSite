@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -18,8 +18,9 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate } from './suggest.ts';
-import { DAILY_JOB, dailyRecipients, fetchSaved, pushedToday, savedPicks } from './daily.ts';
+import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
+import { displayName } from './taste.ts';
+import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
 import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { accuracyReport } from './accuracy.ts';
@@ -810,6 +811,7 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data, actor);
     await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
+    if (data.s === 'like' || data.s === 'save') await notifyMatches(db, actor, data.g);
     return;
   }
   if (data.w !== actor) return;
@@ -1435,11 +1437,44 @@ async function handleRainCheck(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * 「你們都想去」：按完 ❤️／📌 後，另一個人 30 天內也按過同一條（第一次配對）就各推一則，問要不要這週末就去。
+ * 只在配對成功時通知，不是每按一次就通知對方；失敗只記 log，不影響剛剛的「記下了」
+ */
+async function notifyMatches(db: SupabaseClient, actor: string, guideId: number): Promise<void> {
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token) return;
+  try {
+    const matches = await newMatches(db, actor, guideId);
+    if (!matches.length) return;
+    const date = weekendDates(new Date())[0];
+    if (!date) return;
+    const userIdByName = new Map(Object.entries(loadUsers()).map(([uid, name]) => [name, uid]));
+    for (const { partner, title } of matches) {
+      for (const [to, other] of [[actor, partner], [partner, actor]]) {
+        const userId = userIdByName.get(to);
+        if (!userId) {
+          console.error('[line-webhook] 配對通知找不到收件人', to);
+          continue;
+        }
+        const res = await fetch('https://api.line.me/v2/bot/message/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ to: userId, messages: [matchMessage({ title, guide: guideId, partner: displayName(other), date })] }),
+        });
+        if (!res.ok) console.error('[line-webhook] 配對通知失敗', to, res.status, await res.text());
+      }
+    }
+  } catch (err) {
+    console.error('[line-webhook] 配對通知例外', err instanceof Error ? err.message : JSON.stringify(err));
+  }
+}
+
 /** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
 async function replySavedGuides(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const tryAgain = [messageButton('🎲 明天隨便挑', '明天隨便挑')];
   try {
-    const picks = savedPicks(await fetchSaved(db, actor), new Date());
+    const picks = savedPicks(await fetchSaved(db), actor, new Date(), displayName);
     if (!picks.length) {
       await reply(replyToken, '📌 還沒有收藏的路線。每日推播看到喜歡的按「📌 收藏」就會存在這裡', tryAgain);
       return;
