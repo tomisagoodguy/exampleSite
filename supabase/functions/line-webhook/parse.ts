@@ -6,6 +6,8 @@ import type { SuggestKind, SuggestWhen } from './suggest.ts';
 import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
 import { parsePickInput } from './pick.ts';
 import { parseDayRequest, parseRouteRequest, type DayRequest } from './dayplan-parse.ts';
+import { futureDate } from './checkup-date.ts';
+import { parseRecall } from './recall.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -50,7 +52,11 @@ export type Parsed =
   | { type: 'accuracy' }
   | { type: 'saved_guides' }
   | { type: 'day_plan'; req: DayRequest }
-  | { type: 'route'; names: string[] };
+  | { type: 'route'; names: string[] }
+  | { type: 'checkup'; date: string | null }
+  | { type: 'recall'; q: string }
+  | { type: 'year_ago' }
+  | { type: 'travel_news' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -162,6 +168,17 @@ const COMMANDS: Record<string, Parsed> = {
   b計畫: { type: 'rain_check' },
   'B 計畫': { type: 'rain_check' },
   雨天備案: { type: 'rain_check' },
+  健檢: { type: 'checkup', date: null },
+  行程健檢: { type: 'checkup', date: null },
+  檢查行程: { type: 'checkup', date: null },
+  一年前的今天: { type: 'year_ago' },
+  去年今天: { type: 'year_ago' },
+  去年的今天: { type: 'year_ago' },
+  那年今天: { type: 'year_ago' },
+  旅遊快訊: { type: 'travel_news' },
+  旅遊新聞: { type: 'travel_news' },
+  國旅優惠: { type: 'travel_news' },
+  旅遊優惠: { type: 'travel_news' },
   二選一: { type: 'duel' },
   偵探遊戲: { type: 'duel' },
   猜猜我喜歡: { type: 'duel' },
@@ -340,6 +357,15 @@ export function parseWish(trimmed: string): Parsed | null {
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 「健檢 12/20」「行程健檢 週六」；日期看不懂就不當健檢
+  const checkup = /^(?:行程)?健檢\s*(.+)$/.exec(trimmed);
+  if (checkup) {
+    const date = futureDate(checkup[1], today);
+    if (date) return { type: 'checkup', date };
+  }
+  // 「回憶 樂成宮」「上次去樂成宮」；要在想去／記帳之前比
+  const recall = parseRecall(trimmed);
+  if (recall) return { type: 'recall', q: recall };
   // 一句話排一天要在記帳之前比：「預算1000」結尾是數字，會被當成一筆 1000 元
   const route = parseRouteRequest(trimmed);
   if (route) return { type: 'route', names: route.names };
