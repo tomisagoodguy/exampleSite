@@ -30,6 +30,7 @@ import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderS
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
+import { listedNearText } from './foodlists.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
@@ -424,6 +425,15 @@ async function replyTransit(db: SupabaseClient, replyToken: string, actor: strin
   await reply(replyToken, text, [locationButton('📍 換個位置'), messageButton('🚌 再查一次', '附近交通')]);
 }
 
+/** 「附近名店」：只讀資料庫的美食名單，不用 Google 配額；沒有近期定位就用士林站 */
+async function replyFoodLists(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  const at = recent ?? { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
+  const { text } = await listedNearText(db, at, recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站');
+  const hint = recent ? '' : '\n\n（沒有你的近期位置，先用士林站；分享位置後再打一次「附近名店」）';
+  await reply(replyToken, text + hint, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
+}
+
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1), s: 'eat' });
@@ -712,6 +722,7 @@ async function onText(
     await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
+  if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
   if (parsed.type === 'food_blind') await handleBlindFood(db, replyToken, actor, parsed.kind, parsed.price);

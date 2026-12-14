@@ -2,6 +2,7 @@
  * 一句話排出一天：用懶人包、願望清單與地點資料，排出最多 3 套行程，核對天氣與營業時間。
  * 只讀資料，不寫入；排版在 dayplan-cards.ts，文字解析在 dayplan-parse.ts。
  */
+import { badgeLine, listedNearStops } from './foodlists.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ACT_RULE, CATEGORY_ACT, hhmm, type Act, type DayRequest } from './dayplan-parse.ts';
 import { getSavedLocation } from './food.ts';
@@ -82,6 +83,8 @@ export interface DayPlan {
   overtime: boolean;
   /** 路上順便可去的想做清單 */
   onWay: Detour<PlanPlace>[];
+  /** 各站 800 公尺內的名單美食（米其林、必比登、500碗…），一行一家；名單讀不到是空陣列 */
+  nearFood?: string[];
   mapUrl: string | null;
 }
 
@@ -524,6 +527,13 @@ export async function planDay(db: SupabaseClient, req: DayRequest, actor: string
     const exclude = new Set(plans.flatMap((p) => p.stops.map((s) => s.place.id)));
     plan.onWay = onTheWay(plan.stops.map((s) => s.place), wish, { exclude, limit: 2, score: (p) => (p.liked_by?.length ? 1 : 0) });
   }
+  // 順路的名單美食：已經排進去的吃飯站若本身就在名單上也會列出來，等於幫這站背書
+  await Promise.all(plans.map(async (plan) => {
+    const near = await listedNearStops(db, plan.stops.map((s) => s.place), 0.8, 1, 3);
+    plan.nearFood = [...near.entries()].sort(([a], [b]) => a - b).flatMap(([i, picks]) =>
+      picks.map(({ shop, km: d }) => `${shop.name}（${badgeLine(shop.badges, 1)}）・${plan.stops[i].place.name}旁 ${Math.round(d * 1000 / 50) * 50 || 50} 公尺`)
+    );
+  }));
   return { req, plans, weather, originLabel: saved ? saved.label : '士林', notices, hoursFailure: hours.failure };
 }
 
