@@ -266,9 +266,12 @@ const LINE_WEBHOOK_URL = 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/
 /** 請 LINE bot 檢查兩人是不是都想去這條（第一次配對才推）；bot 還沒更新或失敗都只寫 console */
 export async function notifyGuideMatch(passphrase: string, person: string, guideId: number): Promise<void> {
   try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    headers.set('x-dating-map-pass', passphrase);
+    headers.set('x-dating-map-who', base64Utf8(person));
     const res = await fetch(`${LINE_WEBHOOK_URL}/web-match`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-dating-map-pass': passphrase, 'x-dating-map-who': base64Utf8(person) },
+      headers,
       body: JSON.stringify({ guide_id: guideId }),
     });
     if (!res.ok) console.warn('通知「你們都想去」失敗', res.status);
