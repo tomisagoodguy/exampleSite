@@ -3,6 +3,7 @@ import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } f
 import type { AchievementCategory, LedgerCategory } from './data';
 import type { TasteBundle } from './pairtaste';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
+import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
 const key = (window as any).DATING_MAP_SUPABASE_KEY as string;
@@ -1054,6 +1055,8 @@ export interface EventEntry {
   summary: string | null;
   url: string | null;
   featured: boolean;
+  /** 主題標籤（同步時自動標的）；排序學喜好用 */
+  tags?: string[] | null;
 }
 
 export interface EventInput {
@@ -1079,7 +1082,7 @@ export async function fetchEvents(): Promise<EventEntry[]> {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   const { data, error } = await supabase
     .from('dating_map_events')
-    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured')
+    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured,tags')
     .gte('end_date', today)
     .order('featured', { ascending: false })
     .order('end_date', { ascending: true })
@@ -1117,6 +1120,22 @@ export async function saveEvent(id: number | null, input: EventInput): Promise<n
  * 記一筆活動反應（跟 LINE 卡片的「💖 想去」同一張表），喜好排序會參考；誰按的由 header x-dating-map-who 決定。
  * 網頁目前只有「➕ 收進願望」會記 want，失敗不影響收進願望清單。
  */
+/** 兩人的活動喜好與想去／沒興趣（跟 LINE 同一套 buildEventTaste）；讀不到就當沒有，排序照基本規則 */
+export async function fetchEventTaste(): Promise<EventTaste> {
+  try {
+    const [tasteRes, sigRes] = await Promise.all([
+      supabase.from('dating_map_event_taste').select('kind,key,weight'),
+      supabase.from('dating_map_event_signals').select('event_id,person,signal').not('event_id', 'is', null).limit(1000),
+    ]);
+    if (tasteRes.error) throw tasteRes.error;
+    if (sigRes.error) throw sigRes.error;
+    return buildEventTaste(tasteRes.data, sigRes.data);
+  } catch (err) {
+    console.warn('讀取活動喜好失敗，先不加權', err);
+    return EMPTY_TASTE;
+  }
+}
+
 export async function recordEventSignal(eventId: number, signal: 'want' | 'skip', placeId: number | null): Promise<void> {
   const { error } = await supabase.rpc('dating_map_event_signal', {
     p_event_id: eventId,

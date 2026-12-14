@@ -1,5 +1,12 @@
 /** 「🎪 活動」分頁：分類篩選、依結束日或離我遠近排序、手動新增／刪除與一鍵收進願望清單 */
 import type { EventCategory, EventEntry, EventInput } from './supabase';
+import {
+  EMPTY_TASTE,
+  eventTasteLine,
+  placeExplore,
+  sortEvents,
+  type EventTaste,
+} from '../../../supabase/functions/line-webhook/event-rank';
 import { geocodePlace, lookupArea } from './geocode';
 
 export type EventFilter = 'all' | EventCategory;
@@ -92,12 +99,30 @@ export function sortByDistance(events: EventEntry[], origin: LatLng): { ev: Even
   return [...known, ...withKm.filter((x) => x.km == null)];
 }
 
+/** 兩人的活動喜好；index.ts 讀到後設進來，「推薦」排序與卡片小標跟 LINE「近期活動」同一套 */
+let eventTaste: EventTaste = EMPTY_TASTE;
+export function setEventTaste(taste: EventTaste): void {
+  eventTaste = taste;
+}
+
+/** 這週末（六日；今天是週日就只有今天），跟 LINE 一樣用來加「本週末開跑」的分 */
+function weekendOf(today: string): string[] {
+  const d = new Date(`${today}T00:00:00Z`);
+  const wd = d.getUTCDay();
+  const add = (n: number) => new Date(d.getTime() + n * 86_400_000).toISOString().slice(0, 10);
+  if (wd === 0) return [today];
+  const sat = (6 - wd + 7) % 7;
+  return [add(sat), add(sat + 1)];
+}
+
 export interface EventHandlers {
   onFilterChange: (next: EventFilter) => void;
   onSortChange: (next: EventSort) => void;
   onAddEvent: () => void;
   onDeleteEvent: (ev: EventEntry) => void;
   onSaveToIdea: (ev: EventEntry) => void;
+  /** 🙅 沒興趣：跟 LINE 的按鈕一樣記成 skip，之後不再推、類似的往後排 */
+  onSkip: (ev: EventEntry) => void;
 }
 
 export function renderRecentEvents(
@@ -144,16 +169,19 @@ export function renderRecentEvents(
 
   const nearby = sort === 'nearby' && origin != null;
   // 依距離排時全部列出，避免近的被「先列幾筆」截掉
+  // 推薦順序：跟 LINE「近期活動」同一個分數（event-rank.ts），按過沒興趣的不列，第一頁最後一格換換口味
+  const recommended = sortEvents(filtered.filter((ev) => !eventTaste.skip.has(ev.id)), today, weekendOf(today), eventTaste);
+  const exploreId = nearby ? null : placeExplore(recommended, eventTaste, INITIAL_LIMIT);
   const ranked: { ev: EventEntry; km: number | null }[] = nearby
     ? sortByDistance(filtered, origin)
-    : filtered.map((ev) => ({ ev, km: null }));
+    : recommended.map((ev) => ({ ev, km: null }));
   const visibleRows = nearby || showAll ? ranked : ranked.slice(0, INITIAL_LIMIT);
   const visible = visibleRows.map((x) => x.ev);
 
   const sortHTML = (['default', 'nearby'] as EventSort[])
     .map((key) => {
       const active = (key === 'nearby') === nearby;
-      const label = key === 'default' ? '🗓️ 快結束的' : '📍 離我近的';
+      const label = key === 'default' ? '✨ 推薦' : '📍 離我近的';
       return `<button type="button" class="adv-ev-sort__btn${active ? ' is-active' : ''}" data-ev-sort="${key}" aria-pressed="${active}">${label}</button>`;
     })
     .join('');
@@ -203,11 +231,16 @@ export function renderRecentEvents(
                 <span>${ev.is_indoor ? '🏠 室內' : '☀️ 戶外'}</span>
                 <span>${escapeHtml(costTag)}</span>
               </div>
+              ${(() => {
+                const line = eventTasteLine(ev, eventTaste, exploreId);
+                return line ? `<p class="adv-ev-item__taste">${escapeHtml(line)}</p>` : '';
+              })()}
               ${ev.summary ? `<p class="adv-ev-item__summary">${escapeHtml(ev.summary)}</p>` : ''}
               <div class="adv-ev-item__actions">
                 ${url ? `<a class="adv-ev-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">🔗 詳情</a>` : ''}
                 ${mHref ? `<a class="adv-ev-btn" href="${escapeHtml(mHref)}" target="_blank" rel="noopener">📍 地圖</a>` : ''}
                 <button type="button" class="adv-ev-btn adv-ev-btn--add" data-ev-idea="${ev.id}">➕ 收進願望</button>
+                <button type="button" class="adv-ev-btn" data-ev-skip="${ev.id}" title="不再推這個，類似的往後排（跟 LINE 同一個按鈕）">🙅 沒興趣</button>
                 ${ev.source !== 'iculture' ? `<button type="button" class="adv-ev-btn adv-ev-btn--del" data-ev-del="${ev.id}" aria-label="刪除活動">🗑️</button>` : ''}
               </div>
             </article>`;
@@ -264,6 +297,12 @@ export function renderRecentEvents(
     btn.addEventListener('click', () => {
       const ev = byId.get(Number(btn.dataset.evIdea));
       if (ev) handlers.onSaveToIdea(ev);
+    });
+  });
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-skip]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ev = byId.get(Number(btn.dataset.evSkip));
+      if (ev) handlers.onSkip(ev);
     });
   });
   mount.querySelectorAll<HTMLButtonElement>('[data-ev-del]').forEach((btn) => {

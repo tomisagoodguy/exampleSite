@@ -60,7 +60,7 @@ import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
-import { renderRecentEvents, openEventModal, type EventFilter, type EventSort, type LatLng } from './events';
+import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
 import { rankGuides, type TasteBundle } from './pairtaste';
 import type { RainPlanOptions } from './rainplan';
@@ -76,6 +76,7 @@ import {
   setGuideOccasions,
   type Occasion,
   fetchTasteBundle,
+  fetchEventTaste,
   fetchThrifty,
   Guide,
   fetchAchievements,
@@ -656,6 +657,7 @@ class DatingMapApp {
         onAddEvent: () => this.addEvent(),
         onDeleteEvent: (ev) => this.removeEvent(ev),
         onSaveToIdea: (ev) => this.saveEventToIdea(ev),
+        onSkip: (ev) => this.skipEvent(ev),
       }
     );
     renderSections(filtered, {
@@ -1268,11 +1270,26 @@ class DatingMapApp {
 
   private async loadEvents() {
     try {
-      this.events = await fetchEvents();
+      const [events, taste] = await Promise.all([fetchEvents(), fetchEventTaste()]);
+      this.events = events;
+      setEventTaste(taste);
     } catch (err) {
       console.error('讀取近期活動失敗', err);
       this.events = [];
     }
+  }
+
+  /** 🙅 沒興趣：跟 LINE 一樣記 skip，重讀喜好後這個活動就不再列出 */
+  private async skipEvent(ev: EventEntry) {
+    await this.ensureIdentity();
+    const ok = await this.withPassphrase(async () => {
+      await recordEventSignal(ev.id, 'skip', null);
+      return true;
+    });
+    if (!ok) return;
+    setEventTaste(await fetchEventTaste());
+    this.renderAll();
+    showToast(`好，「${ev.title}」不再推給你們，類似的也會往後排`);
   }
 
   private async addEvent() {

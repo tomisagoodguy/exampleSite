@@ -4474,6 +4474,12 @@ button.adv-ach-place small {
   color: var(--adv-muted);
 }
 
+.adv-ev-item__taste {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--adv-coral-deep);
+}
+
 .adv-ev-item__summary {
   margin: 0;
   font-size: 0.8rem;
