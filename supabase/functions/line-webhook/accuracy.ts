@@ -13,6 +13,9 @@ export interface AccuracyRow {
   pick_rate: number;
   went_rate: number;
   like_rate: number | null;
+  /** 每日推播按 ❤️ 喜歡、📌 收藏的條數（dating_map_daily_outing.sql 之後才有，沒有當 0） */
+  hearted: number;
+  saved: number;
 }
 
 const WEEKS = 6;
@@ -37,6 +40,8 @@ export function normalizeAccuracy(data: unknown): AccuracyRow[] {
       pick_rate: n(row.pick_rate),
       went_rate: n(row.went_rate),
       like_rate: row.like_rate == null ? null : n(row.like_rate),
+      hearted: n(row.hearted),
+      saved: n(row.saved),
     }];
   });
 }
@@ -55,6 +60,7 @@ export function accuracyText(rows: AccuracyRow[]): string {
       `推 ${w.recommended}`,
       `換掉 ${w.swapped}`,
       `選 ${w.picked}（${pct(w.pick_rate)}）`,
+      w.hearted || w.saved ? `❤️ ${w.hearted}・📌 ${w.saved}` : null,
       `出門 ${w.went}`,
       answered ? `喜歡 ${liked}/${answered}` : null,
     ].filter(Boolean);
@@ -73,7 +79,7 @@ export async function accuracyReport(db: SupabaseClient): Promise<string> {
   try {
     const { data, error } = await db
       .from('dating_map_outing_accuracy')
-      .select('week_start,recommended,swapped,picked,went,loved,ok,meh,pick_rate,went_rate,like_rate')
+      .select('*')
       .order('week_start', { ascending: false })
       .limit(WEEKS);
     if (error) {

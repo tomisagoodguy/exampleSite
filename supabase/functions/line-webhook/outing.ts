@@ -31,7 +31,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
   }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
   if (d.s === 'info' || d.s === 'story') return isId(d.g);
-  if (d.s === 'take') return isId(d.g) && isDate(d.d) && (d.l === undefined || isId(d.l));
+  if (d.s === 'take' || d.s === 'like' || d.s === 'save') return isId(d.g) && isDate(d.d) && (d.l === undefined || isId(d.l));
   if (d.s === 'tr') return isCoord(d.p) && typeof d.n === 'string' && d.n.length <= 40;
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind') {
     return (
@@ -52,7 +52,7 @@ export const weatherTag = (w: DayWeather | null | undefined): 'wet' | 'dry' | un
 export async function logOuting(
   db: SupabaseClient,
   params: {
-    kind: 'weekly' | 'suggest';
+    kind: 'weekly' | 'suggest' | 'daily';
     guideId: number;
     targetDate: string;
     person: string;
@@ -128,6 +128,9 @@ export async function outingMessage(
       }
     case 'take':
       return { type: 'text', text: actor ? await takeGuide(db, actor, step) : '這個按鈕只記得 LINE 帳號有登記的人' };
+    case 'like':
+    case 'save':
+      return { type: 'text', text: actor ? await reactGuide(db, actor, step.s, step) : '這個按鈕只記得 LINE 帳號有登記的人' };
     case 'type':
       return typeMenu(step.km, step.x, step.w);
     case 'eat':
@@ -185,6 +188,34 @@ async function takeGuide(db: SupabaseClient, actor: string, step: { g: number; d
     return `👍 就去「${title || '這條'}」（${day}）！記下了，之後會多推這類的${ask}`;
   } catch (err) {
     console.error('[line-webhook] 記錄選擇失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return '沒記到，等一下再按一次';
+  }
+}
+
+/** ❤️ 喜歡／📌 收藏的回覆 */
+export function reactText(reaction: 'like' | 'save', title: string): string {
+  return reaction === 'like'
+    ? `❤️ 記下了，之後多推「${title}」這類的`
+    : `📌 收進收藏了：「${title}」。想看收藏的路線傳「我的收藏」`;
+}
+
+/** 每日推播的 ❤️ 喜歡、📌 收藏：記在推薦紀錄（加分線索），重按不改 */
+async function reactGuide(db: SupabaseClient, actor: string, reaction: 'like' | 'save', step: { g: number; d: string; l?: number }): Promise<string> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return '沒記到，等一下再按一次';
+  try {
+    const { data: title, error } = await db.rpc('dating_map_outing_react', {
+      p_passphrase: pass,
+      p_person: actor,
+      p_guide_id: step.g,
+      p_target_date: step.d,
+      p_reaction: reaction,
+      p_log_id: step.l ?? null,
+    });
+    if (error) throw error;
+    return reactText(reaction, String(title || '這條'));
+  } catch (err) {
+    console.error('[line-webhook] 記錄喜歡／收藏失敗', err instanceof Error ? err.message : JSON.stringify(err));
     return '沒記到，等一下再按一次';
   }
 }

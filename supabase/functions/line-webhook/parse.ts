@@ -48,6 +48,7 @@ export type Parsed =
   | { type: 'duel' }
   | { type: 'taste_report'; who: 'baby' | 'self' }
   | { type: 'accuracy' }
+  | { type: 'saved_guides' }
   | { type: 'day_plan'; req: DayRequest }
   | { type: 'route'; names: string[] };
 
@@ -169,6 +170,8 @@ const COMMANDS: Record<string, Parsed> = {
   我喜歡什麼: { type: 'taste_report', who: 'self' },
   推薦準不準: { type: 'accuracy' },
   推薦準確度: { type: 'accuracy' },
+  我的收藏: { type: 'saved_guides' },
+  收藏的路線: { type: 'saved_guides' },
 };
 
 const METHOD_WORDS = new Map(

@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -18,7 +18,8 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { DETECTIVE_PERSON, ORIGIN, isWet, tomorrowDate } from './suggest.ts';
+import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate } from './suggest.ts';
+import { DAILY_JOB, dailyRecipients, fetchSaved, pushedToday, savedPicks } from './daily.ts';
 import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { accuracyReport } from './accuracy.ts';
@@ -681,6 +682,7 @@ async function onText(
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'duel') await replyDetective(replyToken, await startDuel(db, actor));
+  if (parsed.type === 'saved_guides') await replySavedGuides(db, replyToken, actor);
   if (parsed.type === 'accuracy') await reply(replyToken, await accuracyReport(db), [messageButton('🎲 明天隨便挑', '明天隨便挑')]);
   if (parsed.type === 'taste_report') {
     await replyDetective(replyToken, await tasteReport(db, parsed.who === 'baby' ? DETECTIVE_PERSON : actor, actor));
@@ -1405,6 +1407,125 @@ async function handleRainCheck(req: Request): Promise<Response> {
   }
 }
 
+/** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
+async function replySavedGuides(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  const tryAgain = [messageButton('🎲 明天隨便挑', '明天隨便挑')];
+  try {
+    const picks = savedPicks(await fetchSaved(db, actor), new Date());
+    if (!picks.length) {
+      await reply(replyToken, '📌 還沒有收藏的路線。每日推播看到喜歡的按「📌 收藏」就會存在這裡', tryAgain);
+      return;
+    }
+    const { message } = await weeklyMessage(db, picks);
+    await replyMessage(replyToken, message, [WISH_LIST_BUTTON]);
+  } catch (err) {
+    console.error('[line-webhook] 讀收藏失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '收藏暫時讀不到，晚點再試', tryAgain);
+  }
+}
+
+/** 推播送不出去時收回剛寫的每日紀錄，補跑才會再推；失敗只記 log */
+async function discardDailyLog(db: SupabaseClient, pass: string, logId: number): Promise<void> {
+  try {
+    const { error } = await db.rpc('dating_map_outing_log_discard', { p_passphrase: pass, p_log_id: logId });
+    if (error) console.error('[line-webhook] 收回每日紀錄失敗', error.message);
+  } catch (err) {
+    console.error('[line-webhook] 收回每日紀錄例外', err instanceof Error ? err.message : 'unknown');
+  }
+}
+
+/**
+ * 每天台北 12:15 由 pg_cron 呼叫：每個收件人（daily_outing_recipients，沒設只推阿康）推一張這週末的路線，
+ * 按 ❤️ 喜歡、📌 收藏、👍 就去這條都會回饋喜好。同一人同一天只推一次；13:15 帶 retry: true 補推還沒推到的人。
+ * dryRun: true 不推不記，只請 LINE 驗卡片格式並回報會推哪條
+ */
+async function handleDailyOuting(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 每日推播所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+  let body: { retry?: unknown; dryRun?: unknown } = {};
+  try {
+    body = ((await req.json()) ?? {}) as typeof body;
+  } catch {
+    body = {};
+  }
+
+  const pass = passphrase();
+  const db = dbFor('每日推播');
+  const now = new Date();
+  const today = todayInTaipei(now);
+  const dryRun = body.dryRun === true;
+  const send = (path: string, payload: unknown) =>
+    fetch(`https://api.line.me/v2/bot/message/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+
+  try {
+    const names = await dailyRecipients(db);
+    const members = Object.entries(loadUsers());
+    const failed: string[] = names.filter((n) => !members.some(([, m]) => m === n)).map((n) => `${n}:不在 LINE_USER_MAP`);
+    const done = dryRun ? new Set<string>() : await pushedToday(db, today);
+    const sent: { name: string; guide: string; date: string }[] = [];
+    const checked: { name: string; guide: string; date: string; valid: boolean; detail: string | null }[] = [];
+
+    for (const [userId, name] of members) {
+      if (!names.includes(name) || done.has(name)) continue;
+      try {
+        const plan = await suggest(db, { kind: 'any', shown: [], when: 'wknd', person: name }, now);
+        const { guide } = plan.pick.candidate;
+        if (dryRun) {
+          const res = await send('validate/push', { messages: [dailyMessage(plan)] });
+          checked.push({ name, guide: guide.title, date: plan.pick.date, valid: res.ok, detail: res.ok ? null : await res.text() });
+          continue;
+        }
+        const logId = await logOuting(
+          db,
+          { kind: 'daily', guideId: guide.id, targetDate: plan.pick.date, person: name, weather: weatherTag(plan.pick.weather) },
+          pass
+        );
+        // 沒寫到紀錄就不推：補跑時分不出推過了沒，會重複推
+        if (!logId) {
+          failed.push(`${name}:寫推薦紀錄失敗`);
+          continue;
+        }
+        const res = await send('push', { to: userId, messages: [dailyMessage(plan, logId)] });
+        if (!res.ok) {
+          console.error('[line-webhook] 每日推播失敗', name, res.status, await res.text());
+          failed.push(`${name}:HTTP ${res.status}`);
+          await discardDailyLog(db, pass, logId);
+          continue;
+        }
+        sent.push({ name, guide: guide.title, date: plan.pick.date });
+      } catch (err) {
+        failed.push(`${name}:${err instanceof Error ? err.message : 'unknown'}`);
+      }
+    }
+
+    if (dryRun) return jsonResponse({ today, checked, failed });
+    const detail = failed.length
+      ? `${failed.join('、')}${body.retry === true ? '' : '（13:15 補推）'}`
+      : sent.length
+        ? `已推給 ${sent.map((s) => `${s.name}「${s.guide}」`).join('、')}`
+        : '今天都推過了';
+    await reportJobRun(db, pass, DAILY_JOB, !failed.length, detail);
+    return jsonResponse({ today, sent, failed }, failed.length ? 502 : 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 每日推播失敗', msg);
+    if (!dryRun) await reportJobRun(db, pass, DAILY_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
 async function handleRemind(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
@@ -1532,6 +1653,7 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/freshness')) return handleFreshness(req);
   if (pathname.endsWith('/health-check')) return handleHealthCheck(req);
   if (pathname.endsWith('/rain-check')) return handleRainCheck(req);
+  if (pathname.endsWith('/daily-outing')) return handleDailyOuting(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');
