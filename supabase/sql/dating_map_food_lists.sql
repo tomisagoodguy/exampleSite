@@ -134,26 +134,21 @@ stable
 security invoker
 set search_path to 'public'
 as $$
-  select v.id, v.name, v.address, v.area, v.badges, v.dishes, v.rank::integer,
-    round(6371000 * 2 * asin(sqrt(
-      power(sin(radians(v.lat - p_lat) / 2), 2) +
-      cos(radians(p_lat)) * cos(radians(v.lat)) * power(sin(radians(v.lng - p_lng) / 2), 2)
-    )))::integer as meters,
-    v.lat, v.lng
-  from public.dating_map_food_list_spots v
-  where v.lat between p_lat - least(p_radius_m, 50000) / 111000.0 and p_lat + least(p_radius_m, 50000) / 111000.0
-    and v.lng between p_lng - least(p_radius_m, 50000) / (111000.0 * cos(radians(p_lat)))
-                  and p_lng + least(p_radius_m, 50000) / (111000.0 * cos(radians(p_lat)))
-  order by
-    (6371000 * 2 * asin(sqrt(
-      power(sin(radians(v.lat - p_lat) / 2), 2) +
-      cos(radians(p_lat)) * cos(radians(v.lat)) * power(sin(radians(v.lng - p_lng) / 2), 2)
-    ))) > p_radius_m,
-    v.rank desc,
-    2 * asin(sqrt(
-      power(sin(radians(v.lat - p_lat) / 2), 2) +
-      cos(radians(p_lat)) * cos(radians(v.lat)) * power(sin(radians(v.lng - p_lng) / 2), 2)
-    ))
+  select d.id, d.name, d.address, d.area, d.badges, d.dishes, d.rank, d.meters, d.lat, d.lng
+  from (
+    select v.id, v.name, v.address, v.area, v.badges, v.dishes, v.rank::integer as rank,
+      round(6371000 * 2 * asin(sqrt(
+        power(sin(radians(v.lat - p_lat) / 2), 2) +
+        cos(radians(p_lat)) * cos(radians(v.lat)) * power(sin(radians(v.lng - p_lng) / 2), 2)
+      )))::integer as meters,
+      v.lat, v.lng
+    from public.dating_map_food_list_spots v
+    where v.lat between p_lat - least(p_radius_m, 50000) / 111000.0 and p_lat + least(p_radius_m, 50000) / 111000.0
+      and v.lng between p_lng - least(p_radius_m, 50000) / (111000.0 * cos(radians(p_lat)))
+                    and p_lng + least(p_radius_m, 50000) / (111000.0 * cos(radians(p_lat)))
+  ) d
+  where d.meters <= p_radius_m
+  order by d.rank desc, d.meters
   limit greatest(1, least(p_limit, 50))
 $$;
 

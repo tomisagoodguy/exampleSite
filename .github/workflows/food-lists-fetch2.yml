@@ -1,0 +1,41 @@
+name: 美食名單補抓
+
+# 第二輪：補抓黃仁勳美食地圖的店家資訊與座標，並幫米其林／必比登反查地址。
+# 讀 food-lists-raw 分支（第一輪結果），存到 food-lists-raw-2 分支（不寫資料庫）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/food-lists]
+    paths: [scripts/food_lists_fetch2.py, .github/workflows/food-lists-fetch2.yml]
+
+concurrency:
+  group: food-lists-fetch2
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: 拿第一輪結果
+        run: |
+          git fetch --depth=1 origin food-lists-raw
+          mkdir -p /tmp/raw1 && git archive FETCH_HEAD | tar -x -C /tmp/raw1
+      - name: 安裝 Chromium
+        run: uv run --with 'playwright>=1.45' playwright install --with-deps chromium
+      - name: 補抓
+        run: uv run scripts/food_lists_fetch2.py --raw /tmp/raw1 --out /tmp/food-lists-raw-2
+      - name: 存到 food-lists-raw-2 分支
+        run: |
+          cd /tmp/food-lists-raw-2
+          git init -q -b food-lists-raw-2
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "food lists raw 2 $(date -u +%FT%TZ) from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" food-lists-raw-2
