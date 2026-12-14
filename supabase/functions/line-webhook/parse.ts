@@ -45,6 +45,7 @@ export type Parsed =
   | { type: 'wish_list' }
   | { type: 'light_up' }
   | { type: 'transit' }
+  | { type: 'food_lists' }
   | { type: 'wish'; a: WishAction; q: string }
   | { type: 'rain_check' }
   | { type: 'duel' }
@@ -140,6 +141,15 @@ const COMMANDS: Record<string, Parsed> = {
   演唱會: ev('music'),
   室內活動: ev('all', { in: 1 }),
   免費活動: ev('all', { fr: 1 }),
+  附近名店: { type: 'food_lists' },
+  名店: { type: 'food_lists' },
+  名單美食: { type: 'food_lists' },
+  附近名單美食: { type: 'food_lists' },
+  附近米其林: { type: 'food_lists' },
+  米其林: { type: 'food_lists' },
+  必比登: { type: 'food_lists' },
+  '500碗': { type: 'food_lists' },
+  附近500碗: { type: 'food_lists' },
   附近交通: { type: 'transit' },
   即時交通: { type: 'transit' },
   附近公車: { type: 'transit' },

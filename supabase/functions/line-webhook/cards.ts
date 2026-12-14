@@ -1,4 +1,5 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
+import { nearLine, type NearShop } from './foodlists.ts';
 import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
@@ -690,6 +691,12 @@ function savedBadge(r: Restaurant): Flex | null {
   return null;
 }
 
+/** 美食名單徽章（米其林、必比登、500碗…），最多兩個 */
+function listBadge(r: Restaurant): Flex | null {
+  if (!r.listBadges.length) return null;
+  return text(clip(r.listBadges.slice(0, 2).join('・'), 30), { size: 'xs', color: C.lantern, weight: 'bold' });
+}
+
 export function foodMessage(step: FoodStep, result: FoodResult): Message {
   const { label } = FOOD[step.c];
   const day = result.today ? '今天' : weekday(result.date);
@@ -727,8 +734,10 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
     const hours = r.hours.state === 'open' ? `🕒 ${day} ${spansText(r.hours.spans)}` : '🕒 營業時間沒查到';
     const rating = r.rating == null ? '沒有評分' : `★ ${r.rating.toFixed(1)}（${r.reviews.toLocaleString('en-US')}）`;
     const badge = savedBadge(r);
+    const listed = listBadge(r);
     return mapRow([
       ...(badge ? [badge] : []),
+      ...(listed ? [listed] : []),
       text(r.name, { weight: 'bold', size: 'md', maxLines: 2 }),
       text([rating, r.price, r.type, distance(r.km)].filter(Boolean).join('・'), { color: C.soft, margin: 'xs' }),
       text(hours, { color: C.soft, margin: 'xs' }),
@@ -746,6 +755,9 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
       line,
       ...rows,
       text('評分、價位與營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }),
+      ...(result.items.some((r) => r.listBadges.length)
+        ? [text('🏅 名單店排前面：米其林、必比登、黃仁勳吃過、500碗／盤／甜', { size: 'xxs', color: C.soft, margin: 'xs' })]
+        : []),
     ], [
       ...(more ? [button(`🔄 再 ${FOOD_PAGE} 家`, { ...base, o: result.next })] : []),
       button(priceShort ? `💰 ${priceShort}` : '💰 價位', pickPrice, priceShort ? C.green : C.sky),
@@ -823,7 +835,8 @@ export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date
     column(
       [
         ...(badge ? [badge] : []),
-        text(r.name, { weight: 'bold', size: 'xl', margin: badge ? 'xs' : 'none', maxLines: 2 }),
+        ...(listBadge(r) ? [listBadge(r)!] : []),
+        text(r.name, { weight: 'bold', size: 'xl', margin: badge || listBadge(r) ? 'xs' : 'none', maxLines: 2 }),
         text(metaLine, { color: C.soft, size: 'xs', margin: 'sm' }),
         text(hours, { color: C.ink, size: 'sm', margin: 'xs' }),
       ],
@@ -854,7 +867,12 @@ export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date
 }
 
 /** 「📖 詳細」：卡片放不下的交通、說明、必點、花費；storied 是有景點故事的地點 id，那站標「📖」 */
-export function detailText(guide: GuideRow, withTips = true, storied: ReadonlySet<number> = new Set()): string {
+export function detailText(
+  guide: GuideRow,
+  withTips = true,
+  storied: ReadonlySet<number> = new Set(),
+  nearFood: ReadonlyMap<number, NearShop[]> = new Map()
+): string {
   const lines = [`📖 ${guide.title}`];
   if (guide.summary) lines.push('', guide.summary);
   guide.stops.forEach((s, i) => {
@@ -864,11 +882,14 @@ export function detailText(guide: GuideRow, withTips = true, storied: ReadonlySe
     if (s.tip && withTips) lines.push(s.tip);
     if (s.must_try) lines.push(`👍 ${s.must_try}`);
     if (s.cost) lines.push(`💰 ${s.cost}`);
+    const food = nearFood.get(i);
+    if (food?.length) lines.push(nearLine(food));
   });
   if (storied.size) lines.push('', '📖 標記的站有景點故事，按卡片上的「📖 聽故事」');
+  if (nearFood.size) lines.push('', '🍜 附近名單＝米其林、必比登、黃仁勳吃過、500碗／盤／甜，800 公尺內');
   const full = lines.join('\n');
   if (full.length <= TEXT_MAX) return full;
-  return withTips ? detailText(guide, false, storied) : `${full.slice(0, TEXT_MAX - 1)}…`;
+  return withTips ? detailText(guide, false, storied, nearFood) : `${full.slice(0, TEXT_MAX - 1)}…`;
 }
 
 /**

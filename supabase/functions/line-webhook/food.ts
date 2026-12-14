@@ -12,6 +12,7 @@ import {
   type GooglePlace,
 } from './hours.ts';
 import { ORIGIN } from './suggest.ts';
+import { fetchListed, matchListed, type ListedShop } from './foodlists.ts';
 
 export const FOOD = {
   cafe: { label: '☕ 咖啡廳', query: '咖啡廳' },
@@ -311,6 +312,10 @@ export interface Restaurant {
   inDatingMap: boolean;
   /** Google Maps 個人收藏（dating_map_google_saved）命中的清單名（優先非預設清單） */
   googleLists: string[];
+  /** 美食名單徽章（🌟 米其林一星、🍽️ 必比登、🥣 500碗 3 碗…），分數高的先；不在名單上是空陣列 */
+  listBadges: string[];
+  /** 名單分數（view dating_map_food_list_spots.rank），不在名單上是 0 */
+  listRank: number;
   url: string;
 }
 
@@ -346,6 +351,8 @@ const SAME_SPOT_KM = 0.1;
 const EXTRA_SAVED_KM = 0.25;
 /** 沒排進 Google 前 20 名的近距離同類收藏，每次最多補查幾家以控管 API 配額 */
 const EXTRA_SAVED_MAX = 3;
+/** 同類型但沒排進 Google 前 20 名的名單店，每次最多補查幾家 */
+const EXTRA_LISTED_MAX = 2;
 const MIN_REVIEWS = 20;
 /** 今天剩不到這麼久就打烊的不推薦 */
 const CLOSING_MINUTES = 45;
@@ -443,7 +450,7 @@ function pickDisplayLists(raw: string[] | null | undefined): string[] {
   return [...custom, ...generic];
 }
 
-function pickExtraMatch(target: GoogleSavedRow, candidates: FoodPlace[]): FoodPlace | null {
+function pickExtraMatch(target: { name: string; lat: number; lng: number }, candidates: FoodPlace[]): FoodPlace | null {
   const near = candidates.flatMap((place) => {
     if (!place.displayName || !place.location) return [];
     const away = km(target, place.location.latitude, place.location.longitude);
@@ -470,7 +477,9 @@ function toRestaurant(
   today: string,
   datingMapSaved: SavedPlaceRow[],
   googleSaved: GoogleSavedRow[],
-  forcedGoogle?: GoogleSavedRow
+  listed: ListedShop[],
+  forcedGoogle?: GoogleSavedRow,
+  forcedListed?: ListedShop
 ): Restaurant | null {
   if (!p.displayName || !p.location) return null;
   const at = { lat: p.location.latitude, lng: p.location.longitude };
@@ -478,6 +487,7 @@ function toRestaurant(
   const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
   const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
   const googleLists = pickDisplayLists(googleHit?.list_names);
+  const listHit = forcedListed ?? matchListed(listed, name, at);
   return {
     name,
     type: p.primaryTypeDisplayName?.text ?? null,
@@ -489,6 +499,8 @@ function toRestaurant(
     saved: inDatingMap || googleLists.length > 0,
     inDatingMap,
     googleLists,
+    listBadges: listHit?.badges ?? [],
+    listRank: listHit?.rank ?? 0,
     url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${p.id}`,
   };
 }
@@ -518,8 +530,9 @@ export async function findFood(
     let places: FoodPlace[];
     let saved: SavedPlaceRow[];
     let googleSaved: GoogleSavedRow[];
+    let listed: ListedShop[];
     try {
-      [places, saved, googleSaved] = await Promise.all([
+      [places, saved, googleSaved, listed] = await Promise.all([
         searchText<FoodPlace>(access.key, {
           textQuery: FOOD[step.c].query,
           pageSize: 20,
@@ -533,6 +546,7 @@ export async function findFood(
         }, FOOD_FIELDS, regionCode),
         fetchSaved(db, area),
         fetchGoogleSaved(db, area),
+        fetchListed(db, area),
       ]);
     } catch (err) {
       console.error('[line-webhook] 找吃的失敗', err instanceof Error ? err.message : 'unknown');
@@ -541,23 +555,34 @@ export async function findFood(
 
     const seenIds = new Set<string>();
     found = places.flatMap((p) => {
-      const item = toRestaurant(p, origin, date, today, saved, googleSaved);
+      const item = toRestaurant(p, origin, date, today, saved, googleSaved, listed);
       if (!item) return [];
       seenIds.add(p.id);
-      return stillOpen(item.hours, nowMinutes) && (item.saved || item.reviews >= MIN_REVIEWS) ? [item] : [];
+      return stillOpen(item.hours, nowMinutes) && (item.saved || item.listRank > 0 || item.reviews >= MIN_REVIEWS) ? [item] : [];
     });
 
     // 收藏優先融合：把同類型但沒排進 Google 前 20 名的近距離收藏店補查營業時間後納入候選
-    const extraCandidates = googleSaved
+    const notInGoogle = (row: { name: string; lat: number; lng: number }) =>
+      !places.some((p) => p.displayName && p.location && matchesSaved(row, p.displayName.text, { lat: p.location.latitude, lng: p.location.longitude }));
+    const savedExtras = googleSaved
       .filter((g) => g.food_kinds?.includes(step.c))
       .map((g) => ({ row: g, away: km(origin, g.lat, g.lng) }))
       .filter((x) => x.away <= radius)
-      .filter((x) => !places.some((p) => p.displayName && p.location && matchesSaved(x.row, p.displayName.text, { lat: p.location.latitude, lng: p.location.longitude })))
+      .filter((x) => notInGoogle(x.row))
       .sort((a, b) => a.away - b.away)
       .slice(0, EXTRA_SAVED_MAX)
       .map((x) => x.row);
+    // 名單店：同類型、在範圍內、Google 前 20 名沒有的，分數高的先補查
+    const listedExtras = listed
+      .filter((l) => l.food_kinds.includes(step.c))
+      .filter((l) => km(origin, l.lat, l.lng) <= radius)
+      .filter((l) => notInGoogle(l))
+      .filter((l) => !savedExtras.some((g) => matchesSaved(g, l.name, l)))
+      .sort((a, b) => b.rank - a.rank)
+      .slice(0, EXTRA_LISTED_MAX);
+    const extraCandidates: { name: string; lat: number; lng: number }[] = [...savedExtras, ...listedExtras];
 
-    const cacheKey = (g: GoogleSavedRow) => `${g.name}@${g.lat.toFixed(4)},${g.lng.toFixed(4)}`;
+    const cacheKey = (g: { name: string; lat: number; lng: number }) => `${g.name}@${g.lat.toFixed(4)},${g.lng.toFixed(4)}`;
     const toFetch = extraCandidates.filter((g) => !extraLookupCache.has(cacheKey(g)));
     if (toFetch.length) {
       const extraAccess = await mapsAccess(db, toFetch.length);
@@ -588,7 +613,12 @@ export async function findFood(
       const matched = extraLookupCache.get(cacheKey(g));
       if (!matched || seenIds.has(matched.id)) continue;
       if (step.pr && (!matched.priceLevel || !PRICE_TIER[step.pr].levels.includes(matched.priceLevel))) continue;
-      const item = toRestaurant(matched, origin, date, today, saved, googleSaved, g);
+      const isSaved = savedExtras.includes(g as GoogleSavedRow);
+      const item = toRestaurant(
+        matched, origin, date, today, saved, googleSaved, listed,
+        isSaved ? (g as GoogleSavedRow) : undefined,
+        isSaved ? undefined : (g as ListedShop)
+      );
       if (!item || !stillOpen(item.hours, nowMinutes)) continue;
       seenIds.add(matched.id);
       found.push(item);
@@ -599,7 +629,9 @@ export async function findFood(
 
   const savedBoost = (r: Restaurant) =>
     r.inDatingMap && r.googleLists.length > 0 ? 12 : r.inDatingMap ? 11 : r.googleLists.length > 0 ? 10 : 0;
-  const order = (r: Restaurant) => savedBoost(r) + (r.hours.state === 'open' ? 1 : 0) + score(r);
+  // 名單店排在一般店前面（自己存過的仍最前），名氣越高越前面
+  const listBoost = (r: Restaurant) => (r.listRank > 0 ? 8 + r.listRank / 50 : 0);
+  const order = (r: Restaurant) => savedBoost(r) + listBoost(r) + (r.hours.state === 'open' ? 1 : 0) + score(r);
   found.sort((a, b) => order(b) - order(a));
   const start = step.o < found.length ? step.o : 0;
   const next = start + pageSize;

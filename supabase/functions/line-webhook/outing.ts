@@ -2,6 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { blindFoodMessage, detailText, foodMenu, foodMessage, multiTripMessage, planMessage, plansMessage, priceMenu, storyText, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
+import { listedNearStops, listedNearText } from './foodlists.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuideStories } from './stories.ts';
 import { fetchGuide, isWet, planFor, suggest, suggestMulti, SUGGEST_LABEL, type DayWeather, type Plan } from './suggest.ts';
@@ -143,7 +144,9 @@ export async function outingMessage(
       // 故事讀不到就不標，詳細照常
       const stories = await fetchGuideStories(db, guide);
       const storied = new Set((stories?.stops ?? []).map((s) => s.story.place_id));
-      return { type: 'text', text: detailText(guide, true, storied) };
+      // 每站 800 公尺內名氣最高的名單美食；名單讀不到就不加
+      const nearFood = await listedNearStops(db, guide.stops.map((s) => ({ lat: s.place?.lat ?? null, lng: s.place?.lng ?? null })));
+      return { type: 'text', text: detailText(guide, true, storied, nearFood) };
     }
     case 'story': {
       const guide = await fetchGuide(db, step.g);
@@ -157,7 +160,15 @@ export async function outingMessage(
     }
     case 'food': {
       const result = await findFood(db, step, now);
-      return 'failure' in result ? { type: 'text', text: `⚠️ ${result.failure}，晚點再試` } : foodMessage(step, result);
+      if (!('failure' in result)) return foodMessage(step, result);
+      // Google 查不到（例如今天配額用完）時，改列資料庫裡附近的名單美食，不用 Google
+      const listed = await listedNearText(db, { lat: step.p[0], lng: step.p[1] }, step.n, 1.5, 5);
+      return {
+        type: 'text',
+        text: listed.count
+          ? `⚠️ ${result.failure}，營業時間查不到，先給你附近名單上的店：\n\n${listed.text}`
+          : `⚠️ ${result.failure}，晚點再試`,
+      };
     }
     case 'tr':
       return { type: 'text', text: await transitReport({ lat: step.p[0], lng: step.p[1], name: step.n }, now) };

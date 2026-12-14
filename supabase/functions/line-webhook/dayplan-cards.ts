@@ -104,6 +104,7 @@ function planBubble(plan: DayPlan, i: number, res: DayPlanResult): Flex {
     const lines = plan.onWay.map((d) => `・${d.place.name}（${extraText(d.extraKm)}，${where(d.after)}）`);
     body.push(note(`🧭 順路還能去（想做清單）\n${lines.join('\n')}`));
   }
+  if (plan.nearFood?.length) body.push(note(`🍜 附近名單美食\n${plan.nearFood.map((l) => `・${clip(l, 44)}`).join('\n')}`));
   const buttons: Flex[] = [];
   if (plan.mapUrl) buttons.push(uriButton('🗺️ 照這個順序走', plan.mapUrl));
   if (plan.guideId != null) buttons.push(guideButton(plan.guideId));
