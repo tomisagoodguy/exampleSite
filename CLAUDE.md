@@ -273,6 +273,11 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - 排程是 adventure-map 的 `pg_cron`：`line-reminder-morning`（UTC 23:50）與 `line-reminder-morning-retry`（UTC 00:00，沒送成才補）。停用：`select cron.unschedule('line-reminder-morning'), cron.unschedule('line-reminder-morning-retry');`。查結果看 `net._http_response` 與 `dating_map_reminder_runs`
 - **提醒與句子是私人內容**：repo 公開，不要寫進程式、migration、`openspec/`、文件或 commit 訊息，舉例一律用「還書」這類虛構內容；批次加句子直接用 SQL 寫進資料庫
 
+**🩺 行程健檢／📔 回憶／📰 旅遊快訊**（2026-12-14 起，LINE 文字指令，都只讀不寫；想法來自 ai-travel-planner、TravelMemo、travel-radar 三個 repo）：
+- `健檢`／`行程健檢`（最近一個有排的日子）、`健檢 12/20`／`健檢 週六`（`line-webhook/checkup.ts`）：行程裡那天 `confirmed` 的地點照 `sort_order` 從 10:00 排時間（停留分鐘沿用 `dayplan-parse.ts` `ACT_RULE`、路程用 `route.ts`），對 Google 營業時間（只查 food／cafe／shop／museum／diy，最多 8 站）、`stale_reason`、單段車程、站數與總路程、換順序能省幾公里、天氣。結果分 ❌ 問題／⚠️ 要注意／💡 建議／❔ 沒驗證；**查不到的一律列沒驗證，不當作沒問題**
+- `回憶 樂成宮`／`上次去樂成宮`／`樂成宮那天去了哪`、`一年前的今天`（`line-webhook/recall.ts`）：用 `done` 地點的 `visit_date` 找那天還去了哪（照 `sort_order`）與公帳那天的支出。地點沒有多次造訪紀錄，只能回答最近一次
+- `旅遊快訊`／`國旅優惠`（`line-webhook/travelnews.ts`）：當場抓 4 組 Google 新聞 RSS 查詢（國旅優惠、新景點、交通、訂票平台），只收近 7 天、排除出國新聞、跨媒體去重，每組最多 3 則；沒有資料表、沒有排程
+
 **旅行成就**（「🏆 成就」分頁，清單改編自 [ivanusto/taiwan-travel-achievement-list](https://github.com/ivanusto/taiwan-travel-achievement-list)，MIT）：
 
 | 資料表 | 內容 |
