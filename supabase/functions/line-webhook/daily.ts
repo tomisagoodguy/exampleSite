@@ -10,6 +10,7 @@ import type { WeeklyPick } from './outing.ts';
 export const DAILY_JOB = 'line-daily-outing';
 export const SAVED_MAX = 5;
 const SAVED_WHY = '📌 你收藏的路線';
+const BOTH_SAVED_WHY = '💞 你們都收藏了';
 
 /** 推播收件人：名字陣列（要在 LINE_USER_MAP 裡），讀不到或沒設就只推阿康，省 LINE 用量 */
 export async function dailyRecipients(db: SupabaseClient): Promise<string[]> {
@@ -42,20 +43,63 @@ export async function pushedToday(db: SupabaseClient, today: string): Promise<Se
   return new Set(((data ?? []) as { person: string }[]).map((r) => r.person));
 }
 
-/** 「我的收藏」：最近收藏的幾條，排在最近能出門的週末那天 */
-export function savedPicks(rows: { guide_id: number | string }[], now: Date): WeeklyPick[] {
-  const date = weekendDates(now)[0];
-  const ids = [...new Set(rows.map((r) => Number(r.guide_id)).filter((id) => Number.isInteger(id) && id > 0))];
-  return date ? ids.slice(0, SAVED_MAX).map((guide) => ({ guide, date, why: SAVED_WHY })) : [];
+export interface SavedRow {
+  person: string;
+  guide_id: number | string;
 }
 
-export async function fetchSaved(db: SupabaseClient, person: string): Promise<{ guide_id: number }[]> {
+/**
+ * 「我的收藏」：自己收藏的在前（最多 5 條），再來是對方收藏的（最多 5 條），兩人都收藏的標「💞 你們都收藏了」；
+ * rows 要依收藏時間新到舊，日期排在最近能出門的週末那天。label 把對方的資料名字換成稱呼（小黃 → 寶寶）
+ */
+export function savedPicks(rows: SavedRow[], me: string, now: Date, label: (person: string) => string = (p) => p): WeeklyPick[] {
+  const date = weekendDates(now)[0];
+  if (!date) return [];
+  const savers = new Map<number, Set<string>>();
+  const order: { id: number; person: string }[] = [];
+  for (const r of rows) {
+    const id = Number(r.guide_id);
+    const person = String(r.person ?? '').trim();
+    if (!Number.isInteger(id) || id <= 0 || !person) continue;
+    if (!savers.has(id)) savers.set(id, new Set());
+    savers.get(id)!.add(person);
+    order.push({ id, person });
+  }
+  const seen = new Set<number>();
+  const mine: WeeklyPick[] = [];
+  const theirs: WeeklyPick[] = [];
+  for (const { id, person } of order) {
+    if (seen.has(id)) continue;
+    const who = savers.get(id)!;
+    if (who.has(me)) {
+      if (mine.length >= SAVED_MAX) continue;
+      seen.add(id);
+      mine.push({ guide: id, date, why: who.size > 1 ? BOTH_SAVED_WHY : SAVED_WHY });
+    } else if (person !== me) {
+      if (theirs.length >= SAVED_MAX) continue;
+      seen.add(id);
+      theirs.push({ guide: id, date, why: `📌 ${label(person)}收藏的路線` });
+    }
+  }
+  return [...mine, ...theirs];
+}
+
+/** 兩人的收藏（每人每條最近一次），新到舊 */
+export async function fetchSaved(db: SupabaseClient): Promise<SavedRow[]> {
   const { data, error } = await db
     .from('dating_map_outing_saved')
-    .select('guide_id,saved_at')
-    .eq('person', person)
+    .select('person,guide_id,saved_at')
     .order('saved_at', { ascending: false })
-    .limit(SAVED_MAX);
+    .limit(40);
   if (error) throw new Error(error.message);
-  return (data ?? []) as { guide_id: number }[];
+  return (data ?? []) as SavedRow[];
+}
+
+/** 按完 ❤️／📌 後問資料庫：另一個人 30 天內也按過同一條、而且第一次配對，才回那個人（之後重按不再回） */
+export async function newMatches(db: SupabaseClient, person: string, guideId: number): Promise<{ partner: string; title: string }[]> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return [];
+  const { data, error } = await db.rpc('dating_map_outing_match', { p_passphrase: pass, p_person: person, p_guide_id: guideId });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { partner: string; title: string }[]).filter((r) => r.partner && r.title);
 }

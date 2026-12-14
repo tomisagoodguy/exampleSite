@@ -336,6 +336,26 @@ export const dailyMessage = (plan: Plan, logId?: number): Message => ({
   contents: planBubble(plan, [], DAILY_WHY, 'giga', 'wknd', logId, true),
 });
 
+/** 兩人都按了 ❤️ 或 📌 同一條：像配對成功，問要不要這週末就去（按「這週末就去」記成選了這條） */
+export function matchMessage(m: { title: string; guide: number; partner: string; date: string }): Message {
+  return {
+    type: 'flex',
+    altText: clip(`💞 你們都想去：${m.title}`, ALT_MAX),
+    contents: bubble(
+      [
+        text('💞 你們都想去', { weight: 'bold', size: 'lg', color: C.coral }),
+        text(m.title, { weight: 'bold', size: 'xl', margin: 'md' }),
+        text(`${m.partner}也想去這條，要不要 ${dayText(m.date)}就去？`, { color: C.soft, margin: 'md' }),
+      ],
+      [
+        button('👍 這週末就去', { s: 'take', g: m.guide, d: m.date }, C.green),
+        button('📖 詳細', { s: 'info', g: m.guide }, C.sky),
+      ],
+      'mega',
+    ),
+  };
+}
+
 export const DAILY_WHY = '☀️ 今天的靈感，喜歡按 ❤️、想留著按 📌，之後推得更準';
 
 export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr', logId?: number): Message => ({
