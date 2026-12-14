@@ -213,6 +213,12 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
     - **接到網頁與季節回訪**（2026-12-13，`openspec/changes/taste-everywhere/`）：網頁 `pairtaste.ts` 直接 import LINE 的 `taste.ts` 算「兩人都喜歡」，懶人包分頁預設依「💞 適合我們」排序（分數 ≥ 0.15 標「合你們口味」，多日旅行整趟排、可關），長假規劃器加 `0.8 ×` 各天平均；`revisit.ts` `seasonalRevisit`：標節慶的路線整條去過，只要最近一次都早於這次推薦期間開始日就當沒去過（沒日期的保守不推），LINE 與規劃器共用。檢查：`npx -y tsx scripts/check-taste-everywhere.ts`
     - **準確度**：view `dating_map_outing_accuracy` 依出遊日的週（週一開始）算推了、換掉、選了、出門、喜歡幾條與比例；LINE 整句打 `推薦準不準`／`推薦準確度` 回最近 6 週（`accuracy.ts`）
   - **預算感知與省錢模式**：`dating_map_budget_status(p_passphrase, p_today)` 讀 `dating_map_settings.ledger_monthly_budget` 與本月所有 `kind = 'expense'` 支出（不限付款方式）；有設預算且達 90% 或超過 `budget × dayOfMonth / daysInMonth × 1.1` 即為省錢月份（`thrifty = true`）。省錢月份時，`suggest.ts` 對便宜路線（不含 `stay`／`diy` 且各站 `cost` 為空或含「免費」）加 `THRIFTY_BOOST`（0.8）並在卡片標「💸 這個月省一點」，讀不到當非省錢；每週排程在省錢月份亦至少選一條便宜路線並於 LINE 文字提到
+- **☀️ 每日去哪玩推播**（2026-12-14 起，SQL 在 `supabase/sql/dating_map_daily_outing.sql`，規格在 `openspec/changes/daily-outing-push/`；要先執行 SQL 再部署 line-webhook，最後才建 cron）：
+  - **推播**：adventure-map 的 `pg_cron` `line-daily-outing`（`15 4 * * *`，台北 12:15）以 Vault `line_reminder_key` 帶 `x-reminder-key` 呼叫 `line-webhook/daily-outing`；`line-daily-outing-retry`（`15 5 * * *`，body `{"retry":true}`）補推。收件人是 `dating_map_settings.daily_outing_recipients`（jsonb 名字陣列，沒設＝`["阿康"]`），今天（台北）已有 `kind = 'daily'` 紀錄的人跳過，所以補推只補沒推到的。每人用 `suggest`（`kind: 'any'`、`when: 'wknd'`）挑一條，先寫 `daily` 紀錄再推 `cards.ts` `dailyMessage`，推出失敗用 `dating_map_outing_log_discard` 刪掉。每次寫 `dating_map_job_runs`（job `line-daily-outing`）；`dryRun: true` 不寫不推，只請 LINE 驗卡片。排程 SQL 在檔尾註解
+  - **按鈕**：「❤️ 喜歡」「📌 收藏」（postback `{s:'like'|'save', g, d, l?}`，`outing.ts` `reactGuide` → RPC `dating_map_outing_react`，標 `liked_at`／`liked_by` 或 `saved_at`／`saved_by`，重按不覆寫，沒那列就補一列 `suggest`）、「👍 就去這條」、「換一個」、「📖 詳細」
+  - **回饋到喜好**：`dating_map_taste_signals` 來源 `react`，喜歡 +0.7、收藏 +1（兩個都按算 +1）；喜歡或收藏過的被換掉不扣。`daily` 沒互動的不算線索，週一回饋也不問
+  - **我的收藏**：LINE 整句打 `我的收藏`／`收藏的路線`，讀 view `dating_map_outing_saved` 回最近 5 條（卡片同每週推播）；`推薦準不準` 有喜歡或收藏時多 ❤️／📌（`dating_map_outing_accuracy` 的 `daily`／`hearted`／`saved`）
+  - **兩個人都收**：`insert into dating_map_settings(key, value) values ('daily_outing_recipients', '["阿康","小黃"]'::jsonb) on conflict (key) do update set value = excluded.value`；LINE 免費方案額度有限，兩人每月約多 60 則
 - **☔ 雨天 B 計畫**（規格在 `openspec/changes/rain-plan-b/`，SQL 在 `supabase/sql/dating_map_rain_check.sql`，邏輯在 `line-webhook/rain.ts`）：
   - **前一晚檢查**：adventure-map 的 `pg_cron` `line-rain-check`（`30 12 * * *`，台北 20:30）以 Vault `line_reminder_key` 帶 `x-reminder-key` 呼叫 `line-webhook/rain-check`；`line-rain-check-retry`（`30 13 * * *`，台北 21:30，body `{"retry":true}`）只在今天最後一筆 `dating_map_job_runs`（job `line-rain-check`）不是成功時才再跑。每次都寫 job run；天氣查不到、收件人不在 `LINE_USER_MAP` 或 LINE 拒收都算失敗。`dryRun: true` 不推不記，只請 LINE 驗卡片
   - **明天的計畫**（台北日期）：行程裡 `status='confirmed'`、`visit_date`＝明天的地點算一個（`plan_key = day`）；`dating_map_outing_log` `target_date`＝明天、沒被 `replaced_log_id` 換掉的，每條懶人包一個（`g:<id>`），一半以上的站已排進明天就併入 `day`
@@ -562,5 +568,5 @@ pipe 左右必須有空格，separator 使用 `---`：
 
 ## Active Status
 
-- **最後更新**：2026-12-13（活動雷達加觀光署、新北文化局來源與跨來源去重；LINE 卡片想去／沒興趣按鈕與活動口味排序）
+- **最後更新**：2026-12-14（每日去哪玩推播：喜歡／收藏回饋喜好、我的收藏）
 - **已知問題**：每週去哪玩的雲端環境還連不上 `sldo.gov.taipei`（士林官邸）與 `www.bella.tw`，這兩處的活動與店家無法核對

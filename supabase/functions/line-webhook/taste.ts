@@ -214,12 +214,13 @@ const SOURCE_WORD: Record<string, (n: number) => string> = {
   swap: (n) => `換掉 ${n} 次`,
   pick: (n) => `按「就去這條」${n} 次`,
   went: (n) => `真的出門 ${n} 次`,
+  react: (n) => `按喜歡或收藏 ${n} 次`,
 };
 
 /** 白話線索：只算跟這個方向同邊的，例如「二選一選了 3 次、按讚 1 個地點」 */
 export function evidenceText(row: TastePersonRow): string {
   const idx = row.raw >= 0 ? 0 : 1;
-  const parts = ['vote', 'like', 'proposal', 'feedback', 'pick', 'went', 'swap'].flatMap((src) => {
+  const parts = ['vote', 'like', 'proposal', 'feedback', 'pick', 'react', 'went', 'swap'].flatMap((src) => {
     const n = Number(row.evidence?.[src]?.[idx] ?? 0);
     // 換一個是負向線索：只有在講「不愛」那邊時才算數
     if (src === 'swap' && idx === 0) return [];

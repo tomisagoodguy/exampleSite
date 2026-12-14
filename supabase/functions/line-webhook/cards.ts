@@ -37,6 +37,9 @@ export type OutingStep =
   | { s: 'info'; g: number }
   | { s: 'story'; g: number }
   | { s: 'take'; g: number; d: string; l?: number }
+  /** 每日推播的 ❤️ 喜歡、📌 收藏（加分線索；收藏另外列在「我的收藏」） */
+  | { s: 'like'; g: number; d: string; l?: number }
+  | { s: 'save'; g: number; d: string; l?: number }
   | { s: 'type'; km?: number; x: number[]; w?: SuggestWhen }
   | (Omit<FoodStep, 's'> & { s: 'eat' })
   | (Omit<FoodStep, 's'> & { s: 'price' })
@@ -246,7 +249,8 @@ export function planBubble(
   why?: string,
   size = 'giga',
   when: SuggestWhen = 'tmr',
-  logId?: number
+  logId?: number,
+  daily = false
 ): Flex {
   const { pick: { candidate: c, date, weather: w, notice }, backup, hours } = plan;
   const { guide } = c;
@@ -300,18 +304,38 @@ export function planBubble(
 
   const wf = whenField(when);
   const first = guide.stops.map((s) => s.place).filter(isLocated)[0];
-  return bubble(body, [
+  const l = logId ? { l: logId } : {};
+  // 每日推播：喜歡、收藏放最前面，挑類型和找吃的留給主動問的時候
+  const buttons: Flex[] = daily
+    ? [
+        button('❤️ 喜歡', { s: 'like', g: guide.id, d: date, ...l }, C.yellow),
+        button('📌 收藏', { s: 'save', g: guide.id, d: date, ...l }, C.green),
+        button('👍 就去這條', { s: 'take', g: guide.id, d: date, ...l }, C.green),
+        button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf, ...l }),
+        button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
+      ]
+    : [
     button(SUGGEST_LABEL.any, { s: 'go', k: 'any', km, x, ...wf, ...(logId ? { l: logId } : {}) }),
     // 跟「換一個」並排：選了記加分、換掉記扣分，推薦才學得到兩邊
     button('👍 就去這條', { s: 'take', g: guide.id, d: date, ...(logId ? { l: logId } : {}) }, C.green),
     button('📖 詳細', { s: 'info', g: guide.id }, C.sky),
     button('🎯 挑類型', { s: 'type', km, x, ...wf }, C.sky),
     button('🍴 找吃的', { s: 'eat', c: 'cafe', p: [Number(last.lat.toFixed(5)), Number(last.lng.toFixed(5))], n: clip(last.name, NAME_MAX), d: date, o: 0 }, C.sky),
-  ], size, [
+  ];
+  return bubble(body, buttons, size, [
     ...(first && tdxConfigured() ? [button(`🚌 ${clip(first.name, 10)}即時交通`, transitStep(first), C.sky)] : []),
     ...(storied.length ? [button('📖 聽故事', { s: 'story', g: guide.id }, C.green)] : []),
   ]);
 }
+
+/** 每日去哪玩推播：一張卡片，看這週末，按鈕是喜歡、收藏、就去這條、換一個、詳細 */
+export const dailyMessage = (plan: Plan, logId?: number): Message => ({
+  type: 'flex',
+  altText: clip(`☀️ 今天的靈感：${plan.pick.candidate.guide.title}（${dayText(plan.pick.date)}）`, ALT_MAX),
+  contents: planBubble(plan, [], DAILY_WHY, 'giga', 'wknd', logId, true),
+});
+
+export const DAILY_WHY = '☀️ 今天的靈感，喜歡按 ❤️、想留著按 📌，之後推得更準';
 
 export const planMessage = (plan: Plan, shown: number[], when: SuggestWhen = 'tmr', logId?: number): Message => ({
   type: 'flex',
