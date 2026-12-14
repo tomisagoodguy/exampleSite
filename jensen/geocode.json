@@ -1,0 +1,1514 @@
+[
+ {
+  "name": "磚窯古早味懷舊餐廳",
+  "address": "台北市松山區敦化南路 1 段 7-1 號",
+  "candidates": [
+   {
+    "address": "台北市松山區敦化里敦化南路一段7之1號, 10557",
+    "location": {
+     "x": 121.549280081666,
+     "y": 25.046854198466
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區敦化里敦化南路一段7之1號, 10557",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.548280081666,
+     "ymin": 25.045854198466,
+     "xmax": 121.550280081666,
+     "ymax": 25.047854198466
+    }
+   },
+   {
+    "address": "台北市松山區敦化南路一段7號, 105045",
+    "location": {
+     "x": 121.549205891484,
+     "y": 25.04707477327
+    },
+    "score": 98.67,
+    "attributes": {
+     "Score": 98.67,
+     "Match_addr": "台北市松山區敦化南路一段7號, 105045",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.548205891484,
+     "ymin": 25.04607477327,
+     "xmax": 121.550205891484,
+     "ymax": 25.04807477327
+    }
+   }
+  ]
+ },
+ {
+  "name": "鄒記食舖",
+  "address": "台北市松山區復興北路 313 巷 43 號",
+  "candidates": [
+   {
+    "address": "台北市松山區民有里復興北路313巷43號, 10546",
+    "location": {
+     "x": 121.546940021937,
+     "y": 25.059059422956
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區民有里復興北路313巷43號, 10546",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.545940021937,
+     "ymin": 25.058059422956,
+     "xmax": 121.547940021937,
+     "ymax": 25.060059422956
+    }
+   }
+  ]
+ },
+ {
+  "name": "驥園川菜餐廳",
+  "address": "台北市大安區敦化南路 1 段 324 號",
+  "candidates": [
+   {
+    "address": "台北市大安區德安里敦化南路一段324號, 10684",
+    "location": {
+     "x": 121.548455972946,
+     "y": 25.035256452409
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區德安里敦化南路一段324號, 10684",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.547455972946,
+     "ymin": 25.034256452409,
+     "xmax": 121.549455972946,
+     "ymax": 25.036256452409
+    }
+   }
+  ]
+ },
+ {
+  "name": "富霸王豬腳",
+  "address": "台北市中山區南京東路二段 115 巷 20 號",
+  "candidates": [
+   {
+    "address": "台北市中山區中央里南京東路二段115巷20號, 10485",
+    "location": {
+     "x": 121.533547919958,
+     "y": 25.053323351337
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區中央里南京東路二段115巷20號, 10485",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.532547919958,
+     "ymin": 25.052323351337,
+     "xmax": 121.534547919958,
+     "ymax": 25.054323351337
+    }
+   },
+   {
+    "address": "台北市中山區南京東路二段20號, 104084",
+    "location": {
+     "x": 121.528913105111,
+     "y": 25.051927554552
+    },
+    "score": 96.92,
+    "attributes": {
+     "Score": 96.92,
+     "Match_addr": "台北市中山區南京東路二段20號, 104084",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "中山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.527913105111,
+     "ymin": 25.050927554552,
+     "xmax": 121.529913105111,
+     "ymax": 25.052927554552
+    }
+   }
+  ]
+ },
+ {
+  "name": "聚聚",
+  "address": "台北市中正區重慶南路二段 92 號",
+  "candidates": [
+   {
+    "address": "台北市中正區龍光里重慶南路二段92號, 10076",
+    "location": {
+     "x": 121.515018800979,
+     "y": 25.030011308859
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中正區龍光里重慶南路二段92號, 10076",
+     "Addr_type": "PointAddress",
+     "District": "中正區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.514018800979,
+     "ymin": 25.029011308859,
+     "xmax": 121.516018800979,
+     "ymax": 25.031011308859
+    }
+   }
+  ]
+ },
+ {
+  "name": "花娘小館",
+  "address": "台北市松山區敦化北路 165 巷 9 號 1 樓",
+  "candidates": [
+   {
+    "address": "台北市松山區中華里敦化北路165巷9號, 10549",
+    "location": {
+     "x": 121.550559830643,
+     "y": 25.054848145253
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中華里敦化北路165巷9號, 10549",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.549559830643,
+     "ymin": 25.053848145253,
+     "xmax": 121.551559830643,
+     "ymax": 25.055848145253
+    }
+   }
+  ]
+ },
+ {
+  "name": "牛耳精緻麵館",
+  "address": "台北市內湖區內湖路一段 323 巷 16 弄 2 號",
+  "candidates": [
+   {
+    "address": "台北市內湖區西湖里內湖路一段323巷16弄2號, 11445",
+    "location": {
+     "x": 121.567898551732,
+     "y": 25.083570873869
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市內湖區西湖里內湖路一段323巷16弄2號, 11445",
+     "Addr_type": "PointAddress",
+     "District": "內湖區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.566898551732,
+     "ymin": 25.082570873869,
+     "xmax": 121.568898551732,
+     "ymax": 25.084570873869
+    }
+   },
+   {
+    "address": "台北市內湖區西湖內湖路一段323巷16號, 114",
+    "location": {
+     "x": 121.567938049226,
+     "y": 25.083383473436
+    },
+    "score": 98.5,
+    "attributes": {
+     "Score": 98.5,
+     "Match_addr": "台北市內湖區西湖內湖路一段323巷16號, 114",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "內湖區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.566938049226,
+     "ymin": 25.082383473436,
+     "xmax": 121.568938049226,
+     "ymax": 25.084383473436
+    }
+   }
+  ]
+ },
+ {
+  "name": "犂園湯包館",
+  "address": "台北市松山區南京東路三段 256 巷 24 號",
+  "candidates": [
+   {
+    "address": "台北市松山區中正里南京東路三段256巷24號, 10551",
+    "location": {
+     "x": 121.544746561695,
+     "y": 25.05039798331
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中正里南京東路三段256巷24號, 10551",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.543746561695,
+     "ymin": 25.04939798331,
+     "xmax": 121.545746561695,
+     "ymax": 25.05139798331
+    }
+   }
+  ]
+ },
+ {
+  "name": "春韭 晴光店",
+  "address": "台北市中山區中山北路二段 183 巷 1-5 號",
+  "candidates": [
+   {
+    "address": "台北市中山區恆安里中山北路二段183巷1之5號, 10453",
+    "location": {
+     "x": 121.523017232084,
+     "y": 25.06381690738
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區恆安里中山北路二段183巷1之5號, 10453",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.522017232084,
+     "ymin": 25.06281690738,
+     "xmax": 121.524017232084,
+     "ymax": 25.06481690738
+    }
+   },
+   {
+    "address": "台北市中山區中山北路二段183巷1號, 104028",
+    "location": {
+     "x": 121.522788595753,
+     "y": 25.063788305814
+    },
+    "score": 98.95,
+    "attributes": {
+     "Score": 98.95,
+     "Match_addr": "台北市中山區中山北路二段183巷1號, 104028",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "中山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.521788595753,
+     "ymin": 25.062788305814,
+     "xmax": 121.523788595753,
+     "ymax": 25.064788305814
+    }
+   },
+   {
+    "address": "台北市中山區中山北路二段183號, 104029",
+    "location": {
+     "x": 121.522626584442,
+     "y": 25.063508743898
+    },
+    "score": 97.89,
+    "attributes": {
+     "Score": 97.89,
+     "Match_addr": "台北市中山區中山北路二段183號, 104029",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "中山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.521626584442,
+     "ymin": 25.062508743898,
+     "xmax": 121.523626584442,
+     "ymax": 25.064508743898
+    }
+   }
+  ]
+ },
+ {
+  "name": "豆花莊",
+  "address": "台北市大同區寧夏路 49 號",
+  "candidates": [
+   {
+    "address": "台北市大同區雙連里寧夏路49號, 10359",
+    "location": {
+     "x": 121.515563876142,
+     "y": 25.057374367051
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大同區雙連里寧夏路49號, 10359",
+     "Addr_type": "PointAddress",
+     "District": "大同區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.514563876142,
+     "ymin": 25.056374367051,
+     "xmax": 121.516563876142,
+     "ymax": 25.058374367051
+    }
+   }
+  ]
+ },
+ {
+  "name": "詹記水果",
+  "address": "台北市大同區寧夏路 27 號",
+  "candidates": [
+   {
+    "address": "台北市大同區寧夏夜市寧夏路27號, 103",
+    "location": {
+     "x": 121.515287121412,
+     "y": 25.055975346221
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大同區寧夏夜市寧夏路27號, 103",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "大同區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.514287121412,
+     "ymin": 25.054975346221,
+     "xmax": 121.516287121412,
+     "ymax": 25.056975346221
+    }
+   }
+  ]
+ },
+ {
+  "name": "圓環邊蚵仔煎",
+  "address": "台北市大同區寧夏路 46 號",
+  "candidates": [
+   {
+    "address": "台北市大同區星明里寧夏路46號, 10356",
+    "location": {
+     "x": 121.515276376864,
+     "y": 25.056367113747
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大同區星明里寧夏路46號, 10356",
+     "Addr_type": "PointAddress",
+     "District": "大同區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.514276376864,
+     "ymin": 25.055367113747,
+     "xmax": 121.516276376864,
+     "ymax": 25.057367113747
+    }
+   }
+  ]
+ },
+ {
+  "name": "王記府城肉粽店",
+  "address": "台北市松山區八德路二段 374 號",
+  "candidates": [
+   {
+    "address": "台北市松山區中崙里八德路二段374號, 10556",
+    "location": {
+     "x": 121.546041146641,
+     "y": 25.047957005467
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中崙里八德路二段374號, 10556",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.545041146641,
+     "ymin": 25.046957005467,
+     "xmax": 121.547041146641,
+     "ymax": 25.048957005467
+    }
+   }
+  ]
+ },
+ {
+  "name": "通化街 臨江街 阿婆水果 Fruit Lady",
+  "address": "2026 年 GTC 背板愛店之一，情人果與芭樂酸甜脆口，夜市味鮮明，清爽涮嘴。",
+  "candidates": []
+ },
+ {
+  "name": "醉翁漁港海鮮",
+  "address": "台北市松山區長安東路二段 272 號",
+  "candidates": [
+   {
+    "address": "台北市松山區中正里長安東路二段272號, 10552",
+    "location": {
+     "x": 121.544771120672,
+     "y": 25.04812992413
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中正里長安東路二段272號, 10552",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.543771120672,
+     "ymin": 25.04712992413,
+     "xmax": 121.545771120672,
+     "ymax": 25.04912992413
+    }
+   }
+  ]
+ },
+ {
+  "name": "五燈獎豬腳魯肉飯",
+  "address": "新北市三重區自強路一段 119 號",
+  "candidates": [
+   {
+    "address": "新北市三重區自強路一段119號, 241032",
+    "location": {
+     "x": 121.495667165842,
+     "y": 25.066503181619
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "新北市三重區自強路一段119號, 241032",
+     "Addr_type": "PointAddress",
+     "District": "",
+     "City": "三重區",
+     "Subregion": "",
+     "Region": "新北市"
+    },
+    "extent": {
+     "xmin": 121.494667165842,
+     "ymin": 25.065503181619,
+     "xmax": 121.496667165842,
+     "ymax": 25.067503181619
+    }
+   }
+  ]
+ },
+ {
+  "name": "吉品海鮮餐廳 敦南店",
+  "address": "台北市松山區敦化南路 1 段 1 號 1 樓與 2 樓",
+  "candidates": [
+   {
+    "address": "台北市松山區敦化南路一段11號, 105045",
+    "location": {
+     "x": 121.549204700052,
+     "y": 25.046978761148
+    },
+    "score": 99.47,
+    "attributes": {
+     "Score": 99.47,
+     "Match_addr": "台北市松山區敦化南路一段11號, 105045",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.548204700052,
+     "ymin": 25.045978761148,
+     "xmax": 121.550204700052,
+     "ymax": 25.047978761148
+    }
+   },
+   {
+    "address": "台北市松山區敦化里敦化南路一段1號, 10557",
+    "location": {
+     "x": 121.549285446084,
+     "y": 25.04767285895
+    },
+    "score": 93.68,
+    "attributes": {
+     "Score": 93.68,
+     "Match_addr": "台北市松山區敦化里敦化南路一段1號, 10557",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.548285446084,
+     "ymin": 25.04667285895,
+     "xmax": 121.550285446084,
+     "ymax": 25.04867285895
+    }
+   }
+  ]
+ },
+ {
+  "name": "雞家莊本店",
+  "address": "台北市中山區長春路 55 號",
+  "candidates": [
+   {
+    "address": "台北市中山區中山里長春路55號, 10447",
+    "location": {
+     "x": 121.526192380826,
+     "y": 25.055028146624
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區中山里長春路55號, 10447",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.525192380826,
+     "ymin": 25.054028146624,
+     "xmax": 121.527192380826,
+     "ymax": 25.056028146624
+    }
+   }
+  ]
+ },
+ {
+  "name": "三六食府（原 36 美食）",
+  "address": "台北市大安區師大路 92 巷 13 號",
+  "candidates": [
+   {
+    "address": "台北市大安區古莊里師大路92巷13號, 10646",
+    "location": {
+     "x": 121.527489564161,
+     "y": 25.022713772497
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區古莊里師大路92巷13號, 10646",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.526489564161,
+     "ymin": 25.021713772497,
+     "xmax": 121.528489564162,
+     "ymax": 25.023713772497
+    }
+   },
+   {
+    "address": "台北市大安區師大夜市師大路92號, 106",
+    "location": {
+     "x": 121.528351511257,
+     "y": 25.022800801918
+    },
+    "score": 97.33,
+    "attributes": {
+     "Score": 97.33,
+     "Match_addr": "台北市大安區師大夜市師大路92號, 106",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "大安區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.527351511257,
+     "ymin": 25.021800801918,
+     "xmax": 121.529351511257,
+     "ymax": 25.023800801918
+    }
+   }
+  ]
+ },
+ {
+  "name": "喜相逢麵館",
+  "address": "台北市內湖區東湖路 106 巷 7 弄 3 號",
+  "candidates": [
+   {
+    "address": "台北市內湖區五分里東湖路106巷7弄3號, 11487",
+    "location": {
+     "x": 121.614936618886,
+     "y": 25.068048092103
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市內湖區五分里東湖路106巷7弄3號, 11487",
+     "Addr_type": "PointAddress",
+     "District": "內湖區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.613936618886,
+     "ymin": 25.067048092103,
+     "xmax": 121.615936618886,
+     "ymax": 25.069048092103
+    }
+   },
+   {
+    "address": "台北市內湖區東湖路106巷3號, 114047",
+    "location": {
+     "x": 121.615026426102,
+     "y": 25.068020486677
+    },
+    "score": 97.84,
+    "attributes": {
+     "Score": 97.84,
+     "Match_addr": "台北市內湖區東湖路106巷3號, 114047",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "內湖區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.614026426102,
+     "ymin": 25.067020486677,
+     "xmax": 121.616026426102,
+     "ymax": 25.069020486677
+    }
+   },
+   {
+    "address": "台北市內湖區東湖路106號, 114047",
+    "location": {
+     "x": 121.615439664031,
+     "y": 25.068354009857
+    },
+    "score": 97.06,
+    "attributes": {
+     "Score": 97.06,
+     "Match_addr": "台北市內湖區東湖路106號, 114047",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "內湖區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.614439664031,
+     "ymin": 25.067354009857,
+     "xmax": 121.616439664031,
+     "ymax": 25.069354009857
+    }
+   }
+  ]
+ },
+ {
+  "name": "龍都酒樓 內湖店",
+  "address": "台北市內湖區舊宗路一段 58 號",
+  "candidates": [
+   {
+    "address": "台北市內湖區週美里舊宗路一段58號, 11494",
+    "location": {
+     "x": 121.580141327148,
+     "y": 25.058662372203
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市內湖區週美里舊宗路一段58號, 11494",
+     "Addr_type": "PointAddress",
+     "District": "內湖區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.579141327148,
+     "ymin": 25.057662372203,
+     "xmax": 121.581141327148,
+     "ymax": 25.059662372203
+    }
+   }
+  ]
+ },
+ {
+  "name": "欣葉台菜創始店",
+  "address": "台北市中山區雙城街 34 之 1 號",
+  "candidates": [
+   {
+    "address": "台北市中山區雙城街34號, 104030",
+    "location": {
+     "x": 121.524236802322,
+     "y": 25.066645361357
+    },
+    "score": 98.57,
+    "attributes": {
+     "Score": 98.57,
+     "Match_addr": "台北市中山區雙城街34號, 104030",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "中山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.523236802322,
+     "ymin": 25.065645361357,
+     "xmax": 121.525236802322,
+     "ymax": 25.067645361357
+    }
+   },
+   {
+    "address": "台北市中山區晴光里雙城街34號, 10461",
+    "location": {
+     "x": 121.524238559196,
+     "y": 25.066493458611
+    },
+    "score": 94.29,
+    "attributes": {
+     "Score": 94.29,
+     "Match_addr": "台北市中山區晴光里雙城街34號, 10461",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.523238559196,
+     "ymin": 25.065493458611,
+     "xmax": 121.525238559196,
+     "ymax": 25.067493458611
+    }
+   },
+   {
+    "address": "台北市中山區恆安里雙城街3之4號",
+    "location": {
+     "x": 121.524442658538,
+     "y": 25.063498897973
+    },
+    "score": 94.27,
+    "attributes": {
+     "Score": 94.27,
+     "Match_addr": "台北市中山區恆安里雙城街3之4號",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.523442658538,
+     "ymin": 25.062498897973,
+     "xmax": 121.525442658538,
+     "ymax": 25.064498897973
+    }
+   }
+  ]
+ },
+ {
+  "name": "同心圓水晶紅豆餅",
+  "address": "台北市大安區復興南路一段 66 號",
+  "candidates": [
+   {
+    "address": "台北市大安區誠安里復興南路一段66號, 10666",
+    "location": {
+     "x": 121.543613663662,
+     "y": 25.044410622234
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區誠安里復興南路一段66號, 10666",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.542613663662,
+     "ymin": 25.043410622234,
+     "xmax": 121.544613663662,
+     "ymax": 25.045410622234
+    }
+   }
+  ]
+ },
+ {
+  "name": "ONCOR 響艷都市會所 信義店",
+  "address": "台北市信義區松仁路101號B2",
+  "candidates": [
+   {
+    "address": "信義區",
+    "location": {
+     "x": 121.5681974,
+     "y": 25.0357095
+    },
+    "score": 98.67,
+    "attributes": {
+     "Score": 98.67,
+     "Match_addr": "信義區",
+     "Addr_type": "POI",
+     "District": "",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.5631974,
+     "ymin": 25.0307095,
+     "xmax": 121.5731974,
+     "ymax": 25.0407095
+    }
+   },
+   {
+    "address": "台北市松仁路101號, 110414",
+    "location": {
+     "x": 121.568515195395,
+     "y": 25.035835402852
+    },
+    "score": 96.8,
+    "attributes": {
+     "Score": 96.8,
+     "Match_addr": "台北市松仁路101號, 110414",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.567515195395,
+     "ymin": 25.034835402852,
+     "xmax": 121.569515195395,
+     "ymax": 25.036835402852
+    }
+   },
+   {
+    "address": "台北市松仁路101號, 110050",
+    "location": {
+     "x": 121.568428149215,
+     "y": 25.03142158008
+    },
+    "score": 96.8,
+    "attributes": {
+     "Score": 96.8,
+     "Match_addr": "台北市松仁路101號, 110050",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.567428149215,
+     "ymin": 25.03042158008,
+     "xmax": 121.569428149215,
+     "ymax": 25.03242158008
+    }
+   }
+  ]
+ },
+ {
+  "name": "廚房客家美食",
+  "address": "台北市松山區敦化北路 120 巷 20 號",
+  "candidates": [
+   {
+    "address": "台北市松山區中正里敦化北路120巷20號, 10547",
+    "location": {
+     "x": 121.547415108209,
+     "y": 25.054023994624
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中正里敦化北路120巷20號, 10547",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.546415108209,
+     "ymin": 25.053023994624,
+     "xmax": 121.548415108209,
+     "ymax": 25.055023994624
+    }
+   }
+  ]
+ },
+ {
+  "name": "饒河街觀光夜市",
+  "address": "台北市松山區饒河街",
+  "candidates": [
+   {
+    "address": "台北市松山區饒河街, 105058",
+    "location": {
+     "x": 121.572621405293,
+     "y": 25.05015625826
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區饒河街, 105058",
+     "Addr_type": "StreetName",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.571621405293,
+     "ymin": 25.04915625826,
+     "xmax": 121.573621405293,
+     "ymax": 25.05115625826
+    }
+   },
+   {
+    "address": "台北市松山區饒河街夜市饒河街, 105058",
+    "location": {
+     "x": 121.575336801992,
+     "y": 25.050533271201
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區饒河街夜市饒河街, 105058",
+     "Addr_type": "StreetName",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.574336801992,
+     "ymin": 25.049533271201,
+     "xmax": 121.576336801992,
+     "ymax": 25.051533271201
+    }
+   }
+  ]
+ },
+ {
+  "name": "愛伶玲綿綿冰",
+  "address": "2026 年 5 月饒河夜市行程被拍到，芒果綿綿冰綿密清甜，夜逛消暑又爽口。",
+  "candidates": []
+ },
+ {
+  "name": "福州世祖胡椒餅",
+  "address": "2026 年 5 月饒河夜市同款，胡椒餅外酥內多汁，蔥肉香氣十分厚實迷人。",
+  "candidates": []
+ },
+ {
+  "name": "劉家現烤玉米",
+  "address": "2026 年 5 月饒河夜市爆紅同款，現烤玉米刷醬鹹甜，糯香很迷人又耐吃。",
+  "candidates": []
+ },
+ {
+  "name": "四平陽光豆花冰店",
+  "address": "台北市中山區四平街 59 號",
+  "candidates": [
+   {
+    "address": "台北市中山區中央里四平街59號, 10485",
+    "location": {
+     "x": 121.533743469759,
+     "y": 25.05371960581
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區中央里四平街59號, 10485",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.532743469759,
+     "ymin": 25.05271960581,
+     "xmax": 121.534743469759,
+     "ymax": 25.05471960581
+    }
+   }
+  ]
+ },
+ {
+  "name": "台北譽展蜜餞行",
+  "address": "台北市中山區四平街 72 號",
+  "candidates": [
+   {
+    "address": "台北市中山區中央里四平街72號, 10485",
+    "location": {
+     "x": 121.533922339573,
+     "y": 25.053575520894
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區中央里四平街72號, 10485",
+     "Addr_type": "PointAddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.532922339573,
+     "ymin": 25.052575520894,
+     "xmax": 121.534922339573,
+     "ymax": 25.054575520894
+    }
+   }
+  ]
+ },
+ {
+  "name": "阿婆高級現切水果",
+  "address": "2026 年 GTC 背板再度點名阿婆水果，現切水果清脆，情人果酸香，夜市味新鮮。",
+  "candidates": []
+ },
+ {
+  "name": "再來蔬菜蛋餅",
+  "address": "台北市大安區臨江街 1 號",
+  "candidates": [
+   {
+    "address": "台北市大安區通化里臨江街1號",
+    "location": {
+     "x": 121.557085980455,
+     "y": 25.029554578955
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區通化里臨江街1號",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.556085980455,
+     "ymin": 25.028554578955,
+     "xmax": 121.558085980455,
+     "ymax": 25.030554578955
+    }
+   }
+  ]
+ },
+ {
+  "name": "Ice World",
+  "address": "台北市大安區臨江街 65 號",
+  "candidates": [
+   {
+    "address": "台北市大安區通化里臨江街65號, 10678",
+    "location": {
+     "x": 121.555621997246,
+     "y": 25.02992987867
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區通化里臨江街65號, 10678",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.554621997246,
+     "ymin": 25.02892987867,
+     "xmax": 121.556621997246,
+     "ymax": 25.03092987867
+    }
+   }
+  ]
+ },
+ {
+  "name": "寧夏夜市－爆漿脆皮魷魚",
+  "address": "台北市大同區寧夏夜市第89攤",
+  "candidates": [
+   {
+    "address": "台北市大同區寧夏夜市",
+    "location": {
+     "x": 121.5151884,
+     "y": 25.0555809
+    },
+    "score": 90.48,
+    "attributes": {
+     "Score": 90.48,
+     "Match_addr": "台北市大同區寧夏夜市",
+     "Addr_type": "Locality",
+     "District": "",
+     "City": "大同區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.5141884,
+     "ymin": 25.0545809,
+     "xmax": 121.5161884,
+     "ymax": 25.0565809
+    }
+   }
+  ]
+ },
+ {
+  "name": "萊客潤餅捲",
+  "address": "台北市內湖區內湖路一段 737 巷",
+  "candidates": [
+   {
+    "address": "台北市內湖區內湖路一段737巷, 114007",
+    "location": {
+     "x": 121.579171125506,
+     "y": 25.083044476721
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市內湖區內湖路一段737巷, 114007",
+     "Addr_type": "StreetName",
+     "District": "",
+     "City": "內湖區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.578171125506,
+     "ymin": 25.082044476721,
+     "xmax": 121.580171125506,
+     "ymax": 25.084044476721
+    }
+   }
+  ]
+ },
+ {
+  "name": "老漿家 延吉店",
+  "address": "台北市大安區延吉街 110 號 1 樓",
+  "candidates": [
+   {
+    "address": "台北市大安區車層里延吉街110號, 10696",
+    "location": {
+     "x": 121.554535032043,
+     "y": 25.040805439949
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市大安區車層里延吉街110號, 10696",
+     "Addr_type": "PointAddress",
+     "District": "大安區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.553535032043,
+     "ymin": 25.039805439949,
+     "xmax": 121.555535032043,
+     "ymax": 25.041805439949
+    }
+   }
+  ]
+ },
+ {
+  "name": "國賓中餐廳",
+  "address": "台北市中山區遼寧街 177 號 2 樓",
+  "candidates": [
+   {
+    "address": "台北市中山區復華里遼寧街177號二F, 10487",
+    "location": {
+     "x": 121.542365346822,
+     "y": 25.05279587817
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區復華里遼寧街177號二F, 10487",
+     "Addr_type": "Subaddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.541365346822,
+     "ymin": 25.05179587817,
+     "xmax": 121.543365346822,
+     "ymax": 25.05379587817
+    }
+   },
+   {
+    "address": "台北市中山區復華里遼寧街177號二層F, 10487",
+    "location": {
+     "x": 121.542365346822,
+     "y": 25.05279587817
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市中山區復華里遼寧街177號二層F, 10487",
+     "Addr_type": "Subaddress",
+     "District": "中山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.541365346822,
+     "ymin": 25.05179587817,
+     "xmax": 121.543365346822,
+     "ymax": 25.05379587817
+    }
+   }
+  ]
+ },
+ {
+  "name": "榕居",
+  "address": "台北市松山區敦化北路 139 號 1 樓",
+  "candidates": [
+   {
+    "address": "台北市松山區中華里敦化北路139號, 10549",
+    "location": {
+     "x": 121.549915178469,
+     "y": 25.053229096836
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中華里敦化北路139號, 10549",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.548915178469,
+     "ymin": 25.052229096836,
+     "xmax": 121.550915178469,
+     "ymax": 25.054229096836
+    }
+   }
+  ]
+ },
+ {
+  "name": "金山客家小館創始店",
+  "address": "台北市松山區南京東路五段 250 巷 2 弄 5 號 1 樓",
+  "candidates": [
+   {
+    "address": "台北市松山區新聚里南京東路五段250巷2弄5號, 10568",
+    "location": {
+     "x": 121.566439430027,
+     "y": 25.050802996871
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區新聚里南京東路五段250巷2弄5號, 10568",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.565439430027,
+     "ymin": 25.049802996871,
+     "xmax": 121.567439430027,
+     "ymax": 25.051802996871
+    }
+   },
+   {
+    "address": "台北市松山區南京東路五段250巷2號, 105054",
+    "location": {
+     "x": 121.566139598617,
+     "y": 25.050673389102
+    },
+    "score": 99.09,
+    "attributes": {
+     "Score": 99.09,
+     "Match_addr": "台北市松山區南京東路五段250巷2號, 105054",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.565139598617,
+     "ymin": 25.049673389102,
+     "xmax": 121.567139598617,
+     "ymax": 25.051673389102
+    }
+   },
+   {
+    "address": "台北市松山區新聚里南京東路五段250巷5號, 10568",
+    "location": {
+     "x": 121.565879183619,
+     "y": 25.050206792099
+    },
+    "score": 95.4,
+    "attributes": {
+     "Score": 95.4,
+     "Match_addr": "台北市松山區新聚里南京東路五段250巷5號, 10568",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.564879183619,
+     "ymin": 25.049206792099,
+     "xmax": 121.566879183619,
+     "ymax": 25.051206792099
+    }
+   }
+  ]
+ },
+ {
+  "name": "貓下去敦北俱樂部",
+  "address": "台北市松山區敦化北路 218 號",
+  "candidates": [
+   {
+    "address": "台北市松山區民有里敦化北路218號, 10546",
+    "location": {
+     "x": 121.548830057284,
+     "y": 25.058456093566
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區民有里敦化北路218號, 10546",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.547830057284,
+     "ymin": 25.057456093566,
+     "xmax": 121.549830057284,
+     "ymax": 25.059456093566
+    }
+   }
+  ]
+ },
+ {
+  "name": "老撈麻辣鍋",
+  "address": "台北市松山區敦化北路 4 巷 53 號",
+  "candidates": [
+   {
+    "address": "台北市松山區中正里敦化北路4巷53號, 10551",
+    "location": {
+     "x": 121.54456609932,
+     "y": 25.050124900905
+    },
+    "score": 100,
+    "attributes": {
+     "Score": 100,
+     "Match_addr": "台北市松山區中正里敦化北路4巷53號, 10551",
+     "Addr_type": "PointAddress",
+     "District": "松山區",
+     "City": "台北市",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.54356609932,
+     "ymin": 25.049124900905,
+     "xmax": 121.54556609932,
+     "ymax": 25.051124900905
+    }
+   },
+   {
+    "address": "台北市松山區敦化北路4號, 105",
+    "location": {
+     "x": 121.548625978825,
+     "y": 25.049966375026
+    },
+    "score": 97.33,
+    "attributes": {
+     "Score": 97.33,
+     "Match_addr": "台北市松山區敦化北路4號, 105",
+     "Addr_type": "StreetAddress",
+     "District": "",
+     "City": "松山區",
+     "Subregion": "",
+     "Region": "台北市"
+    },
+    "extent": {
+     "xmin": 121.547625978825,
+     "ymin": 25.048966375026,
+     "xmax": 121.549625978825,
+     "ymax": 25.050966375026
+    }
+   }
+  ]
+ }
+]
