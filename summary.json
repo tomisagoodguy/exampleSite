@@ -1,0 +1,15 @@
+{
+ "shops": 3273,
+ "no_coords": 1,
+ "by_list": {
+  "plate500": 1055,
+  "michelin": 288,
+  "sweet500": 623,
+  "jensen": 42,
+  "bib": 146,
+  "bowl500": 1534
+ },
+ "multi_list": 359,
+ "entries": 4856,
+ "address_fixed": 11
+}
