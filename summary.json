@@ -1,0 +1,23 @@
+{
+ "jensen": {
+  "error": "Page.goto: Timeout 90000ms exceeded.\nCall log:\n  - navigating to \"https://www.jacksu.tw/tool/life/jensen-huang-food-map\", waiting until \"networkidle\"\n"
+ },
+ "michelin": {
+  "error": "Locator.click: Error: strict mode violation: get_by_role(\"tab\", name=\"全部\") resolved to 3 elements:\n    1) <button role=\"tab\" type=\"button\" aria-selected=\"false\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵    …>…</button> aka get_by_role(\"tab\", name=\"全部\").first\n    2) <button role=\"tab\" type=\"button\" aria-selected=\"true\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵     …>全部</button> aka get_by_role(\"tab\", name=\"全部\").nth(1)\n    3) <button role=\"tab\" type=\"button\" aria-selected=\"true\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵     …>全部</button> aka get_by_role(\"tab\", name=\"全部\").nth(2)\n\nCall log:\n  - waiting for get_by_role(\"tab\", name=\"全部\")\n"
+ },
+ "bib": {
+  "error": "Locator.click: Error: strict mode violation: get_by_role(\"tab\", name=\"全部\") resolved to 3 elements:\n    1) <button role=\"tab\" type=\"button\" aria-selected=\"false\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵    …>…</button> aka get_by_role(\"tab\", name=\"全部\").first\n    2) <button role=\"tab\" type=\"button\" aria-selected=\"true\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵     …>全部</button> aka get_by_role(\"tab\", name=\"全部\").nth(1)\n    3) <button role=\"tab\" type=\"button\" aria-selected=\"true\" class=\"↵                  text-xs px-2 py-1.5↵                  rounded-[4px]↵                  flex items-center whitespace-nowrap tabular-nums font-medium↵                  relative z-10↵                  transition-[color] duration-150 motion-reduce:transition-none↵                  cursor-pointer↵                  focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-500↵                  ↵     …>全部</button> aka get_by_role(\"tab\", name=\"全部\").nth(2)\n\nCall log:\n  - waiting for get_by_role(\"tab\", name=\"全部\")\n"
+ },
+ "plate500": {
+  "error": "Page.goto: Timeout 90000ms exceeded.\nCall log:\n  - navigating to \"https://www.jacksu.tw/tool/life/tw-500-plate\", waiting until \"networkidle\"\n"
+ },
+ "bowl500": {
+  "error": "Page.goto: Timeout 90000ms exceeded.\nCall log:\n  - navigating to \"https://www.jacksu.tw/tool/life/tw-500-bowl\", waiting until \"networkidle\"\n"
+ },
+ "sweet500": {
+  "error": "Page.goto: Timeout 90000ms exceeded.\nCall log:\n  - navigating to \"https://www.jacksu.tw/tool/life/tw-500-sweet\", waiting until \"networkidle\"\n"
+ },
+ "mymaps": {
+  "bytes": 628593
+ }
+}
