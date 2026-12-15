@@ -70,3 +70,56 @@ Deno.test('我的收藏：LINE daily.ts 與網頁用的是 saved.ts 同一支 sa
     ]
   );
 });
+
+Deno.test('公帳：自己付沒核對不影響餘額，餘額與本月分類小計用 ledger-rules.ts 同一份', async () => {
+  const { balanceThrough, potEffect, spendByCategory, sumAmount, expensesIn } = await import('./ledger-rules.ts');
+  const rows = [
+    { kind: 'deposit', amount: 5000, method: 'transfer', checked: false, spent_on: '2026-12-01', category: null },
+    { kind: 'expense', amount: 300, method: 'card', checked: false, spent_on: '2026-12-02', category: 'food' },
+    { kind: 'expense', amount: 200, method: 'own', checked: false, spent_on: '2026-12-03', category: 'food' },
+    { kind: 'expense', amount: 100, method: 'own', checked: true, spent_on: '2026-12-04', category: 'fun' },
+    { kind: 'expense', amount: 999, method: 'card', checked: false, spent_on: '2026-12-20', category: 'fun' },
+  ];
+  assert.equal(potEffect(rows[2]), 0);
+  assert.equal(potEffect(rows[3]), -100);
+  assert.equal(balanceThrough(rows, '2026-12-15'), 4600);
+  assert.equal(sumAmount(expensesIn(rows, '2026-12')), 1599);
+  assert.deepEqual(spendByCategory(rows, '2026-12'), [
+    { key: 'fun', amount: 1099 },
+    { key: 'food', amount: 500 },
+  ]);
+});
+
+Deno.test('下雨：特報也算，LINE suggest.ts 與網頁用 weather-rules.ts 同一支 isWet', async () => {
+  const rules = await import('./weather-rules.ts');
+  const suggest = await import('./suggest.ts');
+  assert.equal(suggest.isWet, rules.isWet);
+  assert.equal(rules.isWet({ rainChance: 60, rainMm: 0 }), true);
+  assert.equal(rules.isWet({ rainChance: 30, rainMm: 2.5 }), true);
+  assert.equal(rules.isWet({ rainChance: 30, rainMm: 0, alerts: ['豪雨特報'] }), true);
+  assert.equal(rules.isWet({ rainChance: 30, rainMm: 0, alerts: ['低溫特報'] }), false);
+});
+
+Deno.test('節慶推薦期間：開始前 lead_days 天到結束日', async () => {
+  const { occasionActiveOn, occasionBadgeText } = await import('./ranking.ts');
+  const xmas = { key: 'xmas', label: '聖誕', emoji: '🎄', kind: 'festival' as const, start_date: '2026-12-20', end_date: '2026-12-25', lead_days: 7 };
+  assert.equal(occasionActiveOn(xmas, '2026-12-12'), false);
+  assert.equal(occasionActiveOn(xmas, '2026-12-13'), true);
+  assert.equal(occasionActiveOn(xmas, '2026-12-25'), true);
+  assert.equal(occasionActiveOn(xmas, '2026-12-26'), false);
+  assert.equal(occasionBadgeText(xmas), '🎄 聖誕限定');
+});
+
+Deno.test('網頁小幫手：LINE 卡片轉成文字＋按鈕，不收的按鈕拿掉', async () => {
+  const { toWebReply } = await import('./webview.ts');
+  const { goMenu } = await import('./cards.ts');
+  const onlyRandom = { text: (t: string) => t === '明天隨便挑', data: () => false };
+  const menu = toWebReply(goMenu(), [{ type: 'action', action: { type: 'location', label: '📍 分享目前位置' } }], onlyRandom);
+  assert.ok(menu.text.startsWith('🗺️ 想去哪玩？'));
+  assert.deepEqual(menu.buttons, [
+    { label: '🎲 明天隨便挑', text: '明天隨便挑' },
+    { label: '📍 分享目前位置', location: true },
+  ]);
+  const plain = toWebReply({ type: 'text', text: '你好' }, [{ type: 'action', action: { type: 'uri', label: 'x', uri: 'javascript:alert(1)' } }], onlyRandom);
+  assert.deepEqual(plain, { text: '你好', buttons: [] });
+});
