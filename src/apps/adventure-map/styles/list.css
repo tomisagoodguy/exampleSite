@@ -564,6 +564,90 @@
   color: var(--adv-muted);
 }
 
+/* 行程最上面：雨天換過、出發前檢查、這週末投票（plancheck.ts） */
+.adv-plancheck {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.adv-plancheck__block {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-plancheck__block.is-rainy {
+  border-color: var(--adv-ink);
+  border-style: dashed;
+}
+
+.adv-plancheck__block p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.adv-plancheck__title {
+  font-family: var(--adv-font);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.adv-plancheck__toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-plancheck__body {
+  display: grid;
+  gap: 6px;
+}
+
+.adv-plancheck__body[hidden] {
+  display: none;
+}
+
+.adv-plancheck__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.adv-plancheck__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-plancheck .adv-plancheck__soft {
+  font-size: 0.78rem;
+  color: var(--adv-muted);
+}
+
+.adv-plancheck__msg {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.86rem;
+}
+
+.adv-plancheck .adv-occ-guide.is-picked {
+  border-color: var(--adv-ink);
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
 /* 提案中／行程最下方的一鍵退回：小字連結，不做成按鈕 */
 .adv-bulk-bar {
   display: flex;
@@ -5090,4 +5174,72 @@ button.adv-ach-place small {
 .adv-ff-listlink a {
   color: var(--adv-ink);
   text-decoration: underline;
+}
+
+/* 懶人包分頁的「🤖 小幫手」（helper.ts renderHelperCard，動態載入；文字由 LINE bot /web-text 回，跟 LINE 一樣） */
+.adv-helper-mount[hidden] {
+  display: none;
+}
+
+.adv-helper {
+  display: grid;
+  gap: 8px;
+  margin: 0 2px 12px;
+  padding: 12px 14px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-helper__head {
+  font-family: var(--adv-font);
+  font-size: 1rem;
+  color: var(--adv-ink);
+}
+
+.adv-helper__sub {
+  margin-left: 8px;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.adv-helper__btns,
+.adv-helper__recall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-helper__input {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-size: 16px;
+}
+
+.adv-helper__out {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 2px dashed var(--adv-ink);
+  border-radius: var(--adv-r);
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  color: var(--adv-ink);
+}
+
+.adv-helper__out a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.adv-helper__wait {
+  margin: 0;
+  opacity: 0.7;
 }

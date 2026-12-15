@@ -6,7 +6,7 @@ import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
 import { aqiLevel } from './aqi.ts';
 import { tdxConfigured } from './tdx.ts';
-import { dryText, encodeSwap, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
+import { dryText, encodeKeep, encodeSwap, encodeUndo, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
 import {
   isDone,
   isLocated,
@@ -27,6 +27,7 @@ import {
   type SuggestWhen,
 } from './suggest.ts';
 import type { LightUpView } from './lightup.ts';
+import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 
 /**
@@ -339,8 +340,12 @@ export const dailyMessage = (plan: Plan, logId?: number): Message => ({
   contents: planBubble(plan, [], DAILY_WHY, 'giga', 'wknd', logId, true),
 });
 
-/** 兩人都按了 ❤️ 或 📌 同一條：像配對成功，問要不要這週末就去（按「這週末就去」記成選了這條） */
-export function matchMessage(m: { title: string; guide: number; partner: string; date: string }): Message {
+/**
+ * 兩人都按了 ❤️ 或 📌 同一條：像配對成功，問要不要這週末就去（按「這週末就去」記成選了這條）。
+ * 私訊給 partner（對方名字）；推到兩人群組時給 pair（兩個人的名字），只推一則
+ */
+export function matchMessage(m: { title: string; guide: number; partner?: string; pair?: [string, string]; date: string }): Message {
+  const who = m.pair ? `${m.pair[0]}和${m.pair[1]}都想去這條` : `${m.partner ?? '對方'}也想去這條`;
   return {
     type: 'flex',
     altText: clip(`💞 你們都想去：${m.title}`, ALT_MAX),
@@ -348,7 +353,7 @@ export function matchMessage(m: { title: string; guide: number; partner: string;
       [
         text('💞 你們都想去', { weight: 'bold', size: 'lg', color: C.coral }),
         text(m.title, { weight: 'bold', size: 'xl', margin: 'md' }),
-        text(`${m.partner}也想去這條，要不要 ${dayText(m.date)}就去？`, { color: C.soft, margin: 'md' }),
+        text(`${who}，要不要 ${dayText(m.date)}就去？`, { color: C.soft, margin: 'md' }),
       ],
       [
         button('👍 這週末就去', { s: 'take', g: m.guide, d: m.date }, C.green),
@@ -1079,14 +1084,22 @@ export function lightUpMessage(view: LightUpView): Message {
 /** 雨天卡片只列 B 計畫前幾站，卡片保持精簡 */
 const B_STOPS_MAX = 5;
 
+/** 雨天卡的說法：前一晚（明天）或當天早上（今天）；swapId 有值＝早上已經自動換成 B 計畫 */
+export interface RainCardOptions {
+  when?: '明天' | '今天';
+  swapIds?: Map<string, number>;
+}
+
 /** 一張雨天卡：會下雨多少、原本要去哪、雨停時段、要帶什麼、B 計畫的站、換不換的按鈕 */
-function rainBubble(r: RainCheck, size: string): Flex {
+function rainBubble(r: RainCheck, size: string, opts: RainCardOptions = {}): Flex {
   const { plan, forecast, dry, b, hours } = r;
   const w = forecast!.day;
   const { date } = plan;
+  const when = opts.when ?? '明天';
+  const swapId = opts.swapIds?.get(plan.key);
   const wind = w.gust >= 50 ? '・風很大' : w.gust >= 35 ? '・有點風' : '';
   const body: Flex[] = [
-    text(`☔ 明天 ${w.rainChance}% 會下雨，B 計畫在這`, { weight: 'bold', size: 'lg' }),
+    text(swapId != null ? `☔ ${when} ${w.rainChance}% 會下雨，已換成室內版` : `☔ ${when} ${w.rainChance}% 會下雨，B 計畫在這`, { weight: 'bold', size: 'lg' }),
     text(`原本：${plan.title}（${dayText(date)}・${plan.source === 'itinerary' ? '行程' : '推薦路線'}）`, { color: C.soft, margin: 'sm' }),
     note(`🌧 ${plan.anchorLabel}一帶 9–18 點\n降雨 ${w.rainChance}%・約 ${Math.round(w.rainMm * 10) / 10} mm・體感 ${w.feelsMin}–${w.feelsMax}°C${wind}`),
     text(dryText(dry, plan.outdoor[0]?.name), { margin: 'md' }),
@@ -1103,14 +1116,14 @@ function rainBubble(r: RainCheck, size: string): Flex {
     const last = g.stops.map((s) => s.place).filter(isLocated).at(-1);
     if (last) eatAt = last;
     body.push(
-      text(`🏠 B 計畫：${g.title}`, { weight: 'bold', size: 'lg', margin: 'lg' }),
+      text(`🏠 ${swapId != null ? '換成' : 'B 計畫'}：${g.title}`, { weight: 'bold', size: 'lg', margin: 'lg' }),
       text(`${DURATION_TEXT[g.duration] ?? '一日'}・離原行程約 ${Math.max(1, Math.round(c.km))} 公里・室內 ${indoor}／${linked.length} 站`, { color: C.soft, margin: 'sm' }),
       ...(c.wish.length ? [note(`📝 有你們想做清單的：${c.wish.join('、')}`, C.green)] : []),
       ...g.stops.slice(0, B_STOPS_MAX).map((s, i) => stopRow(s, i, date, hours)),
       ...(g.stops.length > B_STOPS_MAX ? [text(`…還有 ${g.stops.length - B_STOPS_MAX} 站，按「📖 詳細」看全部`, { size: 'xs', color: C.soft, margin: 'sm' })] : []),
     );
   } else if (b?.kind === 'places') {
-    body.push(text('🏠 B 計畫：附近的室內好去處', { weight: 'bold', size: 'lg', margin: 'lg' }));
+    body.push(text(`🏠 ${swapId != null ? '換成' : 'B 計畫'}：附近的室內好去處`, { weight: 'bold', size: 'lg', margin: 'lg' }));
     for (const { place, km } of b.places) {
       const open = openText(place, date, hours, null);
       body.push(mapRow([
@@ -1130,8 +1143,12 @@ function rainBubble(r: RainCheck, size: string): Flex {
     s: 'eat', c: 'cafe', p: [Number(eatAt.lat.toFixed(5)), Number(eatAt.lng.toFixed(5))], n: clip(eatAt.name, NAME_MAX), d: date, o: 0,
   }, C.sky);
   const buttons = [
-    ...(swap ? [rawPostbackButton('📅 換成 B 計畫', encodeSwap(swap), C.yellow)] : []),
-    rawPostbackButton('☀️ 照原計畫', `rb:k:${w.rainChance}`, C.sky),
+    ...(swapId != null
+      ? [rawPostbackButton('↩️ 換回原計畫', encodeUndo(swapId), C.sky)]
+      : [
+          ...(swap ? [rawPostbackButton('📅 換成 B 計畫', encodeSwap(swap), C.yellow)] : []),
+          rawPostbackButton('☀️ 照原計畫', encodeKeep(w.rainChance, date, plan.key), C.sky),
+        ]),
     eat,
     b?.kind === 'guide' ? button('📖 詳細', { s: 'info', g: b.candidate.guide.id }, C.sky) : sayButton('☔ 室內的', '室內的'),
   ];
@@ -1139,16 +1156,23 @@ function rainBubble(r: RainCheck, size: string): Flex {
 }
 
 /** 會下雨又戶外為主的計畫才出卡片；一個計畫一張，多個左右滑。沒有就回 null */
-export function rainPlanMessage(checks: RainCheck[]): Message | null {
+export function rainPlanMessage(checks: RainCheck[], opts: RainCardOptions = {}): Message | null {
   const wet = checks.filter((r) => needsPlanB(r)).slice(0, CAROUSEL_MAX);
   if (!wet.length) return null;
   const top = Math.max(...wet.map((r) => r.forecast!.day.rainChance));
+  const when = opts.when ?? '明天';
+  const swapped = wet.find((r) => opts.swapIds?.has(r.plan.key));
   return {
     type: 'flex',
-    altText: clip(`☔ 明天 ${top}% 會下雨，「${wet[0].plan.title}」的 B 計畫在這`, ALT_MAX),
+    altText: clip(
+      swapped
+        ? `☔ ${when} ${top}% 會下雨，「${swapped.plan.title}」已換成室內版，不想換按「↩️ 換回原計畫」`
+        : `☔ ${when} ${top}% 會下雨，「${wet[0].plan.title}」的 B 計畫在這`,
+      ALT_MAX,
+    ),
     contents: wet.length === 1
-      ? rainBubble(wet[0], 'giga')
-      : { type: 'carousel', contents: wet.map((r) => rainBubble(r, 'mega')) },
+      ? rainBubble(wet[0], 'giga', opts)
+      : { type: 'carousel', contents: wet.map((r) => rainBubble(r, 'mega', opts)) },
   };
 }
 
@@ -1162,4 +1186,47 @@ export function rainStatusText(checks: RainCheck[], date: string): string {
     return `${icon} 「${plan.title}」降雨 ${w.rainChance}%・體感 ${w.feelsMin}–${w.feelsMax}°C，照原計畫沒問題${w.rainChance >= 30 ? '，帶把傘以防萬一' : ''}`;
   });
   return [`明天 ${dayText(date)}`, ...lines].join('\n');
+}
+
+// ───────────────────────── 🗳️ 意見不同時投票 ─────────────────────────
+
+/** 投票卡：兩條各自是誰最想去、兩顆投票鈕、各自的 📖 詳細；決定了就只剩結果 */
+export function voteMessage(v: VoteState, nameOf: NameOf, me: string | null): Message {
+  const mine = me ? v.votes[me] : undefined;
+  const option = (c: 'a' | 'b'): Flex[] => {
+    const by = optionBy(v, c);
+    const picked = Object.entries(v.votes).filter(([, x]) => x === c).map(([p]) => p);
+    return [
+      text(`${c === 'a' ? '🅰️' : '🅱️'} ${optionTitle(v, c)}`, { weight: 'bold', size: 'md', margin: 'lg' }),
+      text([by ? `${nameOf(by)}最想去` : '', v.status === 'decided' && picked.length ? `${picked.map(nameOf).join('、')}選這條` : '']
+        .filter(Boolean).join('・') || ' ', { color: C.soft, size: 'xs', margin: 'xs' }),
+      row([
+        ...(v.status === 'open'
+          ? [rawPostbackButton(mine === c ? '✅ 已選這條' : '🗳️ 選這條', encodeVote(v.id, c), mine === c ? C.green : C.yellow)]
+          : []),
+        button('📖 詳細', { s: 'info', g: c === 'a' ? v.option_a : v.option_b }, C.sky),
+      ], { spacing: 'sm', margin: 'sm' }),
+    ];
+  };
+  const body: Flex[] = v.status === 'decided'
+    ? [
+        text('🗳️ 投票結果', { weight: 'bold', size: 'lg' }),
+        text(resultText(v, nameOf), { margin: 'md' }),
+      ]
+    : [
+        text(`🗳️ ${dayText(v.target_date)} 去哪？`, { weight: 'bold', size: 'lg' }),
+        text('你們最近想去的不一樣，各選一條', { color: C.soft, margin: 'sm' }),
+        ...option('a'),
+        line,
+        ...option('b'),
+        note(`${ruleText(v, nameOf)}\n${waitingText(v, nameOf)}${mine ? '（改主意可以再按另一條）' : ''}`),
+      ];
+  const buttons = v.status === 'decided' && v.winner != null
+    ? [button('📖 看這條', { s: 'info', g: v.winner }, C.yellow), sayButton('🌙 出發前檢查', '出發前檢查', C.sky)]
+    : [sayButton('🔄 看最新票數', '投票', C.sky)];
+  return {
+    type: 'flex',
+    altText: clip(v.status === 'decided' ? resultText(v, nameOf).replace('\n', '，') : `🗳️ ${dayText(v.target_date)} 去哪？「${v.a_title}」還是「${v.b_title}」`, ALT_MAX),
+    contents: bubble(body, buttons, 'mega'),
+  };
 }

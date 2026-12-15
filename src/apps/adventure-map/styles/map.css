@@ -2015,3 +2015,81 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-photo-viewer__nav { top: 50%; transform: translateY(-50%); }
 .adv-photo-viewer__nav--prev { left: 12px; }
 .adv-photo-viewer__nav--next { right: 12px; }
+
+/* ─── 快速工具：🔗 貼連結收藏、📍 附近有什麼、📷 照片打卡（和 LINE bot 同一套） ─── */
+.adv-hero__tools {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 420px;
+  margin-top: 10px;
+}
+
+.adv-hero__tool {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: var(--adv-card);
+  border: 2px solid var(--adv-ink);
+  color: var(--adv-on-flat);
+  font-family: var(--adv-font);
+  font-size: 0.88rem;
+  cursor: pointer;
+  box-shadow: var(--adv-shadow);
+}
+
+.adv-hero__tool:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--adv-drop);
+}
+
+@media (min-width: 900px) {
+  .adv-hero .adv-hero__tools {
+    order: 1;
+    margin: 0;
+    flex-wrap: nowrap;
+    max-width: none;
+  }
+}
+
+.adv-lt-hint {
+  margin: 8px 0;
+  color: var(--adv-ink-soft, inherit);
+  font-size: 0.92rem;
+}
+
+.adv-lt-result h4 {
+  margin: 14px 0 6px;
+}
+
+.adv-lt-result ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.adv-lt-result li {
+  margin: 4px 0;
+}
+
+.adv-lt-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--adv-card);
+  border: 2px solid var(--adv-ink);
+  color: var(--adv-on-flat);
+  font-family: var(--adv-font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-lt-badges {
+  font-size: 0.85rem;
+}

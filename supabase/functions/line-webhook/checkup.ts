@@ -67,8 +67,8 @@ const WAIT_LONG = 30;
 const FORECAST_DAYS = 14;
 
 /** 有營業時間的分類才查；公園步道風景查了多半沒有，只會多一堆「沒驗證」 */
-const HOURS_CATEGORIES = new Set(['food', 'cafe', 'shop', 'museum', 'diy']);
-const STALE_TEXT: Record<string, string> = { closed: '網站標記可能已歇業', paused: '網站標記暫停營業', ended: '網站標記活動已結束' };
+export const HOURS_CATEGORIES = new Set(['food', 'cafe', 'shop', 'museum', 'diy']);
+export const STALE_TEXT: Record<string, string> = { closed: '網站標記可能已歇業', paused: '網站標記暫停營業', ended: '網站標記活動已結束' };
 
 const located = (p: CheckPlace): p is CheckPlace & LatLng => p.lat != null && p.lng != null;
 const isOutdoor = (p: CheckPlace) => p.is_indoor !== true;

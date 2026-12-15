@@ -28,6 +28,7 @@ import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
+import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
 
 /**
  * 依實際出現在資料中的分類，動態產生篩選 chips
@@ -903,8 +904,13 @@ export function setGuideTaste(ranks: ReadonlyMap<number, GuideRank> | null): voi
 
 /** 懶人包 id → 收藏的人（LINE「我的收藏」同一份）；卡片標 📌 */
 let guideSaved: ReadonlyMap<number, ReadonlySet<string>> = new Map();
-export function setGuideSaved(saved: ReadonlyMap<number, ReadonlySet<string>>): void {
+/** 「📌 我的收藏」：LINE「我的收藏」同一套 savedPicks 排出來的順序（自己的在前） */
+let guidePicks: readonly WeeklyPick[] = [];
+let guideSavedOnly = false;
+export function setGuideSaved(saved: ReadonlyMap<number, ReadonlySet<string>>, picks: readonly WeeklyPick[] = []): void {
   guideSaved = saved;
+  guidePicks = picks;
+  if (!picks.length) guideSavedOnly = false;
 }
 
 function guideSavedBadge(guide: Guide): string {
@@ -1175,6 +1181,9 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     ...(guideRanks
       ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="跟 LINE「去哪玩」同一套排序（想做清單、節慶、兩人口味、省錢月、去過、距離）；關掉就是新加入的排最前面">💞 適合我們</button>`]
       : []),
+    ...(guidePicks.length
+      ? [`<button class="adv-guide-season ${guideSavedOnly ? 'is-active' : ''}" data-guide-saved aria-pressed="${guideSavedOnly}" title="跟 LINE「我的收藏」同一份：你收藏的在前，再來是對方收藏的">📌 我的收藏<span class="adv-guide-season-count">${guidePicks.length}</span></button>`]
+      : []),
     sep,
     ...(Object.entries(SEASON_LABEL) as [Season, string][]).map(([v, l]) => chip('season', v, l)),
     chip('season', 'anytime', '全年皆宜'),
@@ -1188,6 +1197,10 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
   bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
     guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
+    onChange(current);
+  });
+  bar.querySelector('[data-guide-saved]')?.addEventListener('click', () => {
+    guideSavedOnly = !guideSavedOnly;
     onChange(current);
   });
   bar.querySelector('[data-guide-map]')?.addEventListener('click', () => {
@@ -1231,8 +1244,10 @@ export function renderGuides(
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
   // 有喜好線索時依「適合我們」排，同分維持原順序；否則（或關掉時）新加入的排最前面，其餘維持原順序
   const ranks = guideRanks;
-  const guides =
-    ranks && guideSortMode === 'taste'
+  const byId = new Map(searchedGuides.map((g) => [g.id, g]));
+  const guides = guideSavedOnly
+    ? guidePicks.flatMap((p) => byId.get(p.guide) ?? [])
+    : ranks && guideSortMode === 'taste'
       ? sortByTaste(shown, (g) => ranks.get(g.id)?.score ?? 0)
       : [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
 
@@ -2144,9 +2159,10 @@ export function openProposeModal(
   });
 }
 
-export function openMarkDoneModal(title = '標記已去過'): Promise<{ visitDate: string; note: string } | null> {
+export function openMarkDoneModal(title = '標記已去過', date?: string): Promise<{ visitDate: string; note: string } | null> {
   return new Promise((resolve) => {
-    const today = new Date().toISOString().slice(0, 10);
+    // 照片打卡會帶照片的拍攝日
+    const today = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
     const { root, close } = openModal(`
       <h3>${esc(title)}</h3>
       <label>去的日期</label>

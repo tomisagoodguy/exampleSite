@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, voteMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -23,7 +23,12 @@ import { LISTS, MEALS, type ListKey, type Meal } from './foodrules.ts';
 import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
-import { checkRain, decodeSwap, fetchAreaForecast, needsPlanB, rainRecipients, swapToPlanB, type RainCheck } from './rain.ts';
+import { checkRain, decodeKeep, decodeSwap, encodeSwap, decodeUndo, encodeUndo, fetchAreaForecast, keepPlan, needsPlanB, rainRecipients, recordSwap, swapToPlanB, undoSwap, type RainCheck } from './rain.ts';
+import { keptLine, runRainMorning, type MorningItem } from './rainauto.ts';
+import { runNightCheck, saveNightCheck } from './nightcheck.ts';
+import { nightCheckText, type NightCheckResult } from './nightcheck-core.ts';
+import { cancelVote, castVote, currentVote, startVote } from './vote.ts';
+import { decodeVote, resultText, startFailText, type Choice, type VoteStart, type VoteState } from './vote-core.ts';
 import { PICK_USAGE, blindFoodAt, isPickStep, pickMessage, type PickStep } from './pick.ts';
 import { accuracyReport } from './accuracy.ts';
 import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weatherTag, weeklyMessage } from './outing.ts';
@@ -39,8 +44,15 @@ import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } f
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
-import { recallPlace, recallYearAgo } from './recall.ts';
+import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
+import { extractLinks, type LinkCandidate } from './linkparse.ts';
+import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCandidate, withBadges, type Resolved } from './linkshare.ts';
+import { nearbyText } from './nearby.ts';
+import { nearbyFor } from './nearby-db.ts';
+import { photoCheckin, photoHead, readExif } from './photo-checkin.ts';
+import { GROUP_HELP, GROUP_ID_RE, GROUP_SILENT_TYPES, boundGroup, groupStatusText, setGroup } from './group.ts';
+import { imageUrl, richMenuBody } from './richmenu.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -52,12 +64,14 @@ interface LineMessage {
   address?: string;
   latitude?: number;
   longitude?: number;
+  contentProvider?: { type?: string };
+  imageSet?: { id: string; index: number; total: number };
 }
 
 interface LineEvent {
   type: string;
   replyToken?: string;
-  source?: { type?: string; userId?: string };
+  source?: { type?: string; userId?: string; groupId?: string; roomId?: string };
   message?: LineMessage;
   postback?: { data: string };
 }
@@ -68,8 +82,17 @@ interface QuickReplyItem {
     | { type: 'postback'; label: string; data: string; displayText: string }
     | { type: 'message'; label: string; text: string }
     | { type: 'uri'; label: string; uri: string }
-    | { type: 'location'; label: string };
+    | { type: 'location'; label: string }
+    | { type: 'camera'; label: string }
+    | { type: 'cameraRoll'; label: string };
 }
+
+/** 這則訊息從哪來：group 是兩人群組的 ID（私訊為 null）；群組裡只回確定有東西的，不打擾聊天 */
+interface Ctx {
+  group: string | null;
+}
+
+const DIRECT: Ctx = { group: null };
 
 interface Category {
   key: string;
@@ -207,7 +230,7 @@ async function reply(replyToken: string, text: string, items?: QuickReplyItem[])
   await replyMessage(replyToken, { type: 'text', text }, items);
 }
 
-async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[]): Promise<void> {
+async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[], before: Message[] = []): Promise<void> {
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
   if (!token) {
     console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
@@ -219,7 +242,8 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       replyToken,
-      messages: [{ ...message, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
+      // 一次最多 5 則；Quick Reply 只能掛在最後一則
+      messages: [...before.slice(0, 4), { ...message, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
     }),
   });
   if (res.ok) return;
@@ -246,6 +270,15 @@ const messageButton = (label: string, text: string): QuickReplyItem => ({
   type: 'action',
   action: { type: 'message', label, text },
 });
+
+const cameraButton: QuickReplyItem = { type: 'action', action: { type: 'camera', label: '📷 拍一張' } };
+const cameraRollButton: QuickReplyItem = { type: 'action', action: { type: 'cameraRoll', label: '🖼️ 從相簿選' } };
+
+function linkPickButton(c: LinkCandidate, url: string): QuickReplyItem {
+  const chars = Array.from(optionLabel(c));
+  const label = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : chars.join('');
+  return { type: 'action', action: { type: 'postback', label, data: JSON.stringify(pickData(c, url)), displayText: label } };
+}
 
 /**
  * 同一個 Supabase 專案還跑著別的重查詢，尖峰時連幾十筆的小表都會撞到 anon 的 3 秒 statement timeout（57014）。
@@ -431,11 +464,22 @@ async function replyTransit(db: SupabaseClient, replyToken: string, actor: strin
 
 /** 「附近名店」：只讀資料庫的美食名單，不用 Google 配額；沒有近期定位就用士林站 */
 async function replyFoodLists(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
-  const recent = await getSavedLocation(db, actor);
-  const at = recent ?? { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
-  const { text } = await listedNearText(db, at, recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站');
-  const hint = recent ? '' : '\n\n（沒有你的近期位置，先用士林站；分享位置後再打一次「附近名店」）';
-  await reply(replyToken, text + hint, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
+  const text = await foodListsText(db, actor, null, '\n\n（沒有你的近期位置，先用士林站；分享位置後再打一次「附近名店」）');
+  await reply(replyToken, text, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
+}
+
+/** 附近名店的文字：有給位置（網頁定位）用那裡，否則用 LINE 存的近期定位，都沒有就用士林站並附上 noLocationHint */
+async function foodListsText(
+  db: SupabaseClient,
+  actor: string,
+  given: { lat: number; lng: number } | null,
+  noLocationHint: string
+): Promise<string> {
+  const recent = given ? null : await getSavedLocation(db, actor);
+  const at = given ? { ...given, label: '你' } : recent ?? { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
+  const label = given ? '你' : recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站';
+  const { text } = await listedNearText(db, at, label);
+  return given || recent ? text : text + noLocationHint;
 }
 
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string, meal?: Meal): Promise<void> {
@@ -607,6 +651,16 @@ async function handleMidFood(
 }
 
 /** 收到 LINE 位置訊息：存成近期定位；若有 5 分鐘內待找意圖（找吃的／盲抽／兩人中間）直接接續 */
+/** 📍 附近有什麼：已有清單、名單美食、懶人包；讀失敗就只回原本的找吃的選單 */
+async function nearbyMessage(db: SupabaseClient, at: { lat: number; lng: number }, label: string): Promise<Message | null> {
+  try {
+    return { type: 'text', text: nearbyText(label, await nearbyFor(db, at)) };
+  } catch (err) {
+    console.error('[line-webhook] 附近有什麼讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return null;
+  }
+}
+
 async function onLocation(replyToken: string, actor: string, msg: LineMessage): Promise<void> {
   if (!isValidCoord(msg.latitude, msg.longitude)) return;
   const lat = roundCoord(msg.latitude!);
@@ -642,10 +696,88 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
     return;
   }
 
-  await replyMessage(replyToken, foodMenu({ p: [lat, lng], n: label, ...(pending?.meal ? { m: pending.meal } : {}) }), [
-    locationButton('📍 換個位置'),
-    messageButton('🤝 找兩人中間', '約中間'),
-  ]);
+  // 沒有待找的吃的：先回這附近有什麼（清單、名單美食、懶人包），再附原本的找吃的選單
+  const near = await nearbyMessage(db, { lat, lng }, label);
+  await replyMessage(
+    replyToken,
+    foodMenu({ p: [lat, lng], n: label, ...(pending?.meal ? { m: pending.meal } : {}) }),
+    [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')],
+    near ? [near] : [],
+  );
+}
+
+/** 「附近有什麼」：清掉待找的吃的，請對方分享位置（分享後 onLocation 會回附近清單） */
+async function askNearby(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  await setPendingFood(db, actor, null);
+  const recent = await getSavedLocation(db, actor);
+  if (recent) {
+    const near = await nearbyMessage(db, recent, recent.label);
+    if (near && near.type === 'text') {
+      await reply(replyToken, `${near.text}\n\n（用的是你 30 分鐘內分享的位置，換地方就再分享一次）`, [
+        locationButton('📍 更新目前位置'),
+        messageButton('🍴 找吃的', '找吃的'),
+      ]);
+      return;
+    }
+  }
+  await reply(replyToken, '📍 你現在在哪？分享位置後，我列出附近的想做清單、名單美食和懶人包', [locationButton('📍 分享目前位置')]);
+}
+
+/** 轉傳連結：Google 地圖、IG、部落格 → 找到地點就存成提案並 ❤️，配對美食名單；不確定就列候選 */
+async function onLink(db: SupabaseClient, replyToken: string, actor: string, text: string, ctx: Ctx): Promise<boolean> {
+  const links = extractLinks(text, 1);
+  if (!links.length) return false;
+  const res: Resolved = await resolveLink(db, links[0]);
+  if (res.sure) {
+    const saved = await saveCandidate(db, passphrase(), actor, res.sure, res.link.url, 'LINE');
+    await reply(replyToken, saved.text, [WISH_LIST_BUTTON, messageButton('📍 附近有什麼', '附近有什麼')]);
+    return true;
+  }
+  if (res.options.length) {
+    const head = res.title ? `🔗 「${Array.from(res.title).slice(0, 30).join('')}」` : '🔗 這個連結';
+    await reply(replyToken, `${head}可能是這幾個，要收藏哪一個？`, res.options.map((c) => linkPickButton(c, res.link.url)));
+    return true;
+  }
+  // 群組裡大家常丟連結聊天，認不出來就不出聲
+  if (ctx.group) return true;
+  await reply(replyToken, `🔗 ${res.failure ?? '認不出這個連結在講哪裡'}\n也可以直接打「想去 地點名稱」收藏`);
+  return true;
+}
+
+async function onImage(replyToken: string, actor: string, msg: LineMessage, ctx: Ctx): Promise<void> {
+  // 一次傳多張只看第一張，避免連回好幾則
+  if (msg.imageSet && msg.imageSet.index !== 1) return;
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  const db = dbFor(actor);
+  const head = token && (msg.contentProvider?.type ?? 'line') === 'line' ? await photoHead(msg.id, token) : null;
+  const info = head ? readExif(head) : null;
+  const res = await photoCheckin(db, passphrase(), actor, info, todayInTaipei());
+  // 群組裡大家會傳一般照片，認不出地點就不出聲
+  if (ctx.group && !res.found) return;
+  await replyWish(replyToken, res.reply);
+}
+
+async function onGroupCommand(db: SupabaseClient, replyToken: string, actor: string, type: string, ctx: Ctx): Promise<void> {
+  try {
+    if (type === 'group_status') {
+      await reply(replyToken, groupStatusText(await boundGroup(db), ctx.group));
+      return;
+    }
+    if (type === 'group_bind') {
+      if (!ctx.group || !GROUP_ID_RE.test(ctx.group)) {
+        await reply(replyToken, '先把我加進你們兩人的 LINE 群組，在群組裡打「綁定群組」');
+        return;
+      }
+      await setGroup(db, passphrase(), actor, ctx.group);
+      await reply(replyToken, '✅ 綁好了！之後兩個人都想去的路線（💞 你們都想去）會推到這個群組\n要改回私訊就打「解除群組」');
+      return;
+    }
+    await setGroup(db, passphrase(), actor, null);
+    await reply(replyToken, '已解除群組，💞 你們都想去改回各自私訊');
+  } catch (err) {
+    console.error('[line-webhook] 群組設定失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '群組設定沒有成功，等一下再試一次');
+  }
 }
 
 /** 手動打「明天會下雨嗎」／「B計畫」：當場檢查明天排好的出遊，只回給傳訊息的人，不記推播紀錄 */
@@ -669,20 +801,157 @@ async function replyRainCheck(db: SupabaseClient, replyToken: string): Promise<v
   await reply(replyToken, text, ideas);
 }
 
-/** 雨天卡片的按鈕：rb:k 照原計畫、rb:s 換成 B 計畫（rain.ts swapToPlanB） */
+const rawButton = (label: string, data: string): QuickReplyItem => {
+  const chars = Array.from(label);
+  const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
+  return { type: 'action', action: { type: 'postback', label: short, data, displayText: short } };
+};
+
+/** 雨天卡片的按鈕：rb:k 照原計畫（記下來，當天早上不自動換）、rb:s 換成 B 計畫、rb:u 換回原計畫（rain.ts） */
 async function onRainPostback(replyToken: string, actor: string, raw: string): Promise<void> {
-  const keep = /^rb:k(?::(\d{1,3}))?$/.exec(raw);
+  const keep = decodeKeep(raw);
   if (keep) {
-    await reply(replyToken, `☀️ 好，照原計畫！${keep[1] ? `明天降雨 ${keep[1]}%，` : ''}記得帶傘，雨大就先躲進附近的店`);
+    if (keep.date && keep.plan) await keepPlan(dbFor(actor), passphrase(), keep.date, keep.plan, actor);
+    const today = keep.date != null && keep.date === todayInTaipei();
+    await reply(
+      replyToken,
+      `☀️ 好，照原計畫！${keep.chance != null ? `${today ? '今天' : '明天'}降雨 ${keep.chance}%，` : ''}記得帶傘，雨大就先躲進附近的店${keep.date && !today ? '\n早上我就不會自動換成室內版了' : ''}`,
+    );
+    return;
+  }
+  const undoId = decodeUndo(raw);
+  if (undoId != null) {
+    try {
+      await reply(replyToken, await undoSwap(dbFor(actor), passphrase(), undoId, actor));
+    } catch (err) {
+      console.error('[line-webhook] 換回原計畫失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒換回來，等一下再按一次，或到網頁行程按「↩️ 換回原計畫」');
+    }
     return;
   }
   const swap = decodeSwap(raw);
   if (!swap) return;
   try {
-    await reply(replyToken, await swapToPlanB(dbFor(actor), passphrase(), swap, todayInTaipei()), [messageButton('🍴 找吃的', '找吃的')]);
+    const db = dbFor(actor);
+    const pass = passphrase();
+    const result = await swapToPlanB(db, pass, swap, todayInTaipei());
+    const swapId = swap.plan
+      ? await recordSwap(db, pass, { date: swap.date, planKey: swap.plan, planTitle: null, rainChance: null }, result, 'line', actor)
+      : null;
+    await reply(replyToken, result.text, [
+      ...(swapId != null ? [rawButton('↩️ 換回原計畫', encodeUndo(swapId))] : []),
+      messageButton('🍴 找吃的', '找吃的'),
+    ]);
   } catch (err) {
     console.error('[line-webhook] 換成 B 計畫失敗', err instanceof Error ? err.message : JSON.stringify(err));
     await reply(replyToken, '沒換成功，等一下再按一次，或到網頁行程手動調整');
+  }
+}
+
+/** 出發前檢查要不要附 B 計畫鈕：有計畫會下雨又戶外為主 */
+const nightButtons = (r: NightCheckResult): QuickReplyItem[] => [
+  ...(r.plans.some((p) => p.weather?.needsB) ? [messageButton('☔ B計畫', 'B計畫')] : []),
+  messageButton('🩺 健檢', '健檢'),
+];
+
+/** 手動打「出發前檢查」：先看明天，明天沒排就看最近的週末；結果存起來（網頁行程看得到），只回給傳訊息的人 */
+async function replyNightCheck(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  try {
+    const now = new Date();
+    const today = todayInTaipei(now);
+    const dates = [...new Set([tomorrowDate(now), ...weekendDates(now)])].filter((d) => d > today);
+    let result: NightCheckResult | null = null;
+    for (const date of dates) {
+      result = await runNightCheck(db, date, today);
+      if (result.plans.length) break;
+    }
+    if (!result || !result.plans.length) {
+      await reply(replyToken, '明天和這週末都還沒排出遊，排好了再傳「出發前檢查」', [messageButton('🗺️ 去哪玩', '去哪玩'), messageButton('🗳️ 投票', '投票')]);
+      return;
+    }
+    await saveNightCheck(db, passphrase(), result, actor);
+    await reply(replyToken, nightCheckText(result)!, nightButtons(result));
+  } catch (err) {
+    console.error('[line-webhook] 出發前檢查失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '出發前檢查暫時跑不了，等一下再傳一次');
+  }
+}
+
+/** 推一則訊息給指定的人（名字 → LINE userId）；回傳推成功的名字 */
+async function pushToPeople(names: string[], messages: Message[]): Promise<string[]> {
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token || !names.length) return [];
+  const { targets } = lineTargets(names);
+  const sent: string[] = [];
+  for (const t of targets) {
+    try {
+      const res = await linePost(token, 'push', { to: t.userId, messages });
+      if (res.ok) sent.push(t.name);
+      else console.error('[line-webhook] 推播失敗', t.name, res.status, await res.text());
+    } catch (err) {
+      console.error('[line-webhook] 推播例外', t.name, err instanceof Error ? err.message : 'unknown');
+    }
+  }
+  return sent;
+}
+
+/** 投票的對象日期：最近的週末第一天 */
+function voteTargetDate(now = new Date()): string | null {
+  return weekendDates(now)[0] ?? weekendDates(new Date(now.getTime() + 2 * 86400_000))[0] ?? null;
+}
+
+/** 開一輪（或拿已經開著的）；新開的推給另一個人。回 [回給自己的訊息, 新開的那輪] */
+async function openVote(db: SupabaseClient, actor: string | null, date: string): Promise<{ message: Message; state: VoteState | null; created: boolean; start: VoteStart }> {
+  const res = await startVote(db, passphrase(), date, actor);
+  if (!res.ok) return { message: { type: 'text', text: startFailText(res, displayName) }, state: null, created: false, start: res };
+  const created = res.existing === false;
+  if (created) {
+    const others = res.people.filter((p) => p !== actor);
+    await Promise.all(others.map((p) => pushToPeople([p], [voteMessage(res, displayName, p)])));
+  }
+  return { message: voteMessage(res, displayName, actor), state: res, created, start: res };
+}
+
+/** 「投票」：最近的週末有開著或決定好的就給那張，沒有就開一輪 */
+async function replyVote(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  try {
+    const current = await currentVote(db, passphrase());
+    if (current) {
+      await replyMessage(replyToken, voteMessage(current, displayName, actor));
+      return;
+    }
+    const date = voteTargetDate();
+    if (!date) {
+      await reply(replyToken, '找不到可以投票的週末日期');
+      return;
+    }
+    const { message } = await openVote(db, actor, date);
+    await replyMessage(replyToken, message, [messageButton('🗺️ 去哪玩', '去哪玩')]);
+  } catch (err) {
+    console.error('[line-webhook] 投票失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '投票暫時開不了，等一下再傳一次「投票」');
+  }
+}
+
+/** 投完票：決定了就把結果推給另一個人（自己看回覆） */
+async function afterVote(state: VoteState, actor: string | null): Promise<void> {
+  if (state.status !== 'decided' || state.already) return;
+  const others = state.people.filter((p) => p !== actor);
+  await Promise.all(others.map((p) => pushToPeople([p], [voteMessage(state, displayName, p)])));
+}
+
+/** 投票卡的按鈕：vt:<id>:<a|b> */
+async function onVotePostback(replyToken: string, actor: string, raw: string): Promise<void> {
+  const vote = decodeVote(raw);
+  if (!vote) return;
+  try {
+    const state = await castVote(dbFor(actor), passphrase(), vote.id, actor, vote.choice);
+    await replyMessage(replyToken, voteMessage(state, displayName, actor));
+    await afterVote(state, actor);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 投票失敗', msg);
+    await reply(replyToken, /只有/.test(msg) ? '這輪只有你們兩個人能投' : '沒投到，等一下再按一次');
   }
 }
 
@@ -718,13 +987,17 @@ async function onText(
   replyToken: string,
   actor: string,
   messageId: string,
-  text: string
+  text: string,
+  ctx: Ctx = DIRECT
 ): Promise<void> {
   const today = todayInTaipei();
+  const db = dbFor(actor);
+  if (await onLink(db, replyToken, actor, text, ctx)) return;
   const parsed = parseText(text, today);
   if (!parsed) return;
+  // 群組裡不記帳，免得把聊天內容當成一筆
+  if (ctx.group && GROUP_SILENT_TYPES.has(parsed.type)) return;
 
-  const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'day_plan') await replyMessage(replyToken, dayPlanMessage(await planDay(db, parsed.req, actor)), [WISH_LIST_BUTTON]);
@@ -732,6 +1005,8 @@ async function onText(
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
+  if (parsed.type === 'night_check') await replyNightCheck(db, replyToken, actor);
+  if (parsed.type === 'vote') await replyVote(db, replyToken, actor);
   if (parsed.type === 'checkup') await replyReadOnly(replyToken, '行程健檢', () => checkupReply(db, parsed.date, today), [messageButton('☔ B計畫', 'B計畫')]);
   if (parsed.type === 'recall') await replyReadOnly(replyToken, '回憶', () => recallPlace(db, parsed.q), [messageButton('📔 一年前的今天', '一年前的今天')]);
   if (parsed.type === 'year_ago') await replyReadOnly(replyToken, '一年前的今天', () => recallYearAgo(db, today));
@@ -765,6 +1040,20 @@ async function onText(
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
   if (parsed.type === 'month') await replyMonth(db, replyToken, today);
   if (parsed.type === 'balance') await replyBalance(db, replyToken, today);
+  if (parsed.type === 'nearby') await askNearby(db, replyToken, actor);
+  if (parsed.type === 'checkin_ask') {
+    await reply(replyToken, '📷 傳一張在現場拍的照片，我幫你打卡（點亮台灣也會跟著亮）\n認不出地點時會列出附近或今天行程上的讓你選', [
+      cameraButton,
+      cameraRollButton,
+      locationButton('📍 先分享位置'),
+    ]);
+  }
+  if (parsed.type === 'link_help') {
+    await reply(replyToken, '🔗 在 Google 地圖、IG 或部落格按「分享」→ 選 LINE → 傳給我，就會收進想做清單\n美食名單上的店會標出來，兩個人都可以傳');
+  }
+  if (parsed.type === 'group_bind' || parsed.type === 'group_unbind' || parsed.type === 'group_status') {
+    await onGroupCommand(db, replyToken, actor, parsed.type, ctx);
+  }
 }
 
 function isExpenseStep(data: Postback): data is ExpenseStep {
@@ -779,6 +1068,10 @@ function isExpenseStep(data: Postback): data is ExpenseStep {
 async function onPostback(replyToken: string, actor: string, raw: string): Promise<void> {
   if (raw.startsWith('rb:')) {
     await onRainPostback(replyToken, actor, raw);
+    return;
+  }
+  if (raw.startsWith('vt:')) {
+    await onVotePostback(replyToken, actor, raw);
     return;
   }
   if (raw.startsWith('fb:')) {
@@ -819,7 +1112,15 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     if (res) await replyDetective(replyToken, res);
     return;
   }
-  const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
+  const parsedData: unknown = JSON.parse(raw);
+  if (isLinkPick(parsedData)) {
+    const db = dbFor(actor);
+    const [c] = await withBadges(db, [pickToCandidate(parsedData)]);
+    const saved = await saveCandidate(db, passphrase(), actor, c, parsedData.u ?? null, 'LINE');
+    await reply(replyToken, saved.text, [WISH_LIST_BUTTON]);
+    return;
+  }
+  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
     return;
@@ -895,8 +1196,28 @@ async function handleReminder(
 
 async function handleEvent(event: LineEvent, users: Record<string, string>): Promise<void> {
   const { replyToken } = event;
+  const groupId = event.source?.type === 'group' ? event.source.groupId ?? null : null;
+  // 被拉進群組：打招呼說怎麼綁定（join 事件沒有 userId）
+  if (event.type === 'join' && replyToken && groupId) {
+    await reply(replyToken, GROUP_HELP);
+    return;
+  }
+  // 被踢出綁定的群組：解除綁定，通知改回私訊
+  if (event.type === 'leave' && groupId) {
+    try {
+      const db = dbFor('LINE');
+      const bound = await boundGroup(db);
+      if (bound?.id === groupId) await setGroup(db, passphrase(), 'LINE', null);
+    } catch (err) {
+      console.error('[line-webhook] 解除群組失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    }
+    return;
+  }
   const userId = event.source?.userId;
   if (!replyToken || !userId) return;
+  // 多人聊天室（room）不支援，只認群組和私訊
+  if (event.source?.type === 'room') return;
+  const ctx: Ctx = { group: groupId };
 
   const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text?.trim() : undefined;
 
@@ -911,10 +1232,11 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   try {
     const key = reminderKey(actor, event.source?.type);
     if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
-    if (text && event.message) await onText(replyToken, actor, event.message.id, text);
+    if (text && event.message) await onText(replyToken, actor, event.message.id, text, ctx);
     if (event.type === 'message' && event.message?.type === 'location') {
       await onLocation(replyToken, actor, event.message);
     }
+    if (event.type === 'message' && event.message?.type === 'image') await onImage(replyToken, actor, event.message, ctx);
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
     console.error('[line-webhook] 處理失敗', err instanceof Error ? err.message : JSON.stringify(err));
@@ -1465,6 +1787,366 @@ async function handleRainCheck(req: Request): Promise<Response> {
   }
 }
 
+/** 共用：收件人名字 → LINE userId（不在 LINE_USER_MAP 的放 missing） */
+function lineTargets(names: string[]): { targets: { name: string; userId: string }[]; missing: string[] } {
+  const members = Object.entries(loadUsers());
+  const targets = names.flatMap((name) => {
+    const userId = members.find(([, n]) => n === name)?.[0];
+    return userId ? [{ name, userId }] : [];
+  });
+  return { targets, missing: names.filter((n) => !targets.some((t) => t.name === n)) };
+}
+
+function linePost(token: string, path: string, payload: unknown): Promise<Response> {
+  return fetch(`https://api.line.me/v2/bot/message/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(payload),
+  });
+}
+
+/** 排程端點共用的檢查：POST、secret 都設了、x-reminder-key 對；不過就回錯誤 Response */
+async function cronGate(req: Request, label: string): Promise<{ token: string; body: Record<string, unknown> } | Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error(`[line-webhook] ${label}所需的 secret 未設定`);
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+  let body: Record<string, unknown> = {};
+  try {
+    const parsed = await req.json();
+    body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    body = {};
+  }
+  return { token, body };
+}
+
+/** retry: true 時看今天這個 job 第一次有沒有成功；成功就不用再跑 */
+async function alreadyDoneToday(db: SupabaseClient, job: string, today: string): Promise<boolean> {
+  const since = new Date(`${today}T00:00:00+08:00`).toISOString();
+  const { data, error } = await db
+    .from('dating_map_job_runs')
+    .select('ok')
+    .eq('job', job)
+    .gte('ran_at', since)
+    .order('ran_at', { ascending: false })
+    .limit(1);
+  if (error) console.error('[line-webhook] 讀排程紀錄失敗', job, error.message);
+  return (data as { ok: boolean }[] | null)?.[0]?.ok === true;
+}
+
+const RAIN_MORNING_JOB = 'line-rain-morning';
+
+const morningSummary = (i: MorningItem) => ({ ...rainSummary(i.check), action: i.action, swapId: i.swapId });
+
+/**
+ * 每天 07:30（台北）由 pg_cron 呼叫：今天排好的出遊會下雨又戶外為主，整天沒有雨停空檔就直接換成 B 計畫（rainauto.ts），
+ * 推給 rain_auto_recipients（沒設只推阿康），卡片上有「↩️ 換回原計畫」；有雨停空檔的只推 B 計畫讓你們選；前一晚選了照原計畫的只提醒帶傘。
+ * 同一個人、同一個計畫當天只推一次（dating_map_rain_checks，plan_key 加 am: 前綴）。08:15 帶 retry: true 補跑。
+ * dryRun: true 只判斷、不換不推不記
+ */
+async function handleRainMorning(req: Request): Promise<Response> {
+  const gate = await cronGate(req, '下雨早上自動換');
+  if (gate instanceof Response) return gate;
+  const { token, body } = gate;
+  const pass = passphrase();
+  const db = dbFor('下雨自動換');
+  const today = todayInTaipei();
+  const dryRun = body.dryRun === true;
+
+  if (body.retry === true && (await alreadyDoneToday(db, RAIN_MORNING_JOB, today))) return jsonResponse({ skipped: 'already-done' });
+
+  try {
+    const { data: doneRows, error: doneError } = await db.from('dating_map_rain_checks').select('plan_key,person').eq('target_date', today);
+    if (doneError) throw doneError;
+    const done = new Set(((doneRows ?? []) as { plan_key: string; person: string }[]).map((r) => `${r.plan_key}|${r.person}`));
+
+    const items = await runRainMorning(db, pass, today, today, dryRun);
+    const cardItems = items.filter((i) => i.action === 'swapped' || i.action === 'choose');
+    const swapIds = new Map(items.flatMap((i) => (i.swapId != null ? [[i.check.plan.key, i.swapId] as [string, number]] : [])));
+    const noWeather = items.filter((i) => !i.check.forecast).map((i) => `「${i.check.plan.title}」天氣查不到`);
+
+    if (dryRun) {
+      const message = rainPlanMessage(cardItems.map((i) => i.check), { when: '今天', swapIds });
+      const res = message ? await linePost(token, 'validate/push', { messages: [message] }) : null;
+      return jsonResponse({ date: today, plans: items.map(morningSummary), valid: res ? res.ok : null, detail: res && !res.ok ? await res.text() : null });
+    }
+
+    const { targets, missing } = lineTargets(await rainRecipients(db, 'rain_auto_recipients'));
+    const failed = [...noWeather, ...missing.map((n) => `${n}:不在 LINE_USER_MAP`)];
+    const sent: string[] = [];
+    for (const target of targets) {
+      const fresh = items.filter((i) => (i.action === 'swapped' || i.action === 'choose' || i.action === 'kept') && !done.has(`am:${i.check.plan.key}|${target.name}`));
+      const card = rainPlanMessage(fresh.filter((i) => i.action !== 'kept').map((i) => i.check), { when: '今天', swapIds });
+      const kept = keptLine(fresh);
+      const messages = [...(card ? [card] : []), ...(kept ? [{ type: 'text', text: kept }] : [])];
+      if (!messages.length) continue;
+      try {
+        const res = await linePost(token, 'push', { to: target.userId, messages });
+        if (!res.ok) {
+          console.error('[line-webhook] 下雨早上推播失敗', target.name, res.status, await res.text());
+          failed.push(`${target.name}:HTTP ${res.status}`);
+          continue;
+        }
+        sent.push(target.name);
+        for (const i of fresh) {
+          await recordRainCheck(db, pass, { ...i.check, plan: { ...i.check.plan, key: `am:${i.check.plan.key}` } }, target.name);
+        }
+      } catch (err) {
+        failed.push(`${target.name}:${err instanceof Error ? err.message : 'unknown'}`);
+      }
+    }
+
+    const swapped = items.filter((i) => i.action === 'swapped');
+    const day = shortDate(today);
+    const detail = failed.length
+      ? `${failed.join('、')}（08:15 補跑）`
+      : !items.length
+        ? `${day} 沒有排出遊`
+        : !cardItems.length && !items.some((i) => i.action === 'kept')
+          ? `${day} ${items.length} 個計畫不用換`
+          : `${day} 自動換 ${swapped.length} 個、讓你們選 ${cardItems.length - swapped.length} 個${sent.length ? `，已推給 ${sent.join('、')}` : '，之前已推過'}`;
+    await reportJobRun(db, pass, RAIN_MORNING_JOB, !failed.length, detail);
+    return jsonResponse({ date: today, plans: items.map(morningSummary), sent, failed }, failed.length ? 502 : 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 下雨早上自動換失敗', msg);
+    if (!dryRun) await reportJobRun(db, pass, RAIN_MORNING_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
+const NIGHT_JOB = 'line-night-check';
+
+/**
+ * 每天 20:00（台北）由 pg_cron 呼叫：明天有排出遊就跑出發前檢查（nightcheck.ts），存起來給網頁，推給 night_check_recipients（沒設只推阿康）。
+ * 同一個計畫、同一個人只推一次（dating_map_night_checks.pushed_to）；21:00 帶 retry: true 補跑。dryRun: true 只檢查不存不推
+ */
+async function handleNightCheck(req: Request): Promise<Response> {
+  const gate = await cronGate(req, '出發前檢查');
+  if (gate instanceof Response) return gate;
+  const { token, body } = gate;
+  const pass = passphrase();
+  const db = dbFor('出發前檢查');
+  const now = new Date();
+  const today = todayInTaipei(now);
+  const date = tomorrowDate(now);
+  const dryRun = body.dryRun === true;
+
+  if (body.retry === true && (await alreadyDoneToday(db, NIGHT_JOB, today))) return jsonResponse({ skipped: 'already-done' });
+
+  try {
+    const result = await runNightCheck(db, date, today);
+    if (dryRun) return jsonResponse({ result, text: nightCheckText(result) });
+    if (!result.plans.length) {
+      await saveNightCheck(db, pass, result, null);
+      await reportJobRun(db, pass, NIGHT_JOB, true, `${shortDate(date)} 沒有排出遊`);
+      return jsonResponse({ date, plans: 0 });
+    }
+    if (!(await saveNightCheck(db, pass, result, '出發前檢查'))) throw new Error('存檔失敗');
+
+    const { data: rows, error } = await db.from('dating_map_night_checks').select('plan_key,pushed_to').eq('target_date', date);
+    if (error) throw error;
+    const pushed = new Map(((rows ?? []) as { plan_key: string; pushed_to: string[] }[]).map((r) => [r.plan_key, new Set(r.pushed_to)]));
+    const { targets, missing } = lineTargets(await rainRecipients(db, 'night_check_recipients'));
+    const failed = missing.map((n) => `${n}:不在 LINE_USER_MAP`);
+    const sent: string[] = [];
+    for (const target of targets) {
+      const todo = result.plans.filter((p) => !pushed.get(p.key)?.has(target.name));
+      const text = nightCheckText({ ...result, plans: todo });
+      if (!text) continue;
+      const items = nightButtons({ ...result, plans: todo });
+      try {
+        const res = await linePost(token, 'push', { to: target.userId, messages: [{ type: 'text', text, quickReply: { items } }] });
+        if (!res.ok) {
+          console.error('[line-webhook] 出發前檢查推播失敗', target.name, res.status, await res.text());
+          failed.push(`${target.name}:HTTP ${res.status}`);
+          continue;
+        }
+        sent.push(target.name);
+        for (const p of todo) {
+          const { error: markError } = await db.rpc('dating_map_night_check_pushed', { p_passphrase: pass, p_target_date: date, p_plan_key: p.key, p_person: target.name });
+          if (markError) console.error('[line-webhook] 出發前檢查推播紀錄失敗', markError.message);
+        }
+      } catch (err) {
+        failed.push(`${target.name}:${err instanceof Error ? err.message : 'unknown'}`);
+      }
+    }
+    const detail = failed.length
+      ? `${failed.join('、')}（21:00 補推）`
+      : `${shortDate(date)} ${result.plans.length} 個計畫${sent.length ? `，已推給 ${sent.join('、')}` : '，之前已推過'}`;
+    await reportJobRun(db, pass, NIGHT_JOB, !failed.length, detail);
+    return jsonResponse({ date, plans: result.plans.length, sent, failed }, failed.length ? 502 : 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 出發前檢查失敗', msg);
+    if (!dryRun) await reportJobRun(db, pass, NIGHT_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
+const VOTE_JOB = 'line-weekend-vote';
+
+/**
+ * 每週四 20:15（台北）由 pg_cron 呼叫：這週末還沒人選好去哪（沒有 👍 就去這條），兩人最近想去的又不一樣，就開一輪投票推給兩個人。
+ * 兩人有同一條都想去（交給 💞 你們都想去）、有人還沒按過路線、或已經開過，就不開
+ */
+async function handleVoteStart(req: Request): Promise<Response> {
+  const gate = await cronGate(req, '週末投票');
+  if (gate instanceof Response) return gate;
+  const { body } = gate;
+  const pass = passphrase();
+  const db = dbFor('週末投票');
+  const dates = weekendDates(new Date());
+  const date = dates[0];
+  try {
+    if (!date) return jsonResponse({ skipped: 'no-weekend' });
+    const { data: picked, error } = await db
+      .from('dating_map_outing_log')
+      .select('id')
+      .in('target_date', dates)
+      .not('picked_at', 'is', null)
+      .limit(1);
+    if (error) throw error;
+    const { data: planned, error: plannedError } = await db
+      .from('dating_map_places')
+      .select('id')
+      .eq('status', 'confirmed')
+      .in('visit_date', dates)
+      .limit(1);
+    if (plannedError) throw plannedError;
+    if (picked?.length || planned?.length) {
+      await reportJobRun(db, pass, VOTE_JOB, true, `${shortDate(date)} 已經排好去哪，不用投票`);
+      return jsonResponse({ date, skipped: 'planned' });
+    }
+    if (body.dryRun === true) return jsonResponse({ date, wouldStart: true });
+    const res = await startVote(db, pass, date, null);
+    if (!res.ok) {
+      await reportJobRun(db, pass, VOTE_JOB, true, `${shortDate(date)} 不用投票：${res.reason === 'both_want' ? `都想去「${res.title}」` : `${res.missing.join('、')}還沒按過路線`}`);
+      return jsonResponse({ date, skipped: res.reason });
+    }
+    if (res.existing) {
+      await reportJobRun(db, pass, VOTE_JOB, true, `${shortDate(date)} 已經開過投票`);
+      return jsonResponse({ date, skipped: 'existing' });
+    }
+    const sent = (await Promise.all(res.people.map((p) => pushToPeople([p], [voteMessage(res, displayName, p)])))).flat();
+    const ok = sent.length === res.people.length;
+    await reportJobRun(db, pass, VOTE_JOB, ok, `${shortDate(date)} 開了一輪「${res.a_title}」對「${res.b_title}」，推給 ${sent.join('、') || '沒有人'}`);
+    return jsonResponse({ date, vote: res.id, sent }, ok ? 200 : 502);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 週末投票失敗', msg);
+    await reportJobRun(db, pass, VOTE_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
+interface WebRequest {
+  passphrase?: unknown;
+  who?: unknown;
+  action?: unknown;
+  date?: unknown;
+  id?: unknown;
+  choice?: unknown;
+  plan?: unknown;
+  swap?: unknown;
+}
+
+const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+const isId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
+
+/**
+ * 網頁的按鈕走這裡，跟 LINE 跑同一份程式：出發前檢查（重新檢查）、投票、換成／換回 B 計畫、照原計畫。
+ * 只收 GitHub Pages 網頁來的請求，body 帶網頁密碼與身分（小黃／阿康，要在 LINE_USER_MAP 裡）
+ */
+async function handleWeb(req: Request): Promise<Response> {
+  if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders });
+  if (req.method !== 'POST') return formResponse({ error: 'method' }, 405);
+  let body: WebRequest;
+  try {
+    body = (await req.json()) as WebRequest;
+  } catch {
+    return formResponse({ error: 'invalid' }, 400);
+  }
+  let pass: string;
+  try {
+    pass = passphrase();
+  } catch {
+    return formResponse({ error: 'unavailable' }, 503);
+  }
+  if (typeof body.passphrase !== 'string' || !(await isSameSecret(body.passphrase, pass))) return formResponse({ error: 'forbidden' }, 403);
+  const people = new Set(Object.values(loadUsers()));
+  const who = typeof body.who === 'string' && people.has(body.who) ? body.who : null;
+  if (!who) return formResponse({ error: 'who' }, 400);
+
+  const db = dbFor(who);
+  const now = new Date();
+  const today = todayInTaipei(now);
+  try {
+    switch (body.action) {
+      case 'night-check': {
+        const date = isDate(body.date) ? body.date : tomorrowDate(now);
+        if (date < today || date > new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10)) {
+          return formResponse({ error: 'date' }, 400);
+        }
+        const result = await runNightCheck(db, date, today);
+        await saveNightCheck(db, pass, result, who);
+        return formResponse({ result, text: nightCheckText(result) });
+      }
+      case 'vote-current':
+        return formResponse({ vote: await currentVote(db, pass) });
+      case 'vote-start': {
+        const date = isDate(body.date) ? body.date : voteTargetDate(now);
+        if (!date || date < today) return formResponse({ error: 'date' }, 400);
+        const opened = await openVote(db, who, date);
+        if (opened.state) return formResponse({ vote: opened.state });
+        const res = opened.start;
+        return formResponse({ vote: null, text: res.ok ? null : startFailText(res, (x) => x) });
+      }
+      case 'vote-cast': {
+        if (!isId(body.id) || (body.choice !== 'a' && body.choice !== 'b')) return formResponse({ error: 'invalid' }, 400);
+        const state = await castVote(db, pass, body.id, who, body.choice as Choice);
+        await afterVote(state, who);
+        return formResponse({ vote: state, text: resultText(state, (x) => x) });
+      }
+      case 'vote-cancel': {
+        if (!isId(body.id)) return formResponse({ error: 'invalid' }, 400);
+        return formResponse({ cancelled: await cancelVote(db, pass, body.id) });
+      }
+      case 'rain-swap': {
+        // 用 LINE 卡片同一套編碼驗一次，格式不對就不換
+        const swap = body.swap && typeof body.swap === 'object' ? decodeSwap(encodeSwap(body.swap as Parameters<typeof encodeSwap>[0])) : null;
+        if (!swap || !swap.plan) return formResponse({ error: 'invalid' }, 400);
+        const result = await swapToPlanB(db, pass, swap, today);
+        const swapId = await recordSwap(db, pass, { date: swap.date, planKey: swap.plan, planTitle: typeof body.plan === 'string' ? body.plan.slice(0, 200) : null, rainChance: null }, result, 'web', who);
+        return formResponse({ text: result.text, swapId });
+      }
+      case 'rain-undo': {
+        if (!isId(body.id)) return formResponse({ error: 'invalid' }, 400);
+        return formResponse({ text: await undoSwap(db, pass, body.id, who) });
+      }
+      case 'rain-keep': {
+        if (!isDate(body.date) || typeof body.plan !== 'string') return formResponse({ error: 'invalid' }, 400);
+        await keepPlan(db, pass, body.date, body.plan.slice(0, 40), who);
+        return formResponse({ ok: true });
+      }
+      default:
+        return formResponse({ error: 'action' }, 400);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 網頁動作失敗', body.action, msg);
+    return formResponse({ error: 'failed' }, 500);
+  }
+}
+
 /**
  * 「你們都想去」：按完 ❤️／📌 後，另一個人 30 天內也按過同一條（第一次配對）就各推一則，問要不要這週末就去。
  * 只在配對成功時通知，不是每按一次就通知對方；失敗只記 log，不影響剛剛的「記下了」
@@ -1478,18 +2160,28 @@ async function notifyMatches(db: SupabaseClient, actor: string, guideId: number)
     const date = weekendDates(new Date())[0];
     if (!date) return;
     const userIdByName = new Map(Object.entries(loadUsers()).map(([uid, name]) => [name, uid]));
+    const push = (to: string, message: Message) =>
+      fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ to, messages: [message] }),
+      });
+    // 綁了兩人群組就推一則到群組；推失敗再各自私訊
+    const group = await boundGroup(db);
     for (const { partner, title } of matches) {
+      if (group) {
+        const pair: [string, string] = [displayName(actor), displayName(partner)];
+        const res = await push(group.id, matchMessage({ title, guide: guideId, pair, date }));
+        if (res.ok) continue;
+        console.error('[line-webhook] 群組配對通知失敗，改私訊', res.status, await res.text());
+      }
       for (const [to, other] of [[actor, partner], [partner, actor]]) {
         const userId = userIdByName.get(to);
         if (!userId) {
           console.error('[line-webhook] 配對通知找不到收件人', to);
           continue;
         }
-        const res = await fetch('https://api.line.me/v2/bot/message/push', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: userId, messages: [matchMessage({ title, guide: guideId, partner: displayName(other), date })] }),
-        });
+        const res = await push(userId, matchMessage({ title, guide: guideId, partner: displayName(other), date }));
         if (!res.ok) console.error('[line-webhook] 配對通知失敗', to, res.status, await res.text());
       }
     }
@@ -1522,7 +2214,8 @@ function decodeWho(raw: string | null): string {
  * 網頁在懶人包按 ❤️ 喜歡、📌 收藏後呼叫：跟 LINE 按鈕一樣檢查兩人是不是都想去，第一次配對就各推「💞 你們都想去」。
  * 喜歡、收藏本身網頁直接寫 RPC，這裡只負責 LINE 推播；同一條、同一對人只會通知一次（dating_map_outing_matches）
  */
-async function handleWebMatch(req: Request): Promise<Response> {
+/** 網頁呼叫共用的檢查：限網站來源、POST、密碼 header 與身分；通過回 { actor, body }，否則回要送出的 Response */
+async function webAuth(req: Request): Promise<{ actor: string; body: Record<string, unknown> } | Response> {
   if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
   if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
@@ -1532,12 +2225,19 @@ async function handleWebMatch(req: Request): Promise<Response> {
   }
   const actor = decodeWho(req.headers.get('x-dating-map-who'));
   if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
-  let body: { guide_id?: unknown };
   try {
-    body = (await req.json()) as typeof body;
+    const body = (await req.json()) as unknown;
+    if (!body || typeof body !== 'object') return webResponse({ error: 'invalid' }, 400);
+    return { actor, body: body as Record<string, unknown> };
   } catch {
     return webResponse({ error: 'invalid' }, 400);
   }
+}
+
+async function handleWebMatch(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const { actor, body } = auth;
   const guideId = Number(body?.guide_id);
   if (!Number.isInteger(guideId) || guideId <= 0) return webResponse({ error: 'invalid' }, 400);
   await notifyMatches(dbFor(actor), actor, guideId);
@@ -1570,6 +2270,58 @@ async function handleWebFood(req: Request): Promise<Response> {
   } catch (err) {
     console.error('[line-webhook] 網頁找吃的失敗', err instanceof Error ? err.message : 'unknown');
     return webResponse({ failure: '暫時找不到，晚點再試' }, 500);
+  }
+}
+
+/** 網頁「🤖 小幫手」能問的只讀指令，回 LINE 同一段文字 */
+const WEB_TEXT_KINDS = ['travel_news', 'accuracy', 'year_ago', 'recall', 'checkup', 'food_lists'] as const;
+type WebTextKind = (typeof WEB_TEXT_KINDS)[number];
+const WEB_TEXT_LABEL: Record<WebTextKind, string> = {
+  travel_news: '旅遊快訊',
+  accuracy: '推薦準不準',
+  year_ago: '一年前的今天',
+  recall: '回憶',
+  checkup: '行程健檢',
+  food_lists: '附近名店',
+};
+
+/**
+ * 網頁的旅遊快訊、推薦準不準、一年前的今天、回憶、行程健檢、附近名店：跑跟 LINE 同一支函式、回同一段文字，
+ * 兩邊不會各算一套。body { kind, q?（回憶的地點）, date?（健檢日期 YYYY-MM-DD）, lat?, lng?（附近名店的網頁定位） }
+ */
+async function handleWebText(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const { actor, body } = auth;
+  const kind = String(body.kind ?? '') as WebTextKind;
+  if (!WEB_TEXT_KINDS.includes(kind)) return webResponse({ error: 'invalid' }, 400);
+  const db = dbFor(actor);
+  const today = todayInTaipei();
+  try {
+    let text: string;
+    if (kind === 'travel_news') text = await travelNews();
+    else if (kind === 'accuracy') text = await accuracyReport(db);
+    else if (kind === 'year_ago') text = await recallYearAgo(db, today);
+    else if (kind === 'recall') {
+      const q = parseRecall(`回憶 ${String(body.q ?? '').trim()}`);
+      if (!q) return webResponse({ error: 'invalid' }, 400);
+      text = await recallPlace(db, q);
+    } else if (kind === 'checkup') {
+      const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null;
+      text = await checkupReply(db, date, today);
+    } else {
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      const given =
+        body.lat != null && body.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+          ? { lat, lng }
+          : null;
+      text = await foodListsText(db, actor, given, '\n\n（沒拿到你的位置，先用士林站；允許網頁讀位置後再按一次）');
+    }
+    return webResponse({ text });
+  } catch (err) {
+    console.error(`[line-webhook] 網頁${WEB_TEXT_LABEL[kind]}失敗`, err instanceof Error ? err.message : JSON.stringify(err));
+    return webResponse({ text: `${WEB_TEXT_LABEL[kind]}暫時讀不到，等一下再按一次` });
   }
 }
 
@@ -1809,11 +2561,109 @@ async function handleHealthCheck(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * 網頁的「🔗 貼連結收藏」：跟 LINE 轉傳同一套解析與存法。
+ * action=resolve 回解析結果；action=save 存使用者選的那一個（pick 是 resolve 回來的候選，格式同 LINE 按鈕）
+ */
+async function handleWebLink(req: Request): Promise<Response> {
+  if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
+  if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
+  if (!Deno.env.get('DATING_MAP_PASSPHRASE')) return webResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-dating-map-pass') ?? '', passphrase()))) {
+    return webResponse({ error: 'forbidden' }, 403);
+  }
+  const actor = decodeWho(req.headers.get('x-dating-map-who'));
+  if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
+  let body: { action?: unknown; url?: unknown; pick?: unknown };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return webResponse({ error: 'invalid' }, 400);
+  }
+  const db = dbFor(actor);
+  try {
+    if (body?.action === 'resolve') {
+      const links = typeof body.url === 'string' && body.url.length <= 2000 ? extractLinks(body.url, 1) : [];
+      if (!links.length) return webResponse({ error: 'not-a-link' }, 400);
+      const res = await resolveLink(db, links[0]);
+      return webResponse({
+        title: res.title,
+        failure: res.failure,
+        url: res.link.url,
+        sure: res.sure ? pickData(res.sure, res.link.url) : null,
+        options: res.options.map((c) => ({ label: optionLabel(c), address: c.address, badges: c.badges, pick: pickData(c, res.link.url) })),
+      });
+    }
+    if (body?.action === 'save' && isLinkPick(body.pick)) {
+      const [c] = await withBadges(db, [pickToCandidate(body.pick)]);
+      const saved = await saveCandidate(db, passphrase(), actor, c, body.pick.u ?? null, '網頁');
+      return webResponse(saved);
+    }
+    return webResponse({ error: 'invalid' }, 400);
+  } catch (err) {
+    console.error('[line-webhook] 網頁連結收藏失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return webResponse({ error: 'failed' }, 502);
+  }
+}
+
+/**
+ * 圖文選單：x-reminder-key 保護。預設只驗證（dryRun），body {"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成所有人的預設。
+ * 圖片讀 repo 指定 commit 的 static/adventure-map/line/richmenu.png
+ */
+async function handleRichMenu(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token) return jsonResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) return jsonResponse({ error: 'forbidden' }, 403);
+  let body: { apply?: unknown; ref?: unknown } = {};
+  try {
+    body = ((await req.json()) ?? {}) as typeof body;
+  } catch {
+    body = {};
+  }
+  const auth = { Authorization: `Bearer ${token}` };
+  const menu = richMenuBody();
+  const check = await fetch('https://api.line.me/v2/bot/richmenu/validate', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(menu),
+  });
+  if (!check.ok) return jsonResponse({ step: 'validate', status: check.status, detail: await check.text() }, 502);
+  const src = imageUrl(typeof body.ref === 'string' ? body.ref : 'main');
+  if (!src) return jsonResponse({ error: 'ref' }, 400);
+  const image = await fetch(src);
+  if (!image.ok) return jsonResponse({ step: 'image', status: image.status, src }, 502);
+  const png = new Uint8Array(await image.arrayBuffer());
+  if (body.apply !== true) return jsonResponse({ valid: true, imageBytes: png.length, src, areas: menu.areas.length });
+
+  const created = await fetch('https://api.line.me/v2/bot/richmenu', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(menu),
+  });
+  if (!created.ok) return jsonResponse({ step: 'create', status: created.status, detail: await created.text() }, 502);
+  const { richMenuId } = (await created.json()) as { richMenuId: string };
+  const upload = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'image/png' },
+    body: png,
+  });
+  if (!upload.ok) return jsonResponse({ step: 'upload', richMenuId, status: upload.status, detail: await upload.text() }, 502);
+  const def = await fetch(`https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, { method: 'POST', headers: auth });
+  if (!def.ok) return jsonResponse({ step: 'default', richMenuId, status: def.status, detail: await def.text() }, 502);
+  return jsonResponse({ ok: true, richMenuId });
+}
+
 Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/web-food')) return handleWebFood(req);
+  if (pathname.endsWith('/web-text')) return handleWebText(req);
+  if (pathname.endsWith('/link')) return handleWebLink(req);
+  if (pathname.endsWith('/richmenu')) return handleRichMenu(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);
@@ -1821,6 +2671,10 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/freshness')) return handleFreshness(req);
   if (pathname.endsWith('/health-check')) return handleHealthCheck(req);
   if (pathname.endsWith('/rain-check')) return handleRainCheck(req);
+  if (pathname.endsWith('/rain-morning')) return handleRainMorning(req);
+  if (pathname.endsWith('/night-check')) return handleNightCheck(req);
+  if (pathname.endsWith('/vote-start')) return handleVoteStart(req);
+  if (pathname.endsWith('/web')) return handleWeb(req);
   if (pathname.endsWith('/daily-outing')) return handleDailyOuting(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 

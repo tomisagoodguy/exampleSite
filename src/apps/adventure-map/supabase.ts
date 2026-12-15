@@ -1,3 +1,4 @@
+import type { SavedRow } from '../../../supabase/functions/line-webhook/saved';
 import { createClient } from '@supabase/supabase-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
@@ -244,20 +245,26 @@ export async function pickGuide(passphrase: string, person: string, guideId: num
 }
 
 /** 兩人收藏的懶人包（LINE「我的收藏」同一個 view）：懶人包 id → 收藏的人；讀不到回空 */
-export async function fetchSavedGuides(): Promise<Map<number, Set<string>>> {
-  const out = new Map<number, Set<string>>();
+/** 兩人的收藏：byGuide 給卡片標誰收藏了；rows 新到舊（每人每條最近一次），給「📌 我的收藏」排序，跟 LINE fetchSaved 同一個 view */
+export async function fetchSavedGuides(): Promise<{ byGuide: Map<number, Set<string>>; rows: SavedRow[] }> {
+  const byGuide = new Map<number, Set<string>>();
+  const rows: SavedRow[] = [];
   try {
-    const { data, error } = await supabase.from('dating_map_outing_saved').select('person,guide_id');
+    const { data, error } = await supabase
+      .from('dating_map_outing_saved')
+      .select('person,guide_id,saved_at')
+      .order('saved_at', { ascending: false });
     if (error) throw error;
-    for (const r of (data ?? []) as { person: string; guide_id: number | string }[]) {
+    for (const r of (data ?? []) as SavedRow[]) {
       const id = Number(r.guide_id);
       if (!Number.isFinite(id) || !r.person) continue;
-      out.set(id, (out.get(id) ?? new Set()).add(r.person));
+      byGuide.set(id, (byGuide.get(id) ?? new Set()).add(r.person));
+      rows.push(r);
     }
   } catch (err) {
     console.warn('讀取收藏失敗', err);
   }
-  return out;
+  return { byGuide, rows };
 }
 
 /** LINE bot 的網址（舊專案）；網頁按完喜歡／收藏請它檢查「你們都想去」並推 LINE */
@@ -345,6 +352,104 @@ export async function findWebFood(
   if ('failure' in body && body.failure) return { failure: body.failure };
   if ('items' in body) return body;
   return { failure: '暫時找不到，晚點再試' };
+}
+
+/** LINE bot「轉傳就收藏」的候選（pick 原樣送回 save） */
+export interface WebLinkPick {
+  s: 'lk';
+  n: string;
+  p: [number, number];
+  a?: string;
+  c: string;
+  u?: string;
+}
+
+export interface WebLinkOption {
+  label: string;
+  address: string | null;
+  badges: string[];
+  pick: WebLinkPick;
+}
+
+export interface WebLinkResolved {
+  title: string | null;
+  failure: string | null;
+  url: string;
+  sure: WebLinkPick | null;
+  options: WebLinkOption[];
+}
+
+/** 🔗 貼連結收藏：請 LINE bot 用同一套解析（resolve）與存法（save）；失敗丟錯 */
+export async function webLink(passphrase: string, person: string, body: { action: 'resolve'; url: string }): Promise<WebLinkResolved>;
+export async function webLink(passphrase: string, person: string, body: { action: 'save'; pick: WebLinkPick }): Promise<{ text: string; placeId: number | null; created: boolean }>;
+export async function webLink(passphrase: string, person: string, body: unknown): Promise<any> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  headers.set('x-dating-map-pass', passphrase);
+  headers.set('x-dating-map-who', base64Utf8(person));
+  const res = await fetch(`${LINE_WEBHOOK_URL}/link`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`link ${res.status}`);
+  return res.json();
+}
+
+type Box = { south: number; north: number; west: number; east: number };
+
+/** 📍 附近有什麼要的三份資料（名單美食、地點、經過的懶人包），欄位同 LINE 的 nearby-db.ts */
+export async function fetchNearbyData(foodBox: Box, placeBox: Box): Promise<{ listed: unknown[]; places: unknown[]; guides: unknown[] }> {
+  const [listedRes, placesRes] = await Promise.all([
+    supabase
+      .from('dating_map_food_list_spots')
+      .select('name,lat,lng,address,area,badges,dishes,rank,food_kinds')
+      .not('lat', 'is', null)
+      .gte('lat', foodBox.south).lte('lat', foodBox.north)
+      .gte('lng', foodBox.west).lte('lng', foodBox.east)
+      .order('rank', { ascending: false })
+      .limit(300),
+    supabase
+      .from('dating_map_places')
+      .select('id,name,category,lat,lng,status,liked_by')
+      .gte('lat', placeBox.south).lte('lat', placeBox.north)
+      .gte('lng', placeBox.west).lte('lng', placeBox.east)
+      .limit(800),
+  ]);
+  if (placesRes.error) throw placesRes.error;
+  const listed = ((listedRes.data ?? []) as { badges: string[] | null }[]).map((r) => ({ ...r, badges: r.badges ?? [] }));
+  const places = (placesRes.data ?? []) as { id: number; lat: number | null; lng: number | null }[];
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const guides = new Map<number, { id: number; title: string; duration: string; stops: { lat: number | null; lng: number | null }[] }>();
+  if (places.length) {
+    const { data } = await supabase
+      .from('dating_map_guide_stops')
+      .select('guide_id,place_id,guide:dating_map_guides(id,title,duration)')
+      .in('place_id', places.map((p) => p.id).slice(0, 300));
+    for (const row of (data ?? []) as unknown as { place_id: number; guide: { id: number; title: string; duration: string } | null }[]) {
+      const p = byId.get(row.place_id);
+      if (!row.guide || !p) continue;
+      const g = guides.get(row.guide.id) ?? { ...row.guide, stops: [] };
+      g.stops.push({ lat: p.lat, lng: p.lng });
+      guides.set(g.id, g);
+    }
+  }
+  return { listed, places, guides: [...guides.values()] };
+}
+
+/** 網頁「🤖 小幫手」能問的：跟 LINE 同名指令同一支函式、同一段文字（line-webhook /web-text） */
+export type WebTextRequest =
+  | { kind: 'travel_news' | 'accuracy' | 'year_ago' }
+  | { kind: 'recall'; q: string }
+  | { kind: 'checkup'; date?: string | null }
+  | { kind: 'food_lists'; lat?: number; lng?: number };
+
+/** 問 LINE bot 拿那段文字；密碼錯丟「密碼錯誤」讓 withPassphrase 重問，其他失敗丟錯 */
+export async function fetchWebText(passphrase: string, person: string, req: WebTextRequest): Promise<string> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  headers.set('x-dating-map-pass', passphrase);
+  headers.set('x-dating-map-who', base64Utf8(person));
+  const res = await fetch(`${LINE_WEBHOOK_URL}/web-text`, { method: 'POST', headers, body: JSON.stringify(req) });
+  const data = (await res.json().catch(() => ({}))) as { text?: unknown; error?: unknown };
+  // 只有密碼不對才回 { error: 'forbidden' }；網站來源不對是純文字 Forbidden，不要清掉密碼
+  if (res.status === 403 && data.error === 'forbidden') throw new Error('密碼錯誤');
+  if (!res.ok) throw new Error(`小幫手讀取失敗（${res.status}）`);
+  return typeof data.text === 'string' ? data.text : '';
 }
 
 export async function fetchThrifty(passphrase: string | null, today: string): Promise<boolean> {
