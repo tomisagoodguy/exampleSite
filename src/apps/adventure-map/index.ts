@@ -283,6 +283,7 @@ class DatingMapApp {
     this.setupFab();
     this.setupIdentityBadge();
     this.setupCategoryManager();
+    this.setupWaterButton();
     this.setupPk();
     this.setupSwipe();
     this.setupNextTrip();
@@ -393,6 +394,21 @@ class DatingMapApp {
     } catch (err) {
       console.error('讀取分類失敗', err);
     }
+  }
+
+  /** 💧 喝水提醒：按了才載 water.ts（跟 LINE 同一份設定、紀錄與句子） */
+  private setupWaterButton() {
+    document.getElementById('adv-water-btn')?.addEventListener('click', () => {
+      import('./water')
+        .then((m) =>
+          m.openWaterModal({
+            identity: this.identity,
+            ensureIdentity: () => this.ensureIdentity(),
+            withPassphrase: (action) => this.withPassphrase(action),
+          })
+        )
+        .catch(chunkFailed);
+    });
   }
 
   private setupCategoryManager() {

@@ -5036,3 +5036,11 @@ button.adv-ach-place small {
   margin: 0 0 6px;
   font-size: 0.9rem;
 }
+
+/* 💧 喝水提醒視窗（water.ts） */
+.adv-water-hint { font-size: 0.85rem; color: var(--adv-muted); margin: 0 0 10px; }
+.adv-water-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px dashed var(--adv-line, #e6ddd0); }
+.adv-water-row__name { font-weight: 700; flex: 1; }
+.adv-water-row__cups { font-size: 0.85rem; color: var(--adv-muted); }
+.adv-water-row .adv-modal-btn { flex: 0 0 auto; padding: 6px 10px; font-size: 0.85rem; }
+.adv-water-next { font-size: 0.85rem; margin: 10px 0 0; color: var(--adv-ink); }

@@ -38,6 +38,8 @@ import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
 import { recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
+import { WATER_JOB, callName, cheerText, isWaterHour, lineRemaining, parseWaterCommand, pickSticker, reminderText, statusText, taipeiClock, waterMessages, type WaterCommand } from './water.ts';
+import { claimWater, discardWater, fetchWaterSettings, markWater, setWater, waterToday } from './water-db.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -883,6 +885,11 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   try {
     const key = reminderKey(actor, event.source?.type);
     if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
+    const water = text ? parseWaterCommand(text) : null;
+    if (water) {
+      await onWaterCommand(replyToken, actor, water);
+      return;
+    }
     if (text && event.message) await onText(replyToken, actor, event.message.id, text);
     if (event.type === 'message' && event.message?.type === 'location') {
       await onLocation(replyToken, actor, event.message);
@@ -1635,6 +1642,183 @@ async function handleDailyOuting(req: Request): Promise<Response> {
   }
 }
 
+/** 💧 回覆可以一次帶文字＋貼圖；reply 不算 LINE 則數 */
+async function replyWater(replyToken: string, messages: unknown[]): Promise<void> {
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!token) {
+    console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
+    return;
+  }
+  const res = await fetch('https://api.line.me/v2/bot/message/reply', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ replyToken, messages }),
+  });
+  if (!res.ok) console.error('[line-webhook] 喝水回覆失敗', res.status, await res.text());
+}
+
+/** 💧 LINE 文字：喝了／今天先停／開關提醒／查狀態。資料庫用名字（小黃），文字裡稱寶寶 */
+async function onWaterCommand(replyToken: string, actor: string, cmd: WaterCommand): Promise<void> {
+  const db = dbFor(actor);
+  const pass = passphrase();
+  const now = new Date();
+  const { day, hour } = taipeiClock(now);
+  if (cmd.a === 'drank') {
+    const n = await markWater(db, pass, actor, day, 'drank');
+    await replyWater(replyToken, [
+      { type: 'text', text: cheerText(n, now) },
+      { type: 'sticker', ...pickSticker(day, hour + 5) },
+    ]);
+    return;
+  }
+  const settings = await fetchWaterSettings(db);
+  const first = settings.hours[0];
+  const last = settings.hours[settings.hours.length - 1];
+  if (cmd.a === 'snooze') {
+    await markWater(db, pass, actor, day, 'snooze');
+    await reply(replyToken, `好，今天先不吵你 😴 明天 ${first} 點再開始提醒。想整個關掉就打「停止喝水提醒」`);
+    return;
+  }
+  if (cmd.a === 'set') {
+    const person = cmd.who === 'baby' ? '小黃' : actor;
+    const who = person === actor ? '你' : callName(person);
+    const after = await setWater(db, pass, person, cmd.on);
+    const on = after.recipients.includes(person);
+    await reply(
+      replyToken,
+      on
+        ? `💧 好！每天 ${first}–${last} 點整點會提醒${who}喝水，配一張會動的貼圖。想停就打「停止喝水提醒」`
+        : `好，${who}的喝水提醒關掉了。想再開就打「開啟喝水提醒」`
+    );
+    return;
+  }
+  const today = await waterToday(db, actor, day);
+  await reply(replyToken, statusText(settings, actor, today.drank, today.snoozed));
+}
+
+/** LINE 本月還能推幾則；沒上限回 Infinity，讀不到回 null（照推） */
+async function lineQuotaLeft(token: string): Promise<number | null> {
+  try {
+    const get = async (path: string) => {
+      const res = await fetch(`https://api.line.me/v2/bot/message/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+      return res.ok ? await res.json() : null;
+    };
+    const [quota, used] = await Promise.all([get('quota'), get('quota/consumption')]);
+    return lineRemaining(quota, used);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 💧 喝水提醒：pg_cron 每天台北 10–22 點整點呼叫。設定的時段（water_reminder.hours）才推，
+ * 給 water_reminder.recipients 每人推「一句話＋一張會動貼圖」；同一人同一小時只推一次，今天按過「先停」就不推。
+ * LINE 本月剩餘則數低於 reserve 就先不推，留給其他推播。dryRun: true 不推不記，只請 LINE 驗格式並回報這小時會推什麼、剩幾則
+ */
+async function handleWaterRemind(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token || !Deno.env.get('DATING_MAP_PASSPHRASE')) {
+    console.error('[line-webhook] 喝水提醒所需的 secret 未設定');
+    return jsonResponse({ error: 'unavailable' }, 503);
+  }
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) {
+    return jsonResponse({ error: 'forbidden' }, 403);
+  }
+  let body: { dryRun?: unknown; hour?: unknown } = {};
+  try {
+    body = ((await req.json()) ?? {}) as typeof body;
+  } catch {
+    body = {};
+  }
+
+  const pass = passphrase();
+  const db = dbFor('喝水提醒');
+  const clock = taipeiClock(new Date());
+  const dryRun = body.dryRun === true;
+  const hour = dryRun && Number.isInteger(body.hour) && (body.hour as number) >= 0 && (body.hour as number) <= 23 ? (body.hour as number) : clock.hour;
+  const { day } = clock;
+  const send = (path: string, payload: unknown) =>
+    fetch(`https://api.line.me/v2/bot/message/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+
+  try {
+    const settings = await fetchWaterSettings(db);
+    const remaining = await lineQuotaLeft(token);
+    const members = Object.entries(loadUsers());
+    const failed: string[] = settings.recipients
+      .filter((n) => !members.some(([, m]) => m === n))
+      .map((n) => `${n}:不在 LINE_USER_MAP`);
+    const targets = members.filter(([, name]) => settings.recipients.includes(name));
+
+    if (dryRun) {
+      const text = reminderText(day, hour, 0, settings.hours);
+      const sticker = pickSticker(day, hour);
+      const res = await send('validate/push', { messages: waterMessages(text, sticker) });
+      return jsonResponse({
+        day,
+        hour,
+        willSend: isWaterHour(hour, settings),
+        recipients: targets.map(([, name]) => name),
+        text,
+        sticker,
+        valid: res.ok,
+        detail: res.ok ? null : await res.text(),
+        remaining: remaining === Infinity ? 'unlimited' : remaining,
+        failed,
+      });
+    }
+
+    if (!isWaterHour(hour, settings)) return jsonResponse({ day, hour, skipped: 'hour' });
+    if (!targets.length) {
+      await reportJobRun(db, pass, WATER_JOB, !failed.length, failed.length ? failed.join('、') : '沒有人開喝水提醒');
+      return jsonResponse({ day, hour, sent: [], failed });
+    }
+    if (remaining !== null && remaining < settings.reserve + targets.length) {
+      const detail = `LINE 本月剩 ${remaining} 則，低於保留的 ${settings.reserve} 則，這小時先不推喝水`;
+      await reportJobRun(db, pass, WATER_JOB, true, detail);
+      return jsonResponse({ day, hour, skipped: 'quota', remaining });
+    }
+
+    const sent: string[] = [];
+    for (const [userId, name] of targets) {
+      try {
+        const id = await claimWater(db, pass, name, day, hour);
+        if (!id) continue;
+        const today = await waterToday(db, name, day).catch(() => ({ drank: 0, snoozed: false }));
+        const messages = waterMessages(reminderText(day, hour, today.drank, settings.hours), pickSticker(day, hour));
+        const res = await send('push', { to: userId, messages });
+        if (!res.ok) {
+          console.error('[line-webhook] 喝水提醒推播失敗', name, res.status, await res.text());
+          failed.push(`${name}:HTTP ${res.status}`);
+          await discardWater(db, pass, id);
+          continue;
+        }
+        sent.push(name);
+      } catch (err) {
+        failed.push(`${name}:${err instanceof Error ? err.message : 'unknown'}`);
+      }
+    }
+
+    const detail = failed.length
+      ? failed.join('、')
+      : sent.length
+        ? `${hour} 點已推給 ${sent.map(callName).join('、')}`
+        : `${hour} 點都推過或今天先停了`;
+    await reportJobRun(db, pass, WATER_JOB, !failed.length, detail);
+    return jsonResponse({ day, hour, sent, failed }, failed.length ? 502 : 200);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : JSON.stringify(err);
+    console.error('[line-webhook] 喝水提醒失敗', msg);
+    if (!dryRun) await reportJobRun(db, pass, WATER_JOB, false, msg);
+    return jsonResponse({ error: 'failed' }, 502);
+  }
+}
+
 /** 每天早上由 pg_cron 呼叫；密鑰跟網頁密碼分開，收件人固定是提醒的主人 */
 async function handleRemind(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
@@ -1764,6 +1948,7 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/health-check')) return handleHealthCheck(req);
   if (pathname.endsWith('/rain-check')) return handleRainCheck(req);
   if (pathname.endsWith('/daily-outing')) return handleDailyOuting(req);
+  if (pathname.endsWith('/water-remind')) return handleWaterRemind(req);
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
   const secret = Deno.env.get('LINE_CHANNEL_SECRET');

@@ -234,6 +234,11 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
   - **偵探報告**：LINE 打 `寶寶喜歡什麼`／`偏好偵探`（看小黃）或 `我喜歡什麼`（看自己）：前三名特徵附白話線索、📈 最近升溫、🙅 比較不愛、🙈 一個盲點（六軸裡完全沒線索的）、可信度 ★☆☆～★★★；線索未滿 4 條就直說「偵探還不敢下結論」並附「🕵️ 玩二選一」按鈕
   - **推薦加權**：`suggest.ts` 讀小黃的 view（`DETECTIVE_PERSON`），`candidateOrder` 另加 `PERSON_TASTE_BOOST`（0.3，比兩人合計的 `TASTE_BOOST` 小）× `personGuideTaste`，讀不到當 0；線索夠時 `Plan.tasteHint` 在去哪玩卡片多一行「🕵️ 寶寶最近偏好：…（這條有…）」
   - **網頁小卡**：📚 懶人包分頁頂部 `#adv-taste-mount`，只在切到懶人包分頁才讀 view（`supabase.ts` `fetchTastePerson`，5 分鐘內不重讀）並動態載入 `src/apps/adventure-map/taste.ts` `renderTasteCard`；直接 import LINE `taste.ts` 的 `summarize`／`traitLabel`／`evidenceText`／`SOURCE_SHORT`（同一份程式），線索少時提示到 LINE 玩二選一；view 還沒建或讀不到就整張不畫
+- **💧 喝水提醒**（2026-12-15 起，SQL 在 `supabase/sql/dating_map_water_reminder.sql`；先執行 SQL、部署 line-webhook、`dryRun` 正常、使用者說好才設收件人與建 cron）：
+  - **推播**：adventure-map 的 `pg_cron` `line-water-remind`（`0 2-14 * * *`，台北 10–22 點整點）呼叫 `line-webhook/water-remind`（驗 `x-reminder-key`）。設定在 `dating_map_settings.water_reminder`（`recipients` 名字陣列，沒設＝誰都不推；`hours` 台北幾點推，沒設＝10–22；`reserve` LINE 本月剩餘則數低於這個就先不推，沒設＝40），改頻率只改 `hours`，不必動 cron。每人每小時先 `dating_map_water_claim` 佔位（同一小時推過或今天按過先停回 0），再推「文字＋一張官方會動貼圖」（11537／11538／11539，LINE 算一則），推失敗 `dating_map_water_discard`。每次寫 `dating_map_job_runs`（job `line-water-remind`，健檢 26 小時沒跑才算漏）；`dryRun: true`（可帶 `hour`）不推不記，只驗格式並回報這小時的句子、貼圖與 LINE 剩餘則數
+  - **句子**：`line-webhook/water.ts` 純模組，網頁直接 import。第一個時段用早安組、最後一個用晚安組，其他從 30 句輪：`(天數 × 11 + 小時) mod 30`，同一天不重複、隔天同一小時換句；今天按過「喝了」會附杯數
+  - **LINE 指令**（`parseWaterCommand`，在 `onText` 之前攔）：`💧 喝了`（推播按鈕）／`今天先停`（推播按鈕，今天剩下的不推）／`停止喝水提醒`、`開啟喝水提醒`（自己）／`停止寶寶喝水提醒`、`開啟寶寶喝水提醒`／`喝水提醒`（查狀態）。紀錄在 `dating_map_water_log`（`sent`／`drank`／`snooze`），只能走上面的 RPC 寫
+  - **網頁**：Hero 的 `💧 喝水`（`#adv-water-btn`）按了才載 `src/apps/adventure-map/water.ts`：兩人的開關與今天幾杯、下一則會推的句子、「我喝了」「今天先停」，跟 LINE 同一份設定與紀錄
 - **網頁與 LINE 同步**（2026-12-14 起，使用者要求：網頁和 LINE bot 的資訊與演算法都要同步，新功能兩邊都要有）：共用邏輯放 `line-webhook` 底下的純模組（不用 Deno 全域、不用 `npm:`），網頁直接 import，不再各寫一份
   - `ranking.ts`：懶人包排序（`toCandidate`／`candidateScore`／`candidateOrder`、紀念日徽章、想做清單、省錢模式 `THRIFTY_*`、`weekendDates`），LINE `suggest.ts` 與網頁 `pairtaste.ts` `rankGuides`（💞 適合我們排序與卡片徽章）共用
   - `lightup-rules.ts`：點亮台灣縣市、離島徽章、連假、`rankNextCounties`
