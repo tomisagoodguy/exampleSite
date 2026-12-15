@@ -1,10 +1,8 @@
-// 轉傳收藏、附近有什麼、照片打卡、群組、圖文選單的單元測試（change: line-five）
+// 轉傳收藏、附近有什麼、群組、圖文選單的單元測試（change: line-five）
 // 執行：cd supabase/functions/line-webhook && DENO_NO_PACKAGE_JSON=1 deno test --node-modules-dir=none
 import assert from 'node:assert/strict';
 import { areaFromAddress, classifyLink, decide, extractLinks, parseMapsUrl, searchQueryOf, titleToQuery, type LinkCandidate } from './linkparse.ts';
 import { nearbyPicks, nearbyText, type NearListed, type NearPlace } from './nearby.ts';
-import { readExif } from './exif.ts';
-import { pickCheckin, photoDate, type CheckinPlace } from './checkin.ts';
 import { parseGroup } from './group.ts';
 import { cells, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
 import { parseText } from './parse.ts';
@@ -67,51 +65,21 @@ Deno.test('附近有什麼：名單店太少就放大範圍，去過的不列在
 
 const JPEG = '/9j/4AAQSkZJRgABAQAAAQABAAD/4QC6RXhpZgAATU0AKgAAAAgAAodpAAQAAAABAAAAJoglAAQAAAABAAAATAAAAAAAAZADAAIAAAAUAAAAOAAAAAAyMDI2OjEyOjE0IDE1OjMwOjEyAAAEAAEAAgAAAAJOAAAAAAIABQAAAAMAAACCAAMAAgAAAAJFAAAAAAQABQAAAAMAAACaAAAAAAAAABkAAAABAAAABQAAAAEAAAAYAAAAAQAAAHkAAAABAAAAHwAAAAEAAAAeAAAAAf/bAEMACAYGBwYFCAcHBwkJCAoMFA0MCwsMGRITDxQdGh8eHRocHCAkLicgIiwjHBwoNyksMDE0NDQfJzk9ODI8LjM0Mv/bAEMBCQkJDAsMGA0NGDIhHCEyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMv/AABEIAAgACAMBIgACEQEDEQH/xAAfAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgv/xAC1EAACAQMDAgQDBQUEBAAAAX0BAgMABBEFEiExQQYTUWEHInEUMoGRoQgjQrHBFVLR8CQzYnKCCQoWFxgZGiUmJygpKjQ1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4eLj5OXm5+jp6vHy8/T19vf4+fr/xAAfAQADAQEBAQEBAQEBAAAAAAAAAQIDBAUGBwgJCgv/xAC1EQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AI6KKK+aPsD/2Q==';
 
-Deno.test('EXIF：讀出拍攝時間和 GPS；不是 JPEG 回空', () => {
-  const bytes = Uint8Array.from(atob(JPEG), (c) => c.charCodeAt(0));
-  const info = readExif(bytes);
-  assert.equal(info.takenAt, '2026-12-14T15:30:12');
-  assert.equal(info.lat, 25.09);
-  assert.equal(info.lng, 121.525);
-  assert.equal(photoDate(info.takenAt), '2026-12-14');
-  assert.deepEqual(readExif(new Uint8Array([1, 2, 3])), { takenAt: null, lat: null, lng: null });
-});
-
-const place = (id: number, name: string, lat: number, lng: number, extra: Partial<CheckinPlace> = {}): CheckinPlace =>
-  ({ id, name, category: 'sight', status: 'idea', lat, lng, visit_date: null, ...extra });
-
-Deno.test('照片打卡：GPS 150 公尺內只有一個才直接打卡，否則列候選；沒位置就看當天行程', () => {
-  const a = place(1, '象山', 25.0271, 121.5707);
-  const b = place(2, '隔壁步道', 25.0275, 121.5709);
-  const far = place(3, '淡水', 25.17, 121.44, { status: 'confirmed', visit_date: '2026-12-14' });
-  const gps = { lat: 25.0271, lng: 121.5707 };
-  assert.equal(pickCheckin([a, far], { gps, date: '2026-12-14' }).sure?.id, 1);
-  const two = pickCheckin([a, b, far], { gps, date: '2026-12-14' });
-  assert.equal(two.sure, null);
-  assert.deepEqual(two.options.map((p) => p.id), [1, 2, 3]);
-  const plan = pickCheckin([a, far], { date: '2026-12-14' });
-  assert.equal(plan.basis, 'plan');
-  assert.deepEqual(plan.options.map((p) => p.id), [3]);
-  // 近期分享的位置不一定是拍照的地方，只當候選
-  const near = pickCheckin([a], { near: gps, date: '2026-12-15' });
-  assert.equal(near.sure, null);
-  assert.equal(near.basis, 'near');
-  assert.equal(pickCheckin([place(4, '已去過', 25.0271, 121.5707, { status: 'done' })], { gps, date: '2026-12-14' }).basis, 'none');
-});
-
 Deno.test('群組設定與新指令', () => {
   assert.equal(parseGroup({ id: 'C' + 'a'.repeat(32), by: '阿康', at: '2026-12-15T00:00:00Z' })?.by, '阿康');
   assert.equal(parseGroup({ id: 'U123' }), null);
   assert.equal(parseGroup(null), null);
   assert.equal(parseText('綁定群組', '2026-12-15')?.type, 'group_bind');
   assert.equal(parseText('附近有什麼', '2026-12-15')?.type, 'nearby');
-  assert.equal(parseText('打卡', '2026-12-15')?.type, 'checkin_ask');
+  // 照片打卡拿掉了：「打卡」單獨不再是指令，「打卡 地點」照舊標去過
+  assert.equal(parseText('打卡', '2026-12-15'), null);
   assert.equal(parseText('打卡 象山', '2026-12-15')?.type, 'wish');
 });
 
-Deno.test('圖文選單：10 格鋪滿 2500x1686，保留原本記帳六格，圖片只讀指定 commit', () => {
+Deno.test('圖文選單：9 格鋪滿 2500x1686，保留原本記帳六格，圖片只讀指定 commit', () => {
   const menu = richMenuBody('1234567890-abcdefgh');
-  assert.equal(menu.areas.length, 10);
+  assert.equal(menu.areas.length, 9);
+  assert.ok(!cells('X').some((c) => c.label.includes('打卡')));
   const area = menu.areas.reduce((sum, a) => sum + a.bounds.width * a.bounds.height, 0);
   assert.equal(area, 2500 * 1686);
   assert.ok(menu.areas.every((a) => a.bounds.x + a.bounds.width <= 2500 && a.bounds.y + a.bounds.height <= 1686));

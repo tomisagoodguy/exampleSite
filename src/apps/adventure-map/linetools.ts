@@ -1,12 +1,10 @@
 /**
- * 網頁版的「🔗 貼連結收藏」「📍 附近有什麼」「📷 照片打卡」，和 LINE bot 用同一套算法：
+ * 網頁版的「🔗 貼連結收藏」「📍 附近有什麼」，和 LINE bot 用同一套算法：
  * - 連結解析與存法在 LINE bot（/link），網頁只負責貼上與選候選
- * - 附近清單用 line-webhook/nearby.ts，照片位置用 exif.ts，打卡判斷用 checkin.ts
+ * - 附近清單用 line-webhook/nearby.ts
  * 用到才動態載入
  */
 import { nearBox, nearbyPicks, distanceText, categoryEmoji, FOOD_WIDE_KM, GUIDE_KM, type NearGuide, type NearListed, type NearPlace, type NearbyPicks } from '../../../supabase/functions/line-webhook/nearby';
-import { readExif } from '../../../supabase/functions/line-webhook/exif';
-import { pickCheckin, photoDate, type CheckinPlace } from '../../../supabase/functions/line-webhook/checkin';
 import { esc, openModal, showToast } from './ui';
 import { fetchNearbyData, webLink, type WebLinkOption } from './supabase';
 import type { PlaceEntry } from '../../shared/types';
@@ -15,8 +13,6 @@ export interface LineToolsDeps {
   places: () => PlaceEntry[];
   /** 拿密碼與身分；使用者取消回 null */
   auth: () => Promise<{ passphrase: string; person: string } | null>;
-  /** 用網站原本的「標記已去過」流程（會問日期與筆記） */
-  markDone: (place: PlaceEntry, date?: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -167,66 +163,4 @@ export async function openNearby(): Promise<void> {
     console.warn('附近有什麼讀取失敗', err);
     out.innerHTML = '<p class="adv-lt-hint">暫時讀不到，等一下再試一次</p>';
   }
-}
-
-// ─── 📷 照片打卡 ───
-
-const HEAD_BYTES = 256 * 1024;
-
-export function openPhotoCheckin(deps: LineToolsDeps): void {
-  const file = document.createElement('input');
-  file.type = 'file';
-  file.accept = 'image/jpeg,image/*';
-  file.addEventListener('change', async () => {
-    const f = file.files?.[0];
-    if (!f) return;
-    const info = readExif(new Uint8Array(await f.slice(0, HEAD_BYTES).arrayBuffer()));
-    const today = todayTaipei();
-    const date = photoDate(info.takenAt) ?? today;
-    const gps = info.lat != null && info.lng != null ? { lat: info.lat, lng: info.lng } : null;
-    // 照片沒位置、又是今天拍的：用現在的位置當候選
-    const near = !gps && date === today ? await currentPosition() : null;
-    const all = deps.places();
-    const byId = new Map(all.map((p) => [p.id, p]));
-    const candidates: CheckinPlace[] = all.map((p) => ({
-      id: p.id,
-      name: p.name,
-      category: p.category,
-      status: p.status,
-      lat: p.lat ?? null,
-      lng: p.lng ?? null,
-      visit_date: p.visit_date ?? null,
-    }));
-    const pick = pickCheckin(candidates, { gps, near, date });
-    const visitDate = date > today ? today : date;
-    if (pick.sure) {
-      const place = byId.get(pick.sure.id);
-      if (place) {
-        showToast(`📷 照片是在「${place.name}」拍的`);
-        await deps.markDone(place, visitDate);
-      }
-      return;
-    }
-    if (!pick.options.length) {
-      showToast(gps ? '照片附近沒有清單上的地點，可以直接在卡片上按「去過了」' : '這張照片沒有位置資訊，可以直接在卡片上按「去過了」');
-      return;
-    }
-    const { root, close } = openModal(`
-      <h3>📷 這張是在哪拍的？</h3>
-      <p class="adv-lt-hint">${pick.basis === 'gps' ? '照片附近有這幾個' : pick.basis === 'near' ? '你現在附近有這幾個' : '這天行程上有這幾個'}</p>
-      <div class="adv-lt-result">${pick.options
-        .map((p, i) => `<button class="adv-lt-option" data-i="${i}"><strong>🏁 ${esc(p.name)}</strong></button>`)
-        .join('')}</div>
-      <div class="adv-modal-actions"><button class="adv-modal-btn adv-modal-btn--ghost" id="adv-lt-close">都不是</button></div>
-    `);
-    root.querySelector('#adv-lt-close')?.addEventListener('click', close);
-    root.querySelectorAll<HTMLButtonElement>('.adv-lt-option').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const place = byId.get(pick.options[Number(b.dataset.i)].id);
-        close();
-        if (place) await deps.markDone(place, visitDate);
-      })
-    );
-  });
-  file.click();
 }

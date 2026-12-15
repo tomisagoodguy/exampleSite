@@ -50,7 +50,6 @@ import { extractLinks, type LinkCandidate } from './linkparse.ts';
 import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCandidate, withBadges, type Resolved } from './linkshare.ts';
 import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
-import { photoCheckin, photoHead, readExif } from './photo-checkin.ts';
 import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
 import { MENU_NAME, MENU_PREFIX, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
 
@@ -64,8 +63,6 @@ interface LineMessage {
   address?: string;
   latitude?: number;
   longitude?: number;
-  contentProvider?: { type?: string };
-  imageSet?: { id: string; index: number; total: number };
 }
 
 interface LineEvent {
@@ -82,9 +79,7 @@ interface QuickReplyItem {
     | { type: 'postback'; label: string; data: string; displayText: string }
     | { type: 'message'; label: string; text: string }
     | { type: 'uri'; label: string; uri: string }
-    | { type: 'location'; label: string }
-    | { type: 'camera'; label: string }
-    | { type: 'cameraRoll'; label: string };
+    | { type: 'location'; label: string };
 }
 
 /** 這則訊息從哪來：group 是兩人群組的 ID（私訊為 null）；群組裡只回確定有東西的，不打擾聊天 */
@@ -271,8 +266,6 @@ const messageButton = (label: string, text: string): QuickReplyItem => ({
   action: { type: 'message', label, text },
 });
 
-const cameraButton: QuickReplyItem = { type: 'action', action: { type: 'camera', label: '📷 拍一張' } };
-const cameraRollButton: QuickReplyItem = { type: 'action', action: { type: 'cameraRoll', label: '🖼️ 從相簿選' } };
 
 function linkPickButton(c: LinkCandidate, url: string): QuickReplyItem {
   const chars = Array.from(optionLabel(c));
@@ -744,19 +737,6 @@ async function onLink(db: SupabaseClient, replyToken: string, actor: string, tex
   return true;
 }
 
-async function onImage(replyToken: string, actor: string, msg: LineMessage, ctx: Ctx): Promise<void> {
-  // 一次傳多張只看第一張，避免連回好幾則
-  if (msg.imageSet && msg.imageSet.index !== 1) return;
-  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
-  const db = dbFor(actor);
-  const head = token && (msg.contentProvider?.type ?? 'line') === 'line' ? await photoHead(msg.id, token) : null;
-  const info = head ? readExif(head) : null;
-  const res = await photoCheckin(db, passphrase(), actor, info, todayInTaipei());
-  // 群組裡大家會傳一般照片，認不出地點就不出聲
-  if (ctx.group && !res.found) return;
-  await replyWish(replyToken, res.reply);
-}
-
 async function onGroupCommand(db: SupabaseClient, replyToken: string, actor: string, type: string, ctx: Ctx): Promise<void> {
   try {
     if (type === 'group_status') {
@@ -1039,13 +1019,6 @@ async function onText(
   if (parsed.type === 'month') await replyMonth(db, replyToken, today);
   if (parsed.type === 'balance') await replyBalance(db, replyToken, today);
   if (parsed.type === 'nearby') await askNearby(db, replyToken, actor);
-  if (parsed.type === 'checkin_ask') {
-    await reply(replyToken, '📷 傳一張在現場拍的照片，我幫你打卡（點亮台灣也會跟著亮）\n認不出地點時會列出附近或今天行程上的讓你選', [
-      cameraButton,
-      cameraRollButton,
-      locationButton('📍 先分享位置'),
-    ]);
-  }
   if (parsed.type === 'link_help') {
     await reply(replyToken, '🔗 在 Google 地圖、IG 或部落格按「分享」→ 選 LINE → 傳給我，就會收進想做清單\n美食名單上的店會標出來，兩個人都可以傳');
   }
@@ -1232,7 +1205,6 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
     if (event.type === 'message' && event.message?.type === 'location') {
       await onLocation(replyToken, actor, event.message);
     }
-    if (event.type === 'message' && event.message?.type === 'image') await onImage(replyToken, actor, event.message, ctx);
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
     console.error('[line-webhook] 處理失敗', err instanceof Error ? err.message : JSON.stringify(err));

@@ -466,7 +466,7 @@ class DatingMapApp {
     });
   }
 
-  /** 🔗 貼連結收藏、📍 附近有什麼、📷 照片打卡：和 LINE bot 共用算法，用到才載入 */
+  /** 🔗 貼連結收藏、📍 附近有什麼：和 LINE bot 共用算法，用到才載入 */
   private setupLineTools() {
     const load = () => import('./linetools').catch(chunkFailed);
     const deps = {
@@ -477,12 +477,10 @@ class DatingMapApp {
         const pw = await this.withPassphrase(async (p) => p);
         return pw ? { passphrase: pw, person } : null;
       },
-      markDone: (place: PlaceEntry, date?: string) => this.markDone(place, date),
       refresh: () => this.refresh(),
     };
     document.getElementById('adv-link-save-btn')?.addEventListener('click', async () => (await load())?.openLinkSave(deps));
     document.getElementById('adv-nearby-btn')?.addEventListener('click', async () => (await load())?.openNearby());
-    document.getElementById('adv-photo-checkin-btn')?.addEventListener('click', async () => (await load())?.openPhotoCheckin(deps));
   }
 
   /**
