@@ -195,6 +195,9 @@ function loadLightModule(): Promise<LightModule> {
   return lightLoading;
 }
 
+/** 只影響行程最上面面板的資料表（plancheck.ts 讀的） */
+const PLAN_CHECK_ONLY = new Set(['dating_map_night_checks', 'dating_map_rain_swaps', 'dating_map_rain_keeps', 'dating_map_votes']);
+
 /** 弱網路下載不到分包時提示，不讓按鈕看起來沒反應 */
 function chunkFailed(err: unknown): null {
   console.error('載入程式失敗', err);
@@ -228,6 +231,7 @@ class DatingMapApp {
   private pendingOrigin: Promise<LatLng | null> | null = null;
   private guides: Guide[] = [];
   private rainPlanModule: Promise<typeof import('./rainplan') | null> | null = null;
+  private planCheckModule: Promise<typeof import('./plancheck') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
@@ -564,6 +568,14 @@ class DatingMapApp {
 
   private setupRealtime() {
     subscribeToChanges(async (table) => {
+      // 投票、出發前檢查、雨天換過：讓面板重讀；只動這幾張表就不用整頁重抓
+      if (PLAN_CHECK_ONLY.has(table)) {
+        const mod = await this.planCheckModule;
+        mod?.invalidatePlanCheck();
+        this.renderAll();
+        return;
+      }
+      if (table === 'dating_map_outing_log' || table === 'dating_map_places') void this.planCheckModule?.then((mod) => mod?.invalidatePlanCheck());
       if (table === 'dating_map_categories') {
         await this.loadCategories();
         this.renderAll();
@@ -681,6 +693,7 @@ class DatingMapApp {
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
     this.renderRainPlan();
+    this.renderPlanCheck();
     this.syncGuideTaste();
     setOccasionKinds(occasionKinds(this.occasions));
     renderGuides(
@@ -1375,6 +1388,18 @@ class DatingMapApp {
       console.warn('讀取景點故事失敗，先不顯示故事', err);
       setStories([], []);
     }
+  }
+
+  /** 🧭 行程最上面的投票／出發前檢查／雨天換過的面板（plancheck.ts），跟 LINE 同一份資料 */
+  private renderPlanCheck() {
+    this.planCheckModule ??= import('./plancheck').catch(chunkFailed);
+    void this.planCheckModule.then((mod) => {
+      if (!mod) {
+        this.planCheckModule = null;
+        return;
+      }
+      mod.renderPlanCheck(() => this.renderAll());
+    });
   }
 
   /** 🧭 行程 7 天內有排的日子才載入 rainplan.ts：每天一列天氣，會下雨的多「☔ 雨天備案」；天氣查完模組自己重畫那幾列 */
