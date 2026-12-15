@@ -4,13 +4,10 @@
  * 收件人是 dating_map_settings 的 daily_outing_recipients（沒設只推阿康），同一人同一天只推一次。
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { weekendDates } from './suggest.ts';
-import type { WeeklyPick } from './outing.ts';
+import type { SavedRow } from './saved.ts';
+export { SAVED_MAX, savedPicks, type SavedRow } from './saved.ts';
 
 export const DAILY_JOB = 'line-daily-outing';
-export const SAVED_MAX = 5;
-const SAVED_WHY = '📌 你收藏的路線';
-const BOTH_SAVED_WHY = '💞 你們都收藏了';
 
 /** 推播收件人：名字陣列（要在 LINE_USER_MAP 裡），讀不到或沒設就只推阿康，省 LINE 用量 */
 export async function dailyRecipients(db: SupabaseClient): Promise<string[]> {
@@ -41,47 +38,6 @@ export async function pushedToday(db: SupabaseClient, today: string): Promise<Se
     .gte('created_at', taipeiDayStart(today));
   if (error) throw new Error(`讀今天的每日推薦失敗：${error.message}`);
   return new Set(((data ?? []) as { person: string }[]).map((r) => r.person));
-}
-
-export interface SavedRow {
-  person: string;
-  guide_id: number | string;
-}
-
-/**
- * 「我的收藏」：自己收藏的在前（最多 5 條），再來是對方收藏的（最多 5 條），兩人都收藏的標「💞 你們都收藏了」；
- * rows 要依收藏時間新到舊，日期排在最近能出門的週末那天。label 把對方的資料名字換成稱呼（小黃 → 寶寶）
- */
-export function savedPicks(rows: SavedRow[], me: string, now: Date, label: (person: string) => string = (p) => p): WeeklyPick[] {
-  const date = weekendDates(now)[0];
-  if (!date) return [];
-  const savers = new Map<number, Set<string>>();
-  const order: { id: number; person: string }[] = [];
-  for (const r of rows) {
-    const id = Number(r.guide_id);
-    const person = String(r.person ?? '').trim();
-    if (!Number.isInteger(id) || id <= 0 || !person) continue;
-    if (!savers.has(id)) savers.set(id, new Set());
-    savers.get(id)!.add(person);
-    order.push({ id, person });
-  }
-  const seen = new Set<number>();
-  const mine: WeeklyPick[] = [];
-  const theirs: WeeklyPick[] = [];
-  for (const { id, person } of order) {
-    if (seen.has(id)) continue;
-    const who = savers.get(id)!;
-    if (who.has(me)) {
-      if (mine.length >= SAVED_MAX) continue;
-      seen.add(id);
-      mine.push({ guide: id, date, why: who.size > 1 ? BOTH_SAVED_WHY : SAVED_WHY });
-    } else if (person !== me) {
-      if (theirs.length >= SAVED_MAX) continue;
-      seen.add(id);
-      theirs.push({ guide: id, date, why: `📌 ${label(person)}收藏的路線` });
-    }
-  }
-  return [...mine, ...theirs];
 }
 
 /** 兩人的收藏（每人每條最近一次），新到舊 */

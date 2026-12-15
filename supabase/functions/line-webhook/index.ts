@@ -41,7 +41,7 @@ import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } f
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
-import { recallPlace, recallYearAgo } from './recall.ts';
+import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
@@ -433,11 +433,22 @@ async function replyTransit(db: SupabaseClient, replyToken: string, actor: strin
 
 /** 「附近名店」：只讀資料庫的美食名單，不用 Google 配額；沒有近期定位就用士林站 */
 async function replyFoodLists(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
-  const recent = await getSavedLocation(db, actor);
-  const at = recent ?? { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
-  const { text } = await listedNearText(db, at, recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站');
-  const hint = recent ? '' : '\n\n（沒有你的近期位置，先用士林站；分享位置後再打一次「附近名店」）';
-  await reply(replyToken, text + hint, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
+  const text = await foodListsText(db, actor, null, '\n\n（沒有你的近期位置，先用士林站；分享位置後再打一次「附近名店」）');
+  await reply(replyToken, text, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
+}
+
+/** 附近名店的文字：有給位置（網頁定位）用那裡，否則用 LINE 存的近期定位，都沒有就用士林站並附上 noLocationHint */
+async function foodListsText(
+  db: SupabaseClient,
+  actor: string,
+  given: { lat: number; lng: number } | null,
+  noLocationHint: string
+): Promise<string> {
+  const recent = given ? null : await getSavedLocation(db, actor);
+  const at = given ? { ...given, label: '你' } : recent ?? { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
+  const label = given ? '你' : recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站';
+  const { text } = await listedNearText(db, at, label);
+  return given || recent ? text : text + noLocationHint;
 }
 
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
@@ -2002,7 +2013,8 @@ function decodeWho(raw: string | null): string {
  * 網頁在懶人包按 ❤️ 喜歡、📌 收藏後呼叫：跟 LINE 按鈕一樣檢查兩人是不是都想去，第一次配對就各推「💞 你們都想去」。
  * 喜歡、收藏本身網頁直接寫 RPC，這裡只負責 LINE 推播；同一條、同一對人只會通知一次（dating_map_outing_matches）
  */
-async function handleWebMatch(req: Request): Promise<Response> {
+/** 網頁呼叫共用的檢查：限網站來源、POST、密碼 header 與身分；通過回 { actor, body }，否則回要送出的 Response */
+async function webAuth(req: Request): Promise<{ actor: string; body: Record<string, unknown> } | Response> {
   if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
   if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
@@ -2012,16 +2024,75 @@ async function handleWebMatch(req: Request): Promise<Response> {
   }
   const actor = decodeWho(req.headers.get('x-dating-map-who'));
   if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
-  let body: { guide_id?: unknown };
   try {
-    body = (await req.json()) as typeof body;
+    const body = (await req.json()) as unknown;
+    if (!body || typeof body !== 'object') return webResponse({ error: 'invalid' }, 400);
+    return { actor, body: body as Record<string, unknown> };
   } catch {
     return webResponse({ error: 'invalid' }, 400);
   }
+}
+
+async function handleWebMatch(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const { actor, body } = auth;
   const guideId = Number(body?.guide_id);
   if (!Number.isInteger(guideId) || guideId <= 0) return webResponse({ error: 'invalid' }, 400);
   await notifyMatches(dbFor(actor), actor, guideId);
   return webResponse({ ok: true });
+}
+
+/** 網頁「🤖 小幫手」能問的只讀指令，回 LINE 同一段文字 */
+const WEB_TEXT_KINDS = ['travel_news', 'accuracy', 'year_ago', 'recall', 'checkup', 'food_lists'] as const;
+type WebTextKind = (typeof WEB_TEXT_KINDS)[number];
+const WEB_TEXT_LABEL: Record<WebTextKind, string> = {
+  travel_news: '旅遊快訊',
+  accuracy: '推薦準不準',
+  year_ago: '一年前的今天',
+  recall: '回憶',
+  checkup: '行程健檢',
+  food_lists: '附近名店',
+};
+
+/**
+ * 網頁的旅遊快訊、推薦準不準、一年前的今天、回憶、行程健檢、附近名店：跑跟 LINE 同一支函式、回同一段文字，
+ * 兩邊不會各算一套。body { kind, q?（回憶的地點）, date?（健檢日期 YYYY-MM-DD）, lat?, lng?（附近名店的網頁定位） }
+ */
+async function handleWebText(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const { actor, body } = auth;
+  const kind = String(body.kind ?? '') as WebTextKind;
+  if (!WEB_TEXT_KINDS.includes(kind)) return webResponse({ error: 'invalid' }, 400);
+  const db = dbFor(actor);
+  const today = todayInTaipei();
+  try {
+    let text: string;
+    if (kind === 'travel_news') text = await travelNews();
+    else if (kind === 'accuracy') text = await accuracyReport(db);
+    else if (kind === 'year_ago') text = await recallYearAgo(db, today);
+    else if (kind === 'recall') {
+      const q = parseRecall(`回憶 ${String(body.q ?? '').trim()}`);
+      if (!q) return webResponse({ error: 'invalid' }, 400);
+      text = await recallPlace(db, q);
+    } else if (kind === 'checkup') {
+      const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date) ? body.date : null;
+      text = await checkupReply(db, date, today);
+    } else {
+      const lat = Number(body.lat);
+      const lng = Number(body.lng);
+      const given =
+        body.lat != null && body.lng != null && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+          ? { lat, lng }
+          : null;
+      text = await foodListsText(db, actor, given, '\n\n（沒拿到你的位置，先用士林站；允許網頁讀位置後再按一次）');
+    }
+    return webResponse({ text });
+  } catch (err) {
+    console.error(`[line-webhook] 網頁${WEB_TEXT_LABEL[kind]}失敗`, err instanceof Error ? err.message : JSON.stringify(err));
+    return webResponse({ text: `${WEB_TEXT_LABEL[kind]}暫時讀不到，等一下再按一次` });
+  }
 }
 
 /** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
@@ -2264,6 +2335,7 @@ Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
+  if (pathname.endsWith('/web-text')) return handleWebText(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);

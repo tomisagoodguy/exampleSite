@@ -1,4 +1,4 @@
-// 網頁與 LINE 共用的規則（ranking.ts、lightup-rules.ts）單元測試：只測不連網的部分。
+// 網頁與 LINE 共用的規則（ranking.ts、lightup-rules.ts）單元測試（含 saved.ts）：只測不連網的部分。
 // 執行：cd supabase/functions/line-webhook && DENO_NO_PACKAGE_JSON=1 deno test --node-modules-dir=none
 import assert from 'node:assert/strict';
 import { HOME_COUNTY, keysOf, nextWindow, rankNextCounties } from './lightup-rules.ts';
@@ -46,4 +46,27 @@ Deno.test('推薦分數：省錢月便宜路線加分', () => {
   const c = toCandidate(guide());
   assert.ok(c && isCheapGuide(c.guide));
   assert.ok(Math.abs(candidateScore(c, 'any', { thrifty: true }) - candidateScore(c, 'any', {}) - THRIFTY_BOOST) < 1e-9);
+});
+
+Deno.test('我的收藏：LINE daily.ts 與網頁用的是 saved.ts 同一支 savedPicks', async () => {
+  const daily = await import('./daily.ts');
+  const saved = await import('./saved.ts');
+  assert.equal(daily.savedPicks, saved.savedPicks);
+  const picks = saved.savedPicks(
+    [
+      { person: '小黃', guide_id: 3 },
+      { person: '阿康', guide_id: 7 },
+      { person: '阿康', guide_id: 3 },
+    ],
+    '阿康',
+    new Date('2026-12-15T04:00:00Z'),
+    (p) => (p === '小黃' ? '寶寶' : p)
+  );
+  assert.deepEqual(
+    picks.map((p) => [p.guide, p.why]),
+    [
+      [3, saved.BOTH_SAVED_WHY],
+      [7, saved.SAVED_WHY],
+    ]
+  );
 });
