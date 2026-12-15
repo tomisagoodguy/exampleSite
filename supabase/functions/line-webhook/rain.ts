@@ -100,6 +100,18 @@ export interface RainSwap {
   guide?: number;
   places?: number[];
   reset: number[];
+  /** 哪個計畫（day／g:<懶人包 id>）；舊卡片沒有 */
+  plan?: string;
+}
+
+/** 換成 B 計畫的結果：訊息與換了什麼（記到 dating_map_rain_swaps，換回原計畫靠它） */
+export interface SwapResult {
+  text: string;
+  changed: boolean;
+  bTitle: string | null;
+  bGuideId: number | null;
+  added: { id: number; status: 'idea' | 'proposed' }[];
+  reset: { id: number; sort_order: number | null }[];
 }
 
 const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,status';
@@ -141,14 +153,29 @@ export function dryText(dry: DryWindow | null, outdoorName?: string): string {
   return `⛅ ${dry.start}:00–${dry.end}:00 雨可能會停，${spot}可以挪到這段`;
 }
 
-/** postback：rb:s:<日期>:<g懶人包 id 或 p地點 id.id>:<退回的地點 id.id>；超過 300 字就少退幾個 */
+/** 計畫代號在 postback 裡的短寫：day → d、g:12 → g12 */
+export function planCode(key: string): string | null {
+  if (key === 'day') return 'd';
+  const m = /^g:(\d+)$/.exec(key);
+  return m ? `g${m[1]}` : null;
+}
+
+export function planFromCode(code: string): string | null {
+  if (code === 'd') return 'day';
+  const m = /^g(\d+)$/.exec(code);
+  return m ? `g:${m[1]}` : null;
+}
+
+/** postback：rb:s:<日期>:<g懶人包 id 或 p地點 id.id>:<退回的地點 id.id>[:<計畫 d／g12>]；超過 300 字就少退幾個 */
 export function encodeSwap(swap: RainSwap): string {
   const target = swap.guide != null ? `g${swap.guide}` : `p${(swap.places ?? []).join('.')}`;
+  const code = swap.plan ? planCode(swap.plan) : null;
+  const tail = code ? `:${code}` : '';
   let reset = swap.reset.slice(0, RESET_MAX);
-  let raw = `rb:s:${swap.date}:${target}:${reset.join('.')}`;
+  let raw = `rb:s:${swap.date}:${target}:${reset.join('.')}${tail}`;
   while (raw.length > POSTBACK_MAX && reset.length) {
     reset = reset.slice(0, -1);
-    raw = `rb:s:${swap.date}:${target}:${reset.join('.')}`;
+    raw = `rb:s:${swap.date}:${target}:${reset.join('.')}${tail}`;
   }
   return raw;
 }
@@ -157,13 +184,33 @@ const ids = (text: string) => (text ? text.split('.').map(Number) : []);
 const validIds = (list: number[]) => list.every((n) => Number.isInteger(n) && n > 0);
 
 export function decodeSwap(raw: string): RainSwap | null {
-  const m = /^rb:s:(\d{4}-\d{2}-\d{2}):([gp])([\d.]+):([\d.]*)$/.exec(raw);
+  const m = /^rb:s:(\d{4}-\d{2}-\d{2}):([gp])([\d.]+):([\d.]*)(?::(d|g\d+))?$/.exec(raw);
   if (!m || Number.isNaN(Date.parse(m[1]))) return null;
   const target = ids(m[3]);
   const reset = ids(m[4]);
   if (!target.length || !validIds(target) || !validIds(reset) || reset.length > RESET_MAX) return null;
-  if (m[2] === 'g') return target.length === 1 ? { date: m[1], guide: target[0], reset } : null;
-  return target.length <= B_PLACES_MAX ? { date: m[1], places: target, reset } : null;
+  const plan = m[5] ? planFromCode(m[5]) ?? undefined : undefined;
+  if (m[2] === 'g') return target.length === 1 ? { date: m[1], guide: target[0], reset, ...(plan ? { plan } : {}) } : null;
+  return target.length <= B_PLACES_MAX ? { date: m[1], places: target, reset, ...(plan ? { plan } : {}) } : null;
+}
+
+/** 「☀️ 照原計畫」：rb:k:<降雨>[:<日期>:<計畫 d／g12>]；舊卡片只有降雨 */
+export function encodeKeep(chance: number, date: string, planKey: string): string {
+  const code = planCode(planKey);
+  return code ? `rb:k:${chance}:${date}:${code}` : `rb:k:${chance}`;
+}
+
+export function decodeKeep(raw: string): { chance: number | null; date: string | null; plan: string | null } | null {
+  const m = /^rb:k(?::(\d{1,3}))?(?::(\d{4}-\d{2}-\d{2}):(d|g\d+))?$/.exec(raw);
+  if (!m) return null;
+  return { chance: m[1] ? Number(m[1]) : null, date: m[2] ?? null, plan: m[3] ? planFromCode(m[3]) : null };
+}
+
+/** 「↩️ 換回原計畫」：rb:u:<換 B 計畫紀錄 id> */
+export const encodeUndo = (swapId: number) => `rb:u:${swapId}`;
+export function decodeUndo(raw: string): number | null {
+  const m = /^rb:u:(\d{1,12})$/.exec(raw);
+  return m ? Number(m[1]) : null;
 }
 
 /** 行程裡那天的地點：室內比例、戶外站、中心點 */
@@ -409,7 +456,7 @@ export const needsPlanB = (r: RainCheck) => r.wet && r.mostlyOutdoor && r.foreca
 /** 「📅 換成 B 計畫」要送的資料 */
 export function swapFor(r: RainCheck): RainSwap | null {
   if (!r.b) return null;
-  const base = { date: r.plan.date, reset: r.plan.resetIds };
+  const base = { date: r.plan.date, reset: r.plan.resetIds, plan: r.plan.key };
   return r.b.kind === 'guide'
     ? { ...base, guide: r.b.candidate.guide.id }
     : { ...base, places: r.b.places.map((p) => p.place.id) };
@@ -419,42 +466,50 @@ export function swapFor(r: RainCheck): RainSwap | null {
 
 /**
  * 原本那天的戶外站用網頁「↩️ 退回」同一支 RPC（dating_map_reset_to_idea）退回願望清單，只動那天還排著的；
- * B 計畫的站照網頁「📅 照這個排行程」：願望清單／提案中的依順序定案到那天、排在那天最後，已在行程或去過的不動
+ * B 計畫的站照網頁「📅 照這個排行程」：願望清單／提案中的依順序定案到那天、排在那天最後，已在行程或去過的不動。
+ * 回傳換了什麼，呼叫端用 recordSwap 記下來（換回原計畫靠它）
  */
-export async function swapToPlanB(db: SupabaseClient, pass: string, swap: RainSwap, today: string): Promise<string> {
-  if (swap.date < today) return '這個 B 計畫的日期已經過了';
+export async function swapToPlanB(db: SupabaseClient, pass: string, swap: RainSwap, today: string): Promise<SwapResult> {
+  const none = (text: string): SwapResult => ({ text, changed: false, bTitle: null, bGuideId: null, added: [], reset: [] });
+  if (swap.date < today) return none('這個 B 計畫的日期已經過了');
 
-  let resetNames: string[] = [];
+  let resetRows: { id: number; name: string; sort_order: number | null }[] = [];
   if (swap.reset.length) {
     const { data, error } = await db
       .from('dating_map_places')
-      .select('id,name')
+      .select('id,name,sort_order')
       .in('id', swap.reset)
       .eq('status', 'confirmed')
       .eq('visit_date', swap.date);
     if (error) throw error;
-    const rows = (data ?? []) as { id: number; name: string }[];
-    if (rows.length) {
-      const { error: resetError } = await db.rpc('dating_map_reset_to_idea', { p_passphrase: pass, p_ids: rows.map((r) => r.id) });
-      if (resetError) throw resetError;
-      resetNames = rows.map((r) => r.name);
-    }
+    resetRows = (data ?? []) as typeof resetRows;
   }
 
   let order: number[] = swap.places ?? [];
   let title = '附近的室內地點';
+  let bTitle: string | null = null;
   if (swap.guide != null) {
     const guide = (await fetchGuides(db, { id: swap.guide }))[0];
-    if (!guide) return '這條懶人包已經刪掉了，到網頁挑別的';
+    if (!guide) return none('這條懶人包已經刪掉了，到網頁挑別的');
     title = `「${guide.title}」`;
+    bTitle = guide.title;
     order = [...new Set(guide.stops.flatMap((s) => (s.place ? [s.place.id] : [])))];
   }
+
+  if (resetRows.length) {
+    const { error: resetError } = await db.rpc('dating_map_reset_to_idea', { p_passphrase: pass, p_ids: resetRows.map((r) => r.id) });
+    if (resetError) throw resetError;
+  }
+
   const { data: rowsData, error: rowsError } = await db.from('dating_map_places').select('id,name,status').in('id', order);
   if (rowsError) throw rowsError;
   const rows = (rowsData ?? []) as { id: number; name: string; status: string }[];
+  const resetIds = new Set(resetRows.map((r) => r.id));
   const todo = order
     .map((id) => rows.find((r) => r.id === id))
-    .filter((r): r is { id: number; name: string; status: string } => r != null && (r.status === 'idea' || r.status === 'proposed'));
+    .filter((r): r is { id: number; name: string; status: 'idea' | 'proposed' } =>
+      r != null && (r.status === 'idea' || r.status === 'proposed') && !resetIds.has(r.id));
+  if (bTitle === null) bTitle = todo.map((r) => r.name).slice(0, 3).join('、') || null;
 
   const { data: dayData, error: dayError } = await db
     .from('dating_map_places')
@@ -464,6 +519,7 @@ export async function swapToPlanB(db: SupabaseClient, pass: string, swap: RainSw
   if (dayError) throw dayError;
   const orders = (dayData ?? []).map((r: { sort_order: number | null }) => r.sort_order ?? 0);
   const start = orders.length ? Math.max(...orders) + 1 : 0;
+  const added: SwapResult['added'] = [];
   for (const [i, place] of todo.entries()) {
     const { error } = await db.rpc('dating_map_update', {
       p_passphrase: pass,
@@ -473,22 +529,102 @@ export async function swapToPlanB(db: SupabaseClient, pass: string, swap: RainSw
       p_sort_order: start + i,
     });
     if (error) throw error;
+    added.push({ id: place.id, status: place.status });
   }
 
+  const resetNames = resetRows.map((r) => r.name);
+  const reset = resetRows.map((r) => ({ id: r.id, sort_order: r.sort_order }));
+  const base = { changed: added.length > 0 || reset.length > 0, bTitle, bGuideId: swap.guide ?? null, added, reset };
   const day = `${Number(swap.date.slice(5, 7))}/${Number(swap.date.slice(8, 10))}`;
-  if (!todo.length && !resetNames.length) return `✅ 已經換好了，${day} 的行程就是 B 計畫`;
+  if (!todo.length && !resetNames.length) return { ...base, text: `✅ 已經換好了，${day} 的行程就是 B 計畫` };
   const skipped = rows.length - todo.length;
+  return {
+    ...base,
+    text: [
+      `📅 換好了：${title}${todo.length ? ` ${todo.length} 站排進 ${day}` : ''}`,
+      ...(skipped > 0 ? [`（${skipped} 站原本就在行程裡或去過）`] : []),
+      ...(resetNames.length ? [`↩️ ${resetNames.join('、')} 退回願望清單，天氣好再去`] : []),
+    ].join('\n'),
+  };
+}
+
+/** 記下這次換了什麼；回傳紀錄 id（失敗回 null，只是不能一鍵換回） */
+export async function recordSwap(
+  db: SupabaseClient,
+  pass: string,
+  info: { date: string; planKey: string; planTitle: string | null; rainChance: number | null },
+  result: SwapResult,
+  how: 'auto' | 'line' | 'web',
+  by: string | null,
+): Promise<number | null> {
+  if (!result.changed) return null;
+  const { data, error } = await db.rpc('dating_map_rain_swap_record', {
+    p_passphrase: pass,
+    p_target_date: info.date,
+    p_plan_key: info.planKey,
+    p_plan_title: info.planTitle,
+    p_b_guide_id: result.bGuideId,
+    p_b_title: result.bTitle,
+    p_added: result.added,
+    p_reset: result.reset,
+    p_how: how,
+    p_rain_chance: info.rainChance,
+    p_by: by,
+  });
+  if (error) {
+    console.error('[line-webhook] 換 B 計畫紀錄失敗', error.message);
+    return null;
+  }
+  return typeof data === 'number' ? data : Number(data) || null;
+}
+
+export interface UndoResult {
+  ok: boolean;
+  already: boolean;
+  removed: number;
+  back: number;
+  date: string;
+  plan_title: string | null;
+  b_title: string | null;
+}
+
+/** 換回原計畫（dating_map_rain_swap_undo，LINE 與網頁同一支）；回一句話 */
+export async function undoSwap(db: SupabaseClient, pass: string, swapId: number, by: string | null): Promise<string> {
+  const { data, error } = await db.rpc('dating_map_rain_swap_undo', { p_passphrase: pass, p_swap_id: swapId, p_by: by });
+  if (error) {
+    if (/日期已經過了/.test(error.message)) return '那天已經過了，不用換回來';
+    if (/找不到/.test(error.message)) return '找不到這次換的紀錄，到網頁行程手動調整';
+    throw error;
+  }
+  return undoText(data as UndoResult);
+}
+
+export function undoText(r: UndoResult): string {
+  const day = `${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}`;
+  const original = r.plan_title ? `「${r.plan_title}」` : '原計畫';
+  if (r.already) return `✅ ${day} 已經換回${original}了`;
+  if (!r.removed && !r.back) return `↩️ ${day} 的行程後來有改過，沒有東西要換回；照原計畫就好`;
   return [
-    `📅 換好了：${title}${todo.length ? ` ${todo.length} 站排進 ${day}` : ''}`,
-    ...(skipped > 0 ? [`（${skipped} 站原本就在行程裡或去過）`] : []),
-    ...(resetNames.length ? [`↩️ ${resetNames.join('、')} 退回願望清單，天氣好再去`] : []),
+    `↩️ 換回${original}了`,
+    ...(r.back ? [`${r.back} 站排回 ${day}`] : []),
+    ...(r.removed ? [`B 計畫的 ${r.removed} 站放回原本的清單`] : []),
+    '☂️ 記得帶傘',
   ].join('\n');
 }
 
-/** 推播收件人：dating_map_settings 的 rain_check_recipients（名字陣列，要在 LINE_USER_MAP 裡），沒設就只推阿康 */
-export async function rainRecipients(db: SupabaseClient): Promise<string[]> {
+/** 按「☀️ 照原計畫」記下來，當天早上不自動換；失敗只記 log */
+export async function keepPlan(db: SupabaseClient, pass: string, date: string, planKey: string, by: string): Promise<void> {
+  const { error } = await db.rpc('dating_map_rain_keep', { p_passphrase: pass, p_target_date: date, p_plan_key: planKey, p_by: by });
+  if (error) console.error('[line-webhook] 照原計畫紀錄失敗', error.message);
+}
+
+/**
+ * 推播收件人：dating_map_settings 的 key（預設 rain_check_recipients；名字陣列，要在 LINE_USER_MAP 裡），沒設就只推阿康。
+ * 早上自動換用 rain_auto_recipients、出發前一晚檢查用 night_check_recipients
+ */
+export async function rainRecipients(db: SupabaseClient, key = 'rain_check_recipients'): Promise<string[]> {
   const fallback = ['阿康'];
-  const { data, error } = await db.from('dating_map_settings').select('value').eq('key', 'rain_check_recipients').maybeSingle();
+  const { data, error } = await db.from('dating_map_settings').select('value').eq('key', key).maybeSingle();
   if (error) {
     console.error('[line-webhook] 雨天推播收件人讀取失敗', error.message);
     return fallback;
