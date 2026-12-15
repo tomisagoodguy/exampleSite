@@ -1,8 +1,8 @@
 /**
- * 圖文選單（rich menu）：私訊畫面底下常駐 10 格按鈕。
- * 上排是原本在 LINE Official Account Manager 手動設的記帳六格（記一筆／帳本／餘額／復原／去哪玩／找吃的，去哪玩與找吃的移到下排共用），
- * 下排加上附近有什麼、我的收藏、打卡、開破關地圖。用 API 設成預設後會蓋過 OA Manager 的選單，所以原本的按鈕一定要放進來。
- * LINE 的圖文選單只出現在一對一聊天，群組裡看不到；「附近有什麼」「打卡」會再跳出分享位置／拍照按鈕（選單本身不能直接開相機或定位）。
+ * 圖文選單（rich menu）：私訊畫面底下常駐 9 格按鈕（3×3）。
+ * 上排是原本在 LINE Official Account Manager 手動設的記帳六格（記一筆／帳本／餘額／復原／去哪玩／找吃的），
+ * 再加上附近有什麼、我的收藏、開破關地圖。用 API 設成預設後會蓋過 OA Manager 的選單，所以原本的按鈕一定要放進來。
+ * LINE 的圖文選單只出現在一對一聊天，群組裡看不到；「附近有什麼」會再跳出分享位置按鈕（選單本身不能直接開定位）。
  * 設定由 /richmenu 端點做（要 x-reminder-key）：預設只驗證；{"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成預設，並刪掉舊版 poguan-* 選單；
  * {"remove":true} 拿掉 API 預設選單，退回 OA Manager 手動設的那個。
  */
@@ -16,8 +16,8 @@ export const MENU_NAME = `${MENU_PREFIX}v2`;
 
 const W = 2500;
 const H = 1686;
-const COLS = 5;
-const ROWS = 2;
+const COLS = 3;
+const ROWS = 3;
 const CW = W / COLS;
 const RH = H / ROWS;
 
@@ -45,7 +45,6 @@ export function cells(liffId: string): Cell[] {
     say('🍴', '找吃的'),
     say('📍', '附近有什麼'),
     say('📌', '我的收藏'),
-    say('📷', '打卡'),
     { emoji: '🌐', label: '開破關地圖', action: { type: 'uri', label: '開破關地圖', uri: SITE_URL } },
   ];
 }
