@@ -58,6 +58,12 @@ export type Parsed =
   | { type: 'recall'; q: string }
   | { type: 'year_ago' }
   | { type: 'travel_news' }
+  | { type: 'nearby' }
+  | { type: 'checkin_ask' }
+  | { type: 'link_help' }
+  | { type: 'group_bind' }
+  | { type: 'group_unbind' }
+  | { type: 'group_status' }
   | { type: 'night_check' }
   | { type: 'vote' };
 
@@ -210,6 +216,17 @@ const COMMANDS: Record<string, Parsed> = {
   推薦準確度: { type: 'accuracy' },
   我的收藏: { type: 'saved_guides' },
   收藏的路線: { type: 'saved_guides' },
+  附近有什麼: { type: 'nearby' },
+  附近有啥: { type: 'nearby' },
+  這附近有什麼: { type: 'nearby' },
+  打卡: { type: 'checkin_ask' },
+  照片打卡: { type: 'checkin_ask' },
+  收藏連結: { type: 'link_help' },
+  怎麼收藏: { type: 'link_help' },
+  綁定群組: { type: 'group_bind' },
+  解除群組: { type: 'group_unbind' },
+  解除綁定群組: { type: 'group_unbind' },
+  群組狀態: { type: 'group_status' },
 };
 
 const METHOD_WORDS = new Map(

@@ -287,6 +287,84 @@ export async function notifyGuideMatch(passphrase: string, person: string, guide
   }
 }
 
+/** LINE bot「轉傳就收藏」的候選（pick 原樣送回 save） */
+export interface WebLinkPick {
+  s: 'lk';
+  n: string;
+  p: [number, number];
+  a?: string;
+  c: string;
+  u?: string;
+}
+
+export interface WebLinkOption {
+  label: string;
+  address: string | null;
+  badges: string[];
+  pick: WebLinkPick;
+}
+
+export interface WebLinkResolved {
+  title: string | null;
+  failure: string | null;
+  url: string;
+  sure: WebLinkPick | null;
+  options: WebLinkOption[];
+}
+
+/** 🔗 貼連結收藏：請 LINE bot 用同一套解析（resolve）與存法（save）；失敗丟錯 */
+export async function webLink(passphrase: string, person: string, body: { action: 'resolve'; url: string }): Promise<WebLinkResolved>;
+export async function webLink(passphrase: string, person: string, body: { action: 'save'; pick: WebLinkPick }): Promise<{ text: string; placeId: number | null; created: boolean }>;
+export async function webLink(passphrase: string, person: string, body: unknown): Promise<any> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  headers.set('x-dating-map-pass', passphrase);
+  headers.set('x-dating-map-who', base64Utf8(person));
+  const res = await fetch(`${LINE_WEBHOOK_URL}/link`, { method: 'POST', headers, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`link ${res.status}`);
+  return res.json();
+}
+
+type Box = { south: number; north: number; west: number; east: number };
+
+/** 📍 附近有什麼要的三份資料（名單美食、地點、經過的懶人包），欄位同 LINE 的 nearby-db.ts */
+export async function fetchNearbyData(foodBox: Box, placeBox: Box): Promise<{ listed: unknown[]; places: unknown[]; guides: unknown[] }> {
+  const [listedRes, placesRes] = await Promise.all([
+    supabase
+      .from('dating_map_food_list_spots')
+      .select('name,lat,lng,address,area,badges,dishes,rank,food_kinds')
+      .not('lat', 'is', null)
+      .gte('lat', foodBox.south).lte('lat', foodBox.north)
+      .gte('lng', foodBox.west).lte('lng', foodBox.east)
+      .order('rank', { ascending: false })
+      .limit(300),
+    supabase
+      .from('dating_map_places')
+      .select('id,name,category,lat,lng,status,liked_by')
+      .gte('lat', placeBox.south).lte('lat', placeBox.north)
+      .gte('lng', placeBox.west).lte('lng', placeBox.east)
+      .limit(800),
+  ]);
+  if (placesRes.error) throw placesRes.error;
+  const listed = ((listedRes.data ?? []) as { badges: string[] | null }[]).map((r) => ({ ...r, badges: r.badges ?? [] }));
+  const places = (placesRes.data ?? []) as { id: number; lat: number | null; lng: number | null }[];
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const guides = new Map<number, { id: number; title: string; duration: string; stops: { lat: number | null; lng: number | null }[] }>();
+  if (places.length) {
+    const { data } = await supabase
+      .from('dating_map_guide_stops')
+      .select('guide_id,place_id,guide:dating_map_guides(id,title,duration)')
+      .in('place_id', places.map((p) => p.id).slice(0, 300));
+    for (const row of (data ?? []) as unknown as { place_id: number; guide: { id: number; title: string; duration: string } | null }[]) {
+      const p = byId.get(row.place_id);
+      if (!row.guide || !p) continue;
+      const g = guides.get(row.guide.id) ?? { ...row.guide, stops: [] };
+      g.stops.push({ lat: p.lat, lng: p.lng });
+      guides.set(g.id, g);
+    }
+  }
+  return { listed, places, guides: [...guides.values()] };
+}
+
 /** 網頁「🤖 小幫手」能問的：跟 LINE 同名指令同一支函式、同一段文字（line-webhook /web-text） */
 export type WebTextRequest =
   | { kind: 'travel_news' | 'accuracy' | 'year_ago' }

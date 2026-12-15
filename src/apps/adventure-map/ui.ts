@@ -2159,9 +2159,10 @@ export function openProposeModal(
   });
 }
 
-export function openMarkDoneModal(title = '標記已去過'): Promise<{ visitDate: string; note: string } | null> {
+export function openMarkDoneModal(title = '標記已去過', date?: string): Promise<{ visitDate: string; note: string } | null> {
   return new Promise((resolve) => {
-    const today = new Date().toISOString().slice(0, 10);
+    // 照片打卡會帶照片的拍攝日
+    const today = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : new Date().toISOString().slice(0, 10);
     const { root, close } = openModal(`
       <h3>${esc(title)}</h3>
       <label>去的日期</label>

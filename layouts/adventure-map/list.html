@@ -80,6 +80,12 @@
       </div>
     </div>
     <button class="adv-hero__next-trip-btn" id="adv-next-trip-btn">📅 最近行程要去哪？</button>
+    {{/* 和 LINE bot 同一套：轉傳連結收藏、附近有什麼、照片打卡 */}}
+    <div class="adv-hero__tools" role="group" aria-label="快速工具">
+      <button class="adv-hero__tool" id="adv-link-save-btn" title="貼 Google 地圖、IG、部落格連結收藏地點（跟傳給 LINE bot 一樣）">🔗 貼連結收藏</button>
+      <button class="adv-hero__tool" id="adv-nearby-btn" title="你附近的想做清單、名單美食、懶人包（跟 LINE 傳位置一樣）">📍 附近有什麼</button>
+      <button class="adv-hero__tool" id="adv-photo-checkin-btn" title="選一張現場照片，用照片的位置打卡">📷 照片打卡</button>
+    </div>
   </div>
 
   {{/* ─── 首次造訪說明（看過一次後用 localStorage 記住，不再顯示） ─── */}}

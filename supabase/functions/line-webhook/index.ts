@@ -43,6 +43,13 @@ import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
 import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
+import { extractLinks, type LinkCandidate } from './linkparse.ts';
+import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCandidate, withBadges, type Resolved } from './linkshare.ts';
+import { nearbyText } from './nearby.ts';
+import { nearbyFor } from './nearby-db.ts';
+import { photoCheckin, photoHead, readExif } from './photo-checkin.ts';
+import { GROUP_HELP, GROUP_ID_RE, GROUP_SILENT_TYPES, boundGroup, groupStatusText, setGroup } from './group.ts';
+import { imageUrl, richMenuBody } from './richmenu.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -54,12 +61,14 @@ interface LineMessage {
   address?: string;
   latitude?: number;
   longitude?: number;
+  contentProvider?: { type?: string };
+  imageSet?: { id: string; index: number; total: number };
 }
 
 interface LineEvent {
   type: string;
   replyToken?: string;
-  source?: { type?: string; userId?: string };
+  source?: { type?: string; userId?: string; groupId?: string; roomId?: string };
   message?: LineMessage;
   postback?: { data: string };
 }
@@ -70,8 +79,17 @@ interface QuickReplyItem {
     | { type: 'postback'; label: string; data: string; displayText: string }
     | { type: 'message'; label: string; text: string }
     | { type: 'uri'; label: string; uri: string }
-    | { type: 'location'; label: string };
+    | { type: 'location'; label: string }
+    | { type: 'camera'; label: string }
+    | { type: 'cameraRoll'; label: string };
 }
+
+/** 這則訊息從哪來：group 是兩人群組的 ID（私訊為 null）；群組裡只回確定有東西的，不打擾聊天 */
+interface Ctx {
+  group: string | null;
+}
+
+const DIRECT: Ctx = { group: null };
 
 interface Category {
   key: string;
@@ -209,7 +227,7 @@ async function reply(replyToken: string, text: string, items?: QuickReplyItem[])
   await replyMessage(replyToken, { type: 'text', text }, items);
 }
 
-async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[]): Promise<void> {
+async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[], before: Message[] = []): Promise<void> {
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
   if (!token) {
     console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
@@ -221,7 +239,8 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       replyToken,
-      messages: [{ ...message, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
+      // 一次最多 5 則；Quick Reply 只能掛在最後一則
+      messages: [...before.slice(0, 4), { ...message, ...(quick.length ? { quickReply: { items: quick } } : {}) }],
     }),
   });
   if (res.ok) return;
@@ -248,6 +267,15 @@ const messageButton = (label: string, text: string): QuickReplyItem => ({
   type: 'action',
   action: { type: 'message', label, text },
 });
+
+const cameraButton: QuickReplyItem = { type: 'action', action: { type: 'camera', label: '📷 拍一張' } };
+const cameraRollButton: QuickReplyItem = { type: 'action', action: { type: 'cameraRoll', label: '🖼️ 從相簿選' } };
+
+function linkPickButton(c: LinkCandidate, url: string): QuickReplyItem {
+  const chars = Array.from(optionLabel(c));
+  const label = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : chars.join('');
+  return { type: 'action', action: { type: 'postback', label, data: JSON.stringify(pickData(c, url)), displayText: label } };
+}
 
 /**
  * 同一個 Supabase 專案還跑著別的重查詢，尖峰時連幾十筆的小表都會撞到 anon 的 3 秒 statement timeout（57014）。
@@ -601,6 +629,16 @@ async function handleMidFood(
 }
 
 /** 收到 LINE 位置訊息：存成近期定位；若有 5 分鐘內待找意圖（找吃的／盲抽／兩人中間）直接接續 */
+/** 📍 附近有什麼：已有清單、名單美食、懶人包；讀失敗就只回原本的找吃的選單 */
+async function nearbyMessage(db: SupabaseClient, at: { lat: number; lng: number }, label: string): Promise<Message | null> {
+  try {
+    return { type: 'text', text: nearbyText(label, await nearbyFor(db, at)) };
+  } catch (err) {
+    console.error('[line-webhook] 附近有什麼讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return null;
+  }
+}
+
 async function onLocation(replyToken: string, actor: string, msg: LineMessage): Promise<void> {
   if (!isValidCoord(msg.latitude, msg.longitude)) return;
   const lat = roundCoord(msg.latitude!);
@@ -631,10 +669,88 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
     return;
   }
 
-  await replyMessage(replyToken, foodMenu({ p: [lat, lng], n: label }), [
-    locationButton('📍 換個位置'),
-    messageButton('🤝 找兩人中間', '約中間'),
-  ]);
+  // 沒有待找的吃的：先回這附近有什麼（清單、名單美食、懶人包），再附原本的找吃的選單
+  const near = await nearbyMessage(db, { lat, lng }, label);
+  await replyMessage(
+    replyToken,
+    foodMenu({ p: [lat, lng], n: label }),
+    [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')],
+    near ? [near] : [],
+  );
+}
+
+/** 「附近有什麼」：清掉待找的吃的，請對方分享位置（分享後 onLocation 會回附近清單） */
+async function askNearby(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+  await setPendingFood(db, actor, null);
+  const recent = await getSavedLocation(db, actor);
+  if (recent) {
+    const near = await nearbyMessage(db, recent, recent.label);
+    if (near && near.type === 'text') {
+      await reply(replyToken, `${near.text}\n\n（用的是你 30 分鐘內分享的位置，換地方就再分享一次）`, [
+        locationButton('📍 更新目前位置'),
+        messageButton('🍴 找吃的', '找吃的'),
+      ]);
+      return;
+    }
+  }
+  await reply(replyToken, '📍 你現在在哪？分享位置後，我列出附近的想做清單、名單美食和懶人包', [locationButton('📍 分享目前位置')]);
+}
+
+/** 轉傳連結：Google 地圖、IG、部落格 → 找到地點就存成提案並 ❤️，配對美食名單；不確定就列候選 */
+async function onLink(db: SupabaseClient, replyToken: string, actor: string, text: string, ctx: Ctx): Promise<boolean> {
+  const links = extractLinks(text, 1);
+  if (!links.length) return false;
+  const res: Resolved = await resolveLink(db, links[0]);
+  if (res.sure) {
+    const saved = await saveCandidate(db, passphrase(), actor, res.sure, res.link.url, 'LINE');
+    await reply(replyToken, saved.text, [WISH_LIST_BUTTON, messageButton('📍 附近有什麼', '附近有什麼')]);
+    return true;
+  }
+  if (res.options.length) {
+    const head = res.title ? `🔗 「${Array.from(res.title).slice(0, 30).join('')}」` : '🔗 這個連結';
+    await reply(replyToken, `${head}可能是這幾個，要收藏哪一個？`, res.options.map((c) => linkPickButton(c, res.link.url)));
+    return true;
+  }
+  // 群組裡大家常丟連結聊天，認不出來就不出聲
+  if (ctx.group) return true;
+  await reply(replyToken, `🔗 ${res.failure ?? '認不出這個連結在講哪裡'}\n也可以直接打「想去 地點名稱」收藏`);
+  return true;
+}
+
+async function onImage(replyToken: string, actor: string, msg: LineMessage, ctx: Ctx): Promise<void> {
+  // 一次傳多張只看第一張，避免連回好幾則
+  if (msg.imageSet && msg.imageSet.index !== 1) return;
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  const db = dbFor(actor);
+  const head = token && (msg.contentProvider?.type ?? 'line') === 'line' ? await photoHead(msg.id, token) : null;
+  const info = head ? readExif(head) : null;
+  const res = await photoCheckin(db, passphrase(), actor, info, todayInTaipei());
+  // 群組裡大家會傳一般照片，認不出地點就不出聲
+  if (ctx.group && !res.found) return;
+  await replyWish(replyToken, res.reply);
+}
+
+async function onGroupCommand(db: SupabaseClient, replyToken: string, actor: string, type: string, ctx: Ctx): Promise<void> {
+  try {
+    if (type === 'group_status') {
+      await reply(replyToken, groupStatusText(await boundGroup(db), ctx.group));
+      return;
+    }
+    if (type === 'group_bind') {
+      if (!ctx.group || !GROUP_ID_RE.test(ctx.group)) {
+        await reply(replyToken, '先把我加進你們兩人的 LINE 群組，在群組裡打「綁定群組」');
+        return;
+      }
+      await setGroup(db, passphrase(), actor, ctx.group);
+      await reply(replyToken, '✅ 綁好了！之後兩個人都想去的路線（💞 你們都想去）會推到這個群組\n要改回私訊就打「解除群組」');
+      return;
+    }
+    await setGroup(db, passphrase(), actor, null);
+    await reply(replyToken, '已解除群組，💞 你們都想去改回各自私訊');
+  } catch (err) {
+    console.error('[line-webhook] 群組設定失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '群組設定沒有成功，等一下再試一次');
+  }
 }
 
 /** 手動打「明天會下雨嗎」／「B計畫」：當場檢查明天排好的出遊，只回給傳訊息的人，不記推播紀錄 */
@@ -844,13 +960,17 @@ async function onText(
   replyToken: string,
   actor: string,
   messageId: string,
-  text: string
+  text: string,
+  ctx: Ctx = DIRECT
 ): Promise<void> {
   const today = todayInTaipei();
+  const db = dbFor(actor);
+  if (await onLink(db, replyToken, actor, text, ctx)) return;
   const parsed = parseText(text, today);
   if (!parsed) return;
+  // 群組裡不記帳，免得把聊天內容當成一筆
+  if (ctx.group && GROUP_SILENT_TYPES.has(parsed.type)) return;
 
-  const db = dbFor(actor);
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
   if (parsed.type === 'day_plan') await replyMessage(replyToken, dayPlanMessage(await planDay(db, parsed.req, actor)), [WISH_LIST_BUTTON]);
@@ -892,6 +1012,20 @@ async function onText(
   if (parsed.type === 'undo') await undo(db, replyToken, actor);
   if (parsed.type === 'month') await replyMonth(db, replyToken, today);
   if (parsed.type === 'balance') await replyBalance(db, replyToken, today);
+  if (parsed.type === 'nearby') await askNearby(db, replyToken, actor);
+  if (parsed.type === 'checkin_ask') {
+    await reply(replyToken, '📷 傳一張在現場拍的照片，我幫你打卡（點亮台灣也會跟著亮）\n認不出地點時會列出附近或今天行程上的讓你選', [
+      cameraButton,
+      cameraRollButton,
+      locationButton('📍 先分享位置'),
+    ]);
+  }
+  if (parsed.type === 'link_help') {
+    await reply(replyToken, '🔗 在 Google 地圖、IG 或部落格按「分享」→ 選 LINE → 傳給我，就會收進想做清單\n美食名單上的店會標出來，兩個人都可以傳');
+  }
+  if (parsed.type === 'group_bind' || parsed.type === 'group_unbind' || parsed.type === 'group_status') {
+    await onGroupCommand(db, replyToken, actor, parsed.type, ctx);
+  }
 }
 
 function isExpenseStep(data: Postback): data is ExpenseStep {
@@ -950,7 +1084,15 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     if (res) await replyDetective(replyToken, res);
     return;
   }
-  const data = JSON.parse(raw) as Postback | OutingStep | EventStep | WishStep | PickStep;
+  const parsedData: unknown = JSON.parse(raw);
+  if (isLinkPick(parsedData)) {
+    const db = dbFor(actor);
+    const [c] = await withBadges(db, [pickToCandidate(parsedData)]);
+    const saved = await saveCandidate(db, passphrase(), actor, c, parsedData.u ?? null, 'LINE');
+    await reply(replyToken, saved.text, [WISH_LIST_BUTTON]);
+    return;
+  }
+  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
     return;
@@ -1026,8 +1168,28 @@ async function handleReminder(
 
 async function handleEvent(event: LineEvent, users: Record<string, string>): Promise<void> {
   const { replyToken } = event;
+  const groupId = event.source?.type === 'group' ? event.source.groupId ?? null : null;
+  // 被拉進群組：打招呼說怎麼綁定（join 事件沒有 userId）
+  if (event.type === 'join' && replyToken && groupId) {
+    await reply(replyToken, GROUP_HELP);
+    return;
+  }
+  // 被踢出綁定的群組：解除綁定，通知改回私訊
+  if (event.type === 'leave' && groupId) {
+    try {
+      const db = dbFor('LINE');
+      const bound = await boundGroup(db);
+      if (bound?.id === groupId) await setGroup(db, passphrase(), 'LINE', null);
+    } catch (err) {
+      console.error('[line-webhook] 解除群組失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    }
+    return;
+  }
   const userId = event.source?.userId;
   if (!replyToken || !userId) return;
+  // 多人聊天室（room）不支援，只認群組和私訊
+  if (event.source?.type === 'room') return;
+  const ctx: Ctx = { group: groupId };
 
   const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text?.trim() : undefined;
 
@@ -1042,10 +1204,11 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   try {
     const key = reminderKey(actor, event.source?.type);
     if (key && (await handleReminder(event, replyToken, actor, key, text))) return;
-    if (text && event.message) await onText(replyToken, actor, event.message.id, text);
+    if (text && event.message) await onText(replyToken, actor, event.message.id, text, ctx);
     if (event.type === 'message' && event.message?.type === 'location') {
       await onLocation(replyToken, actor, event.message);
     }
+    if (event.type === 'message' && event.message?.type === 'image') await onImage(replyToken, actor, event.message, ctx);
     if (event.type === 'postback' && event.postback) await onPostback(replyToken, actor, event.postback.data);
   } catch (err) {
     console.error('[line-webhook] 處理失敗', err instanceof Error ? err.message : JSON.stringify(err));
@@ -1969,18 +2132,28 @@ async function notifyMatches(db: SupabaseClient, actor: string, guideId: number)
     const date = weekendDates(new Date())[0];
     if (!date) return;
     const userIdByName = new Map(Object.entries(loadUsers()).map(([uid, name]) => [name, uid]));
+    const push = (to: string, message: Message) =>
+      fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ to, messages: [message] }),
+      });
+    // 綁了兩人群組就推一則到群組；推失敗再各自私訊
+    const group = await boundGroup(db);
     for (const { partner, title } of matches) {
+      if (group) {
+        const pair: [string, string] = [displayName(actor), displayName(partner)];
+        const res = await push(group.id, matchMessage({ title, guide: guideId, pair, date }));
+        if (res.ok) continue;
+        console.error('[line-webhook] 群組配對通知失敗，改私訊', res.status, await res.text());
+      }
       for (const [to, other] of [[actor, partner], [partner, actor]]) {
         const userId = userIdByName.get(to);
         if (!userId) {
           console.error('[line-webhook] 配對通知找不到收件人', to);
           continue;
         }
-        const res = await fetch('https://api.line.me/v2/bot/message/push', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ to: userId, messages: [matchMessage({ title, guide: guideId, partner: displayName(other), date })] }),
-        });
+        const res = await push(userId, matchMessage({ title, guide: guideId, partner: displayName(other), date }));
         if (!res.ok) console.error('[line-webhook] 配對通知失敗', to, res.status, await res.text());
       }
     }
@@ -2331,11 +2504,108 @@ async function handleHealthCheck(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * 網頁的「🔗 貼連結收藏」：跟 LINE 轉傳同一套解析與存法。
+ * action=resolve 回解析結果；action=save 存使用者選的那一個（pick 是 resolve 回來的候選，格式同 LINE 按鈕）
+ */
+async function handleWebLink(req: Request): Promise<Response> {
+  if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
+  if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
+  if (!Deno.env.get('DATING_MAP_PASSPHRASE')) return webResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-dating-map-pass') ?? '', passphrase()))) {
+    return webResponse({ error: 'forbidden' }, 403);
+  }
+  const actor = decodeWho(req.headers.get('x-dating-map-who'));
+  if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
+  let body: { action?: unknown; url?: unknown; pick?: unknown };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return webResponse({ error: 'invalid' }, 400);
+  }
+  const db = dbFor(actor);
+  try {
+    if (body?.action === 'resolve') {
+      const links = typeof body.url === 'string' && body.url.length <= 2000 ? extractLinks(body.url, 1) : [];
+      if (!links.length) return webResponse({ error: 'not-a-link' }, 400);
+      const res = await resolveLink(db, links[0]);
+      return webResponse({
+        title: res.title,
+        failure: res.failure,
+        url: res.link.url,
+        sure: res.sure ? pickData(res.sure, res.link.url) : null,
+        options: res.options.map((c) => ({ label: optionLabel(c), address: c.address, badges: c.badges, pick: pickData(c, res.link.url) })),
+      });
+    }
+    if (body?.action === 'save' && isLinkPick(body.pick)) {
+      const [c] = await withBadges(db, [pickToCandidate(body.pick)]);
+      const saved = await saveCandidate(db, passphrase(), actor, c, body.pick.u ?? null, '網頁');
+      return webResponse(saved);
+    }
+    return webResponse({ error: 'invalid' }, 400);
+  } catch (err) {
+    console.error('[line-webhook] 網頁連結收藏失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return webResponse({ error: 'failed' }, 502);
+  }
+}
+
+/**
+ * 圖文選單：x-reminder-key 保護。預設只驗證（dryRun），body {"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成所有人的預設。
+ * 圖片讀 repo 指定 commit 的 static/adventure-map/line/richmenu.png
+ */
+async function handleRichMenu(req: Request): Promise<Response> {
+  if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
+  const key = Deno.env.get('LINE_REMINDER_KEY');
+  const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  if (!key || !token) return jsonResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) return jsonResponse({ error: 'forbidden' }, 403);
+  let body: { apply?: unknown; ref?: unknown } = {};
+  try {
+    body = ((await req.json()) ?? {}) as typeof body;
+  } catch {
+    body = {};
+  }
+  const auth = { Authorization: `Bearer ${token}` };
+  const menu = richMenuBody();
+  const check = await fetch('https://api.line.me/v2/bot/richmenu/validate', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(menu),
+  });
+  if (!check.ok) return jsonResponse({ step: 'validate', status: check.status, detail: await check.text() }, 502);
+  const src = imageUrl(typeof body.ref === 'string' ? body.ref : 'main');
+  if (!src) return jsonResponse({ error: 'ref' }, 400);
+  const image = await fetch(src);
+  if (!image.ok) return jsonResponse({ step: 'image', status: image.status, src }, 502);
+  const png = new Uint8Array(await image.arrayBuffer());
+  if (body.apply !== true) return jsonResponse({ valid: true, imageBytes: png.length, src, areas: menu.areas.length });
+
+  const created = await fetch('https://api.line.me/v2/bot/richmenu', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(menu),
+  });
+  if (!created.ok) return jsonResponse({ step: 'create', status: created.status, detail: await created.text() }, 502);
+  const { richMenuId } = (await created.json()) as { richMenuId: string };
+  const upload = await fetch(`https://api-data.line.me/v2/bot/richmenu/${richMenuId}/content`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'image/png' },
+    body: png,
+  });
+  if (!upload.ok) return jsonResponse({ step: 'upload', richMenuId, status: upload.status, detail: await upload.text() }, 502);
+  const def = await fetch(`https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, { method: 'POST', headers: auth });
+  if (!def.ok) return jsonResponse({ step: 'default', richMenuId, status: def.status, detail: await def.text() }, 502);
+  return jsonResponse({ ok: true, richMenuId });
+}
+
 Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/web-text')) return handleWebText(req);
+  if (pathname.endsWith('/link')) return handleWebLink(req);
+  if (pathname.endsWith('/richmenu')) return handleRichMenu(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);
