@@ -564,6 +564,90 @@
   color: var(--adv-muted);
 }
 
+/* 行程最上面：雨天換過、出發前檢查、這週末投票（plancheck.ts） */
+.adv-plancheck {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.adv-plancheck__block {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-plancheck__block.is-rainy {
+  border-color: var(--adv-ink);
+  border-style: dashed;
+}
+
+.adv-plancheck__block p {
+  margin: 0;
+  font-size: 0.86rem;
+}
+
+.adv-plancheck__title {
+  font-family: var(--adv-font);
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.adv-plancheck__toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-plancheck__body {
+  display: grid;
+  gap: 6px;
+}
+
+.adv-plancheck__body[hidden] {
+  display: none;
+}
+
+.adv-plancheck__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: inherit;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.adv-plancheck__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.adv-plancheck .adv-plancheck__soft {
+  font-size: 0.78rem;
+  color: var(--adv-muted);
+}
+
+.adv-plancheck__msg {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.86rem;
+}
+
+.adv-plancheck .adv-occ-guide.is-picked {
+  border-color: var(--adv-ink);
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
 /* 提案中／行程最下方的一鍵退回：小字連結，不做成按鈕 */
 .adv-bulk-bar {
   display: flex;
