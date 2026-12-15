@@ -1,11 +1,13 @@
 /** 懶人包分頁頂部的「節慶＋天氣」卡：推薦期間內的節慶倒數與路線、這週末台北天氣、下雨也能去的室內路線 */
 import type { PlaceEntry } from '../../shared/types';
 import type { Guide, Occasion } from './supabase';
+import { occasionActiveOn, occasionBadgeText, shiftDate } from '../../../supabase/functions/line-webhook/ranking';
+import { RAIN_CHANCE } from '../../../supabase/functions/line-webhook/weather-rules';
 
 /** 士林站，與 LINE 去哪玩的 ORIGIN 相同 */
 const ORIGIN = { lat: 25.0936, lng: 121.5262 };
-/** 降雨機率達這個值就算會下雨（與 LINE suggest.ts 的 isWet 一致） */
-export const RAIN_CHANCE = 60;
+/** 降雨機率門檻只有一份，在 line-webhook/weather-rules.ts（LINE 去哪玩、雨天 B 計畫共用） */
+export { RAIN_CHANCE };
 const WEATHER_TTL_MS = 60 * 60 * 1000;
 const PER_OCCASION = 3;
 const RAIN_PICKS = 3;
@@ -39,26 +41,19 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
 
-function shiftDate(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
-
 function shortDate(date: string): string {
   return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 }
 
-/** 推薦期間：start_date − lead_days ≤ date ≤ end_date；不在期間內回 null */
+/** 推薦期間：判斷用 LINE ranking.ts 的 occasionActiveOn（start_date − lead_days ≤ date ≤ end_date）；不在期間內回 null */
 export function occasionPhase(o: Occasion, date: string): OccasionPhase | null {
-  if (date > o.end_date) return null;
+  if (!occasionActiveOn(o, date)) return null;
   const countdown = daysBetween(date, o.start_date);
-  if (countdown > o.lead_days) return null;
   return countdown > 0 ? { phase: 'upcoming', countdown } : { phase: 'ongoing' };
 }
 
-/** 節日寫「限定」、花季寫「季」，例如「🎄 聖誕限定」「🌸 櫻花季」 */
-export function occasionBadge(o: Pick<Occasion, 'emoji' | 'label' | 'kind'>): string {
-  return `${o.emoji} ${o.label}${o.kind === 'festival' ? '限定' : '季'}`;
-}
+/** 節慶標籤字樣與 LINE 卡片相同（ranking.ts occasionBadgeText） */
+export const occasionBadge = occasionBadgeText;
 
 /** 今天在推薦期間的節慶，依開始日排序；同一個 key 只留最早的一列 */
 export function activeOccasions(all: Occasion[], date: string): Occasion[] {

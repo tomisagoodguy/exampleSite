@@ -81,7 +81,11 @@ import {
   fetchTasteBundle,
   fetchSavedGuides,
   fetchWebText,
+  askWeb,
+  fetchWeatherAlerts,
   type WebTextRequest,
+  type WebAskRequest,
+  type WebReply,
   notifyGuideMatch,
   findWebFood,
   pickGuide,
@@ -1465,6 +1469,11 @@ class DatingMapApp {
         // 按鈕帶 data-goto-tab，分頁在這個 click 冒泡到外層時才切過去
         requestAnimationFrame(() => focusGuide(id));
       },
+      // 特報要密碼與身分；還沒登入就不跳視窗，只看降雨機率與雨量
+      alerts: (spots) => {
+        const pw = getStoredPassphrase();
+        return pw && this.identity ? fetchWeatherAlerts(pw, this.identity, spots) : Promise.resolve(null);
+      },
     };
     void this.rainPlanModule.then((mod) => {
       if (!mod) {
@@ -1584,7 +1593,7 @@ class DatingMapApp {
     if (!mount || mount.dataset.ready === '1') return;
     if (document.getElementById('adv-app-root')?.dataset.activeTab !== 'guides') return;
     import('./helper')
-      .then((mod) => mod.renderHelperCard(mount, (req) => this.askHelper(req)))
+      .then((mod) => mod.renderHelperCard(mount, (req) => this.askHelper(req), (req) => this.askLine(req)))
       .catch((err) => console.warn('載入小幫手失敗', err));
   }
 
@@ -1592,6 +1601,13 @@ class DatingMapApp {
     const person = await this.ensureIdentity();
     if (!person) return null;
     return this.withPassphrase((pw) => fetchWebText(pw, person, req));
+  }
+
+  /** 小幫手的去哪玩、排一天、約中間等：LINE bot 跑同一支指令，回同一張卡的文字與按鈕 */
+  private async askLine(req: WebAskRequest): Promise<WebReply[] | null> {
+    const person = await this.ensureIdentity();
+    if (!person) return null;
+    return this.withPassphrase((pw) => askWeb(pw, person, req));
   }
 
   /** 懶人包分頁的排序分數：跟 LINE「去哪玩」同一套（ranking.ts），以今天為出遊日 */

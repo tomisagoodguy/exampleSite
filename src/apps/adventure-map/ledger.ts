@@ -30,6 +30,13 @@ import {
   Trip,
 } from './supabase';
 import { esc, openModal, showToast } from './ui';
+import {
+  balanceThrough as sharedBalanceThrough,
+  expensesIn as sharedExpensesIn,
+  isSelfPaid as sharedIsSelfPaid,
+  signedAmount,
+  sumAmount,
+} from '../../../supabase/functions/line-webhook/ledger-rules';
 
 /** 💰 公帳分頁：📒 流水（本月逐日）、📅 月曆（每天花多少、去了哪）、✅ 核對（對信用卡帳單）、📊 回顧（月報） */
 export type LedgerView = 'list' | 'calendar' | 'check' | 'review';
@@ -102,24 +109,12 @@ function periodLabel(close: string): string {
   return `${start.getMonth() + 1}/${start.getDate()}–${m}/${d}`;
 }
 
-const sum = (list: LedgerEntry[]) => list.reduce((s, e) => s + e.amount, 0);
-
-const expensesIn = (entries: LedgerEntry[], month: string) =>
-  entries.filter((e) => e.kind === 'expense' && e.spent_on.startsWith(month));
-
-/** 流水顯示的正負：入金、調整照正負；支出是負的（退款是負數支出，顯示成 +） */
-const signed = (e: LedgerEntry) => (e.kind === 'expense' ? -e.amount : e.amount);
-
-/** 自己付（method own）：錢沒從公帳帳戶出去，算付款人自己出的。checked 是舊規則「已從公帳轉回」，那筆公帳確實付過 */
-const isSelfPaid = (e: LedgerEntry) => e.kind === 'expense' && e.method === 'own' && !e.checked;
-
-/** 對公帳餘額的影響：自己付不算，其他照 signed */
-const potEffect = (e: LedgerEntry) => (isSelfPaid(e) ? 0 : signed(e));
-
-/** 某天（含）為止帳上的公帳餘額 */
-function balanceThrough(entries: LedgerEntry[], date: string): number {
-  return entries.filter((e) => e.spent_on <= date).reduce((s, e) => s + potEffect(e), 0);
-}
+// 金額規則（正負、自己付、對公帳的影響、餘額、本月支出）只有一份，在 line-webhook/ledger-rules.ts，LINE「餘額」也用它
+const sum = (list: LedgerEntry[]) => sumAmount(list);
+const expensesIn = (entries: LedgerEntry[], month: string) => sharedExpensesIn(entries, month);
+const signed = (e: LedgerEntry) => signedAmount(e);
+const isSelfPaid = (e: LedgerEntry) => sharedIsSelfPaid(e);
+const balanceThrough = (entries: LedgerEntry[], date: string) => sharedBalanceThrough(entries, date);
 
 /** 月底為止的公帳餘額（銀行帳戶＋信用卡未繳合計）；字串比較時 -31 對所有月份都成立 */
 function balanceAt(entries: LedgerEntry[], month: string): number {

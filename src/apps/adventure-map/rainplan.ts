@@ -1,14 +1,14 @@
 /**
  * 🧭 行程分頁的天氣小標與「☔ 雨天備案」：7 天內有排的日子各查一次那天行程附近的 open-meteo 逐時天氣（9–18 點，模組內快取 1 小時），
- * 會下雨（與 LINE rain.ts 同規則：降雨機率 ≥ 60 或雨量 > 2 mm）就列附近室內為主的懶人包與室內地點。
+ * 會下雨（跟 LINE rain.ts 同一支 isWet，在 line-webhook/weather-rules.ts：降雨機率 ≥ 60、雨量 > 2 mm 或有大雨／豪雨／颱風特報）
+ * 就列附近室內為主的懶人包與室內地點。特報由 opts.alerts 向 LINE bot 拿（氣象署要金鑰）。
  * 由 index.ts 動態載入；只用 import type，不從主程式拿任何東西
  */
 import type { PlaceEntry } from '../../shared/types';
 import type { Guide } from './supabase';
+import { isWet } from '../../../supabase/functions/line-webhook/weather-rules';
 
 const ORIGIN = { lat: 25.0936, lng: 121.5262 };
-const RAIN_CHANCE = 60;
-const RAIN_MM = 2;
 const DAY_FROM = 9;
 const DAY_TO = 18;
 const DAYS_AHEAD = 7;
@@ -29,6 +29,8 @@ interface DayWeather {
   rainMm: number;
   tempMin: number | null;
   tempMax: number | null;
+  /** 那天白天有效的氣象署特報 */
+  alerts?: string[];
 }
 
 type State =
@@ -46,6 +48,8 @@ export interface RainPlanOptions {
   guides: Guide[];
   /** 點懶人包：清篩選、捲到並展開（按鈕帶 data-goto-tab="guides"，主程式的分頁切換會一起處理） */
   onPickGuide: (id: number) => void;
+  /** 各天的氣象署特報（順序同 spots）；沒登入或查不到回 null，就只看降雨機率與雨量 */
+  alerts?: (spots: { date: string; area: string | null }[]) => Promise<string[][] | null>;
 }
 
 function escapeHtml(text: string): string {
@@ -69,7 +73,6 @@ function km(a: LatLng, b: LatLng): number {
 }
 
 const located = (p: PlaceEntry | undefined): p is PlaceEntry & LatLng => p != null && p.lat != null && p.lng != null;
-const isWet = (w: DayWeather) => w.rainChance >= RAIN_CHANCE || w.rainMm > RAIN_MM;
 
 /** 7 天內有排行程的日子 → 那天的地點 */
 function upcomingDays(places: PlaceEntry[], today: string): Map<string, PlaceEntry[]> {
@@ -144,7 +147,17 @@ async function requestWeather(targets: { date: string; at: LatLng }[], today: st
 }
 
 /** 快取 1 小時；行程換了地點（中心點變了）就重查。查完呼叫 onReady 重畫 */
-function weatherFor(days: Map<string, PlaceEntry[]>, today: string, onReady: () => void): State {
+/** 那天行程的縣市（第一個有填 area 的站），給特報用 */
+function dayArea(places: PlaceEntry[]): string | null {
+  return places.find((p) => p.area)?.area ?? null;
+}
+
+function weatherFor(
+  days: Map<string, PlaceEntry[]>,
+  today: string,
+  onReady: () => void,
+  alerts?: RainPlanOptions['alerts']
+): State {
   const targets = [...days.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([date, places]) => ({ date, at: dayShape(places).anchor }));
@@ -153,8 +166,13 @@ function weatherFor(days: Map<string, PlaceEntry[]>, today: string, onReady: () 
   if ((state.status === 'ok' || state.status === 'failed') && state.key === key && Date.now() - state.at < TTL_MS) return state;
 
   state = { status: 'loading', key };
-  requestWeather(targets, today)
-    .then((byDay) => {
+  const spots = [...days.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, places]) => ({ date, area: dayArea(places) }));
+  Promise.all([requestWeather(targets, today), alerts ? alerts(spots).catch(() => null) : Promise.resolve(null)])
+    .then(([byDay, warn]) => {
+      spots.forEach((spot, i) => {
+        const w = byDay.get(spot.date);
+        if (w && warn?.[i]?.length) w.alerts = warn[i];
+      });
       if (state.status === 'loading' && state.key === key) state = { status: 'ok', key, at: Date.now(), byDay };
     })
     .catch((err: unknown) => {
@@ -229,7 +247,7 @@ export function renderDayWeather(opts: RainPlanOptions): void {
   const days = upcomingDays(opts.places, today);
   mount.querySelectorAll('.adv-day-wx, .adv-day-rain').forEach((el) => el.remove());
   if (!days.size) return;
-  const current = weatherFor(days, today, () => renderDayWeather(opts));
+  const current = weatherFor(days, today, () => renderDayWeather(opts), opts.alerts);
 
   mount.querySelectorAll<HTMLElement>('.adv-day-cards[data-day]').forEach((cards) => {
     const date = cards.dataset.day ?? '';
@@ -248,7 +266,8 @@ export function renderDayWeather(opts: RainPlanOptions): void {
     const temp = w.tempMin != null && w.tempMax != null ? `・${w.tempMin}–${w.tempMax}°` : '';
     const wet = isWet(w);
     row.classList.toggle('is-rainy', wet);
-    row.innerHTML = `<span class="adv-day-wx__chip">${weatherIcon(w)} 9–18 點降雨 ${w.rainChance}%${temp}</span>${
+    const alertText = w.alerts?.length ? `・⚠️ ${w.alerts.join('、')}` : '';
+    row.innerHTML = `<span class="adv-day-wx__chip">${weatherIcon(w)} 9–18 點降雨 ${w.rainChance}%${temp}${escapeHtml(alertText)}</span>${
       wet ? `<button type="button" class="adv-day-poster" data-rain-toggle="${date}" aria-expanded="${openDays.has(date)}">☔ 雨天備案</button>` : ''
     }`;
     cards.before(row);

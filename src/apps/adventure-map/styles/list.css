@@ -5243,3 +5243,19 @@ button.adv-ach-place small {
   margin: 0;
   opacity: 0.7;
 }
+
+/* 小幫手問 LINE 的回覆：一則一段，卡片按鈕排在下面 */
+.adv-helper__reply + .adv-helper__reply {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--adv-ink);
+}
+
+.adv-helper__reply .adv-helper__btns {
+  margin-top: 8px;
+  white-space: normal;
+}
+
+.adv-helper__out a.adv-guide-season {
+  text-decoration: none;
+}

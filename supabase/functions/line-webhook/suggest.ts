@@ -2,7 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
-import { isRainAlert, isWindAlert } from './cwa.ts';
+import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
 import {
@@ -427,11 +427,8 @@ export function sampleCandidates(
   return { sample, notice };
 }
 
-export const isWet = (w: DayWeather) => w.rainChance >= 60 || w.rainMm > 2 || Boolean(w.alerts?.some(isRainAlert));
-export const isWindy = (w: DayWeather) => w.gust >= 50 || Boolean(w.alerts?.some(isWindAlert));
-/** AQI 超過 150（紅色）戶外為主的不推；101–150（橘色）戶外比例越高扣越多 */
-export const AQI_BAD = 150;
-export const AQI_POOR = 100;
+/** 下雨、風大、空品門檻在 weather-rules.ts，網頁週末天氣與雨天備案用同一份 */
+export { AQI_BAD, AQI_POOR, isWet, isWindy };
 
 /** 分數越高越適合；不適合回 null。門檻跟每週排程相同 */
 export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | null {
