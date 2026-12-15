@@ -52,7 +52,7 @@ import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
 import { photoCheckin, photoHead, readExif } from './photo-checkin.ts';
 import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
-import { MENU_NAME, MENU_PREFIX, imageUrl, richMenuBody } from './richmenu.ts';
+import { MENU_NAME, MENU_PREFIX, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -2612,7 +2612,8 @@ async function handleRichMenu(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
   const key = Deno.env.get('LINE_REMINDER_KEY');
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
-  const liffId = Deno.env.get('LINE_LIFF_ID');
+  const rawLiff = Deno.env.get('LINE_LIFF_ID');
+  const liffId = cleanLiffId(rawLiff);
   if (!key || !token) return jsonResponse({ error: 'unavailable' }, 503);
   if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) return jsonResponse({ error: 'forbidden' }, 403);
   let body: { apply?: unknown; ref?: unknown; remove?: unknown } = {};
@@ -2628,7 +2629,7 @@ async function handleRichMenu(req: Request): Promise<Response> {
     return jsonResponse({ ok: true, removed: true });
   }
   // 記一筆、帳本要開 LIFF；沒設 LIFF 就不建選單，免得蓋掉原本的
-  if (!liffId) return jsonResponse({ error: 'liff' }, 503);
+  if (!liffId) return jsonResponse({ error: 'liff', rawLength: rawLiff?.length ?? 0 }, 503);
   const menu = richMenuBody(liffId);
   const check = await fetch('https://api.line.me/v2/bot/richmenu/validate', {
     method: 'POST',

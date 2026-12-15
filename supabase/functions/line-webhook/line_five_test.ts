@@ -6,7 +6,7 @@ import { nearbyPicks, nearbyText, type NearListed, type NearPlace } from './near
 import { readExif } from './exif.ts';
 import { pickCheckin, photoDate, type CheckinPlace } from './checkin.ts';
 import { parseGroup } from './group.ts';
-import { cells, imageUrl, richMenuBody } from './richmenu.ts';
+import { cells, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
 import { parseText } from './parse.ts';
 
 Deno.test('連結分類：地圖、短網址、IG、部落格；影片和購物不收', () => {
@@ -125,4 +125,9 @@ Deno.test('圖文選單：10 格鋪滿 2500x1686，保留原本記帳六格，�
   assert.ok(imageUrl('main'));
   assert.ok(imageUrl('f2e6c7b'));
   assert.equal(imageUrl('../../evil'), null);
+  // 環境變數多了換行也要能用，網址裡不能有空白
+  assert.equal(cleanLiffId(' 1234567890-abcdefgh\n'), '1234567890-abcdefgh');
+  assert.equal(cleanLiffId('https://liff.line.me/x'), null);
+  assert.equal(cleanLiffId(undefined), null);
+  assert.ok(richMenuBody(cleanLiffId('1234567890-abcdefgh\n')!).areas.every((a) => a.action.type !== 'uri' || !/\s/.test(a.action.uri)));
 });
