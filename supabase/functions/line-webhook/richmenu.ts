@@ -1,45 +1,61 @@
 /**
- * 圖文選單（rich menu）：私訊畫面底下常駐 6 格按鈕，一點就送出對應指令。
- * LINE 的圖文選單只出現在一對一聊天，群組裡看不到；「附近有什麼」「打卡」會再跳出分享位置／拍照按鈕
- * （選單本身不能直接開相機或定位）。
- * 設定由 /richmenu 端點做（要 x-reminder-key）：先 dryRun 驗證，確認後才建立、上傳圖片、設成預設。
+ * 圖文選單（rich menu）：私訊畫面底下常駐 10 格按鈕。
+ * 上排是原本在 LINE Official Account Manager 手動設的記帳六格（記一筆／帳本／餘額／復原／去哪玩／找吃的，去哪玩與找吃的移到下排共用），
+ * 下排加上附近有什麼、我的收藏、打卡、開破關地圖。用 API 設成預設後會蓋過 OA Manager 的選單，所以原本的按鈕一定要放進來。
+ * LINE 的圖文選單只出現在一對一聊天，群組裡看不到；「附近有什麼」「打卡」會再跳出分享位置／拍照按鈕（選單本身不能直接開相機或定位）。
+ * 設定由 /richmenu 端點做（要 x-reminder-key）：預設只驗證；{"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成預設，並刪掉舊版 poguan-* 選單；
+ * {"remove":true} 拿掉 API 預設選單，退回 OA Manager 手動設的那個。
  */
 
 export const SITE_URL = 'https://tomisagoodguy.github.io/adventure-map/';
 /** 圖檔放在 repo 的 static，透過 raw.githubusercontent 讀指定 commit 的那一份 */
 export const IMAGE_PATH = 'static/adventure-map/line/richmenu.png';
 export const IMAGE_REPO = 'tomisagoodguy/examplesite';
-export const MENU_NAME = 'poguan-main-v1';
+export const MENU_PREFIX = 'poguan-main-';
+export const MENU_NAME = `${MENU_PREFIX}v2`;
 
 const W = 2500;
 const H = 1686;
-const CW = Math.round(W / 3);
-const RH = H / 2;
+const COLS = 5;
+const ROWS = 2;
+const CW = W / COLS;
+const RH = H / ROWS;
 
 type Action = { type: 'message'; label: string; text: string } | { type: 'uri'; label: string; uri: string };
+type Cell = { emoji: string; label: string; action: Action };
 
-/** 由左到右、由上到下：和 richmenu.png 的格子順序一致 */
-export const CELLS: { emoji: string; label: string; action: Action }[] = [
-  { emoji: '🗺️', label: '去哪玩', action: { type: 'message', label: '去哪玩', text: '去哪玩' } },
-  { emoji: '🍴', label: '找吃的', action: { type: 'message', label: '找吃的', text: '找吃的' } },
-  { emoji: '📍', label: '附近有什麼', action: { type: 'message', label: '附近有什麼', text: '附近有什麼' } },
-  { emoji: '📌', label: '我的收藏', action: { type: 'message', label: '我的收藏', text: '我的收藏' } },
-  { emoji: '📷', label: '打卡', action: { type: 'message', label: '打卡', text: '打卡' } },
-  { emoji: '🌐', label: '開破關地圖', action: { type: 'uri', label: '開破關地圖', uri: SITE_URL } },
-];
+const say = (emoji: string, label: string, text = label): Cell => ({ emoji, label, action: { type: 'message', label, text } });
 
-export function richMenuBody() {
+/** 由左到右、由上到下：和 richmenu.png 的格子順序一致。記一筆、帳本開 LIFF（跟原本 OA Manager 選單同一個網址） */
+export function cells(liffId: string): Cell[] {
+  const liff = `https://liff.line.me/${liffId}`;
+  return [
+    { emoji: '📝', label: '記一筆', action: { type: 'uri', label: '記一筆', uri: liff } },
+    { emoji: '📒', label: '帳本', action: { type: 'uri', label: '帳本', uri: `${liff}?view=book` } },
+    say('💰', '餘額'),
+    say('↩️', '復原'),
+    say('🗺️', '去哪玩'),
+    say('🍴', '找吃的'),
+    say('📍', '附近有什麼'),
+    say('📌', '我的收藏'),
+    say('📷', '打卡'),
+    { emoji: '🌐', label: '開破關地圖', action: { type: 'uri', label: '開破關地圖', uri: SITE_URL } },
+  ];
+}
+
+export function richMenuBody(liffId: string) {
   return {
     size: { width: W, height: H },
     selected: true,
     name: MENU_NAME,
     chatBarText: '破關選單',
-    areas: CELLS.map((c, i) => {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      const x = col * CW;
+    areas: cells(liffId).map((c, i) => {
+      const col = i % COLS;
+      const row = Math.floor(i / COLS);
+      const x = Math.round(col * CW);
+      const y = Math.round(row * RH);
       return {
-        bounds: { x, y: row * RH, width: col === 2 ? W - x : CW, height: RH },
+        bounds: { x, y, width: Math.round((col + 1) * CW) - x, height: Math.round((row + 1) * RH) - y },
         action: c.action,
       };
     }),
