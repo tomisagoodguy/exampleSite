@@ -63,7 +63,9 @@ export type Parsed =
   | { type: 'link_help' }
   | { type: 'group_bind' }
   | { type: 'group_unbind' }
-  | { type: 'group_status' };
+  | { type: 'group_status' }
+  | { type: 'night_check' }
+  | { type: 'vote' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -184,6 +186,15 @@ const COMMANDS: Record<string, Parsed> = {
   b計畫: { type: 'rain_check' },
   'B 計畫': { type: 'rain_check' },
   雨天備案: { type: 'rain_check' },
+  // 🌙 出發前一晚檢查（nightcheck.ts）：明天排好的出遊逐站看有沒有開、天氣、要不要先訂
+  出發前檢查: { type: 'night_check' },
+  行前檢查: { type: 'night_check' },
+  明天檢查: { type: 'night_check' },
+  // 🗳️ 意見不同時投票（vote.ts）：最近的週末，兩人最想去的各一條
+  投票: { type: 'vote' },
+  來投票: { type: 'vote' },
+  週末投票: { type: 'vote' },
+  這週末投票: { type: 'vote' },
   健檢: { type: 'checkup', date: null },
   行程健檢: { type: 'checkup', date: null },
   檢查行程: { type: 'checkup', date: null },

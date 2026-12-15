@@ -1,0 +1,12 @@
+var e=e=>e.replace(/[&<>"']/g,e=>({"&":`&amp;`,"<":`&lt;`,">":`&gt;`,'"':`&quot;`,"'":`&#39;`})[e]);function t(t){return e(t).replace(/https:\/\/[^\s<]+/g,e=>`<a href="${e}" target="_blank" rel="noopener noreferrer">${e.replace(/^https:\/\/(www\.)?/,``).slice(0,32)}…</a>`)}var n=[{kind:`food_lists`,label:`🏅 附近名店`,title:`米其林、必比登、500 碗名單裡離你最近的店（跟 LINE「附近名店」一樣）`},{kind:`checkup`,label:`🩺 行程健檢`,title:`下一次排好的行程：營業時間、順路、時間夠不夠（跟 LINE「健檢」一樣）`},{kind:`travel_news`,label:`📰 旅遊快訊`,title:`機票優惠、新景點、鐵道消息（跟 LINE「旅遊快訊」一樣）`},{kind:`year_ago`,label:`📔 一年前的今天`,title:`去年這幾天去了哪、花了什麼`},{kind:`accuracy`,label:`🎯 推薦準不準`,title:`每日推薦後來有沒有真的去、喜不喜歡`}];function r(){return`geolocation`in navigator?new Promise(e=>{navigator.geolocation.getCurrentPosition(t=>e({lat:t.coords.latitude,lng:t.coords.longitude}),()=>e(null),{enableHighAccuracy:!1,timeout:8e3,maximumAge:10*6e4})}):Promise.resolve(null)}function i(i,a){if(i.dataset.ready===`1`)return;i.dataset.ready=`1`,i.hidden=!1,i.innerHTML=`
+    <div class="adv-helper">
+      <div class="adv-helper__head">🤖 小幫手<span class="adv-helper__sub">跟 LINE 同一套</span></div>
+      <div class="adv-helper__btns">
+        ${n.map(t=>`<button type="button" class="adv-guide-season" data-helper="${t.kind}" title="${e(t.title)}">${t.label}</button>`).join(``)}
+      </div>
+      <form class="adv-helper__recall" data-helper-recall>
+        <input type="text" class="adv-helper__input" maxlength="30" placeholder="🔎 回憶：輸入去過的地點" aria-label="回憶：輸入去過的地點" />
+        <button type="submit" class="adv-guide-season">那天做了什麼</button>
+      </form>
+      <div class="adv-helper__out" aria-live="polite" hidden></div>
+    </div>`;let o=i.querySelector(`.adv-helper__out`),s=!1,c=async(n,r)=>{if(!s){s=!0,o.hidden=!1,o.innerHTML=`<p class="adv-helper__wait">${e(n)}查詢中…</p>`;try{let e=await a(await r());if(e==null){o.hidden=!0;return}o.innerHTML=t(e||`${n}沒有內容`)}catch(t){console.warn(`小幫手讀取失敗`,t),o.innerHTML=`<p class="adv-helper__wait">${e(n)}暫時讀不到，等一下再按一次</p>`}finally{s=!1}}};i.querySelectorAll(`[data-helper]`).forEach(e=>{let t=e.dataset.helper,i=n.find(e=>e.kind===t)?.label.replace(/^\S+\s/,``)??``;e.addEventListener(`click`,()=>c(i,async()=>{if(t===`food_lists`){let e=await r();return e?{kind:t,...e}:{kind:t}}return t===`checkup`?{kind:t,date:null}:{kind:t}}))});let l=i.querySelector(`[data-helper-recall]`);l.addEventListener(`submit`,e=>{e.preventDefault();let t=l.querySelector(`input`).value.trim();t&&c(`回憶`,async()=>({kind:`recall`,q:t}))})}export{i as renderHelperCard};

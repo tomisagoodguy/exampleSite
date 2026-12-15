@@ -231,11 +231,8 @@ async function reactGuide(db: SupabaseClient, actor: string, reaction: 'like' | 
   }
 }
 
-export interface WeeklyPick {
-  guide: number;
-  date: string;
-  why?: string;
-}
+import type { WeeklyPick } from './saved.ts';
+export type { WeeklyPick };
 
 export function isWeeklyPicks(v: unknown): v is WeeklyPick[] {
   return (

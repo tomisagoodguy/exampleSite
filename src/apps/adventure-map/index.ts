@@ -65,6 +65,7 @@ import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, ty
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
 import { rankGuides, type TasteBundle } from './pairtaste';
 import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
+import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
 import type { RainPlanOptions } from './rainplan';
 import {
   fetchPlaces,
@@ -79,6 +80,8 @@ import {
   type Occasion,
   fetchTasteBundle,
   fetchSavedGuides,
+  fetchWebText,
+  type WebTextRequest,
   notifyGuideMatch,
   pickGuide,
   reactGuide,
@@ -195,6 +198,9 @@ function loadLightModule(): Promise<LightModule> {
   return lightLoading;
 }
 
+/** 只影響行程最上面面板的資料表（plancheck.ts 讀的） */
+const PLAN_CHECK_ONLY = new Set(['dating_map_night_checks', 'dating_map_rain_swaps', 'dating_map_rain_keeps', 'dating_map_votes']);
+
 /** 弱網路下載不到分包時提示，不讓按鈕看起來沒反應 */
 function chunkFailed(err: unknown): null {
   console.error('載入程式失敗', err);
@@ -228,6 +234,7 @@ class DatingMapApp {
   private pendingOrigin: Promise<LatLng | null> | null = null;
   private guides: Guide[] = [];
   private rainPlanModule: Promise<typeof import('./rainplan') | null> | null = null;
+  private planCheckModule: Promise<typeof import('./plancheck') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
@@ -499,7 +506,10 @@ class DatingMapApp {
         btn.setAttribute('aria-current', String(btn.dataset.flowStep === tab));
       });
       if (root) root.dataset.activeTab = tab;
-      if (tab === 'guides') this.renderTaste();
+      if (tab === 'guides') {
+        this.renderTaste();
+        this.renderHelper();
+      }
       // 已經捲過看板頂端才拉回看板開頭；還在上方就不動，避免每次換頁都重看一次 Hero
       if (board) {
         const boardTop = board.getBoundingClientRect().top + window.scrollY;
@@ -584,6 +594,14 @@ class DatingMapApp {
 
   private setupRealtime() {
     subscribeToChanges(async (table) => {
+      // 投票、出發前檢查、雨天換過：讓面板重讀；只動這幾張表就不用整頁重抓
+      if (PLAN_CHECK_ONLY.has(table)) {
+        const mod = await this.planCheckModule;
+        mod?.invalidatePlanCheck();
+        this.renderAll();
+        return;
+      }
+      if (table === 'dating_map_outing_log' || table === 'dating_map_places') void this.planCheckModule?.then((mod) => mod?.invalidatePlanCheck());
       if (table === 'dating_map_categories') {
         await this.loadCategories();
         this.renderAll();
@@ -701,6 +719,7 @@ class DatingMapApp {
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
     this.renderRainPlan();
+    this.renderPlanCheck();
     this.syncGuideTaste();
     setOccasionKinds(occasionKinds(this.occasions));
     renderGuides(
@@ -720,6 +739,7 @@ class DatingMapApp {
     );
     this.renderOccasion();
     this.renderTaste();
+    this.renderHelper();
     renderAchievements(
       this.achievements,
       this.filterAchievements(),
@@ -1397,6 +1417,18 @@ class DatingMapApp {
     }
   }
 
+  /** 🧭 行程最上面的投票／出發前檢查／雨天換過的面板（plancheck.ts），跟 LINE 同一份資料 */
+  private renderPlanCheck() {
+    this.planCheckModule ??= import('./plancheck').catch(chunkFailed);
+    void this.planCheckModule.then((mod) => {
+      if (!mod) {
+        this.planCheckModule = null;
+        return;
+      }
+      mod.renderPlanCheck(() => this.renderAll());
+    });
+  }
+
   /** 🧭 行程 7 天內有排的日子才載入 rainplan.ts：每天一列天氣，會下雨的多「☔ 雨天備案」；天氣查完模組自己重畫那幾列 */
   private renderRainPlan() {
     const today = todayTaipei();
@@ -1513,14 +1545,36 @@ class DatingMapApp {
     else showToast(`👍 就去「${result.title}」（${md}）！記下了，之後會多推這類的`);
     if (action !== 'pick') {
       void notifyGuideMatch(result.pw, person, guide.id);
-      setGuideSaved(await fetchSavedGuides());
+      this.applySaved(await fetchSavedGuides());
       this.renderAll();
     }
   }
 
   /** 收藏標記：切到懶人包時跟偏好一起讀 */
   private async ensureSaved(): Promise<void> {
-    setGuideSaved(await fetchSavedGuides());
+    this.applySaved(await fetchSavedGuides());
+  }
+
+  /** 卡片標誰收藏了，「📌 我的收藏」用跟 LINE 一樣的 savedPicks 排（自己的在前、各最多 5 條） */
+  private applySaved({ byGuide, rows }: Awaited<ReturnType<typeof fetchSavedGuides>>): void {
+    const label = (p: string) => (p === '小黃' ? '寶寶' : p);
+    setGuideSaved(byGuide, savedPicks(rows.slice(0, 40), this.identity ?? '', new Date(), label));
+  }
+
+  /** 懶人包分頁頂部「🤖 小幫手」：用到才載入，按鈕送 LINE 同名指令，回同一段文字 */
+  private renderHelper() {
+    const mount = document.getElementById('adv-helper-mount');
+    if (!mount || mount.dataset.ready === '1') return;
+    if (document.getElementById('adv-app-root')?.dataset.activeTab !== 'guides') return;
+    import('./helper')
+      .then((mod) => mod.renderHelperCard(mount, (req) => this.askHelper(req)))
+      .catch((err) => console.warn('載入小幫手失敗', err));
+  }
+
+  private async askHelper(req: WebTextRequest): Promise<string | null> {
+    const person = await this.ensureIdentity();
+    if (!person) return null;
+    return this.withPassphrase((pw) => fetchWebText(pw, person, req));
   }
 
   /** 懶人包分頁的排序分數：跟 LINE「去哪玩」同一套（ranking.ts），以今天為出遊日 */
