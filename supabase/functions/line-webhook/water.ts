@@ -131,9 +131,9 @@ export function pickLine(day: string, hour: number, hours: number[] = DEFAULT_HO
   return DAY_LINES[mod(d * 11 + hour, DAY_LINES.length)];
 }
 
-/** 這一則配哪張貼圖：同一天連續小時不同張，隔天換一輪 */
+/** 這一則配哪張貼圖：每小時跳 4 張（15 張裡 4 與 15 互質），同一天 13 則都不同張、三組角色輪流出現 */
 export function pickSticker(day: string, hour: number): { packageId: string; stickerId: string } {
-  return WATER_STICKERS[mod(dayNumber(day) * 7 + hour, WATER_STICKERS.length)];
+  return WATER_STICKERS[mod(dayNumber(day) * 7 + hour * 4, WATER_STICKERS.length)];
 }
 
 /** 推播文字：今天已經按過「喝了」就附上杯數 */
