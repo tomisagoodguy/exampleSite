@@ -23,9 +23,20 @@ import {
   tagsFor,
 } from './event-sources.ts';
 import { ensureLike } from './wish.ts';
+import {
+  buildEventTaste,
+  EMPTY_TASTE,
+  EVENT_CATEGORY_META,
+  eventTasteLine,
+  placeExplore,
+  sortEvents,
+  type EventCategory,
+  type EventTaste,
+  type RealEventCategory,
+} from './event-rank.ts';
 
-export type EventCategory = 'all' | 'exhibition' | 'market' | 'season' | 'music';
-export type RealEventCategory = Exclude<EventCategory, 'all'>;
+// 活動分類、喜好排序在 event-rank.ts（網頁也 import），這裡轉出給其他 LINE 模組
+export { EVENT_CATEGORY_META, scoreEvent, tasteOf, type EventCategory, type EventTaste, type RealEventCategory } from './event-rank.ts';
 
 export interface EventStep {
   s: 'ev';
@@ -74,14 +85,6 @@ export interface EventReply {
   message: EventMessage;
   buttons: EventQuickButton[];
 }
-
-export const EVENT_CATEGORY_META: Record<EventCategory, { label: string; short: string; emoji: string }> = {
-  all: { label: '🎪 全部活動', short: '全部活動', emoji: '🎪' },
-  exhibition: { label: '🖼️ 展覽快閃', short: '展覽快閃', emoji: '🖼️' },
-  market: { label: '🛍️ 市集', short: '市集', emoji: '🛍️' },
-  season: { label: '🌸 花季限定', short: '花季限定', emoji: '🌸' },
-  music: { label: '🎵 演出講座', short: '演出講座', emoji: '🎵' },
-};
 
 const EVENT_PAGE = 5;
 const SYNC_HORIZON_DAYS = 45;
@@ -489,29 +492,7 @@ export async function syncEvents(db: SupabaseClient, now: Date = new Date()): Pr
   return stats;
 }
 
-// ─── 兩人喜好（dating_map_event_taste＋dating_map_event_signals） ───
-
-/** 喜好分數換成排序分：最喜歡的特徵大約抵得上「快結束」加「這週末」 */
-const TASTE_POINTS = 80;
-/** 有人按過「想去」的活動再往前排 */
-const WANT_POINTS = 40;
-/** 特徵在喜好分數裡的份量：分類最重、標籤其次，場地、地區、票價、室內外是輔助 */
-const FEATURE_COEF = { category: 1, tag: 0.8, venue: 0.5, area: 0.3, price: 0.2, setting: 0.2 } as const;
-/** 權重絕對值小於這個算「還沒學過」，換換口味的名額就從這種活動挑 */
-const UNEXPLORED_EPS = 0.05;
-
-export interface EventTaste {
-  /** `${kind}:${key}` → weight（-1～1） */
-  weights: Map<string, number>;
-  /** 活動 id → 按過「想去」的人 */
-  want: Map<number, string[]>;
-  /** 有人按過「沒興趣」的活動 id，不再推 */
-  skip: Set<number>;
-  /** 有沒有任何活動反應；沒有時不做換換口味 */
-  hasSignals: boolean;
-}
-
-const EMPTY_TASTE: EventTaste = { weights: new Map(), want: new Map(), skip: new Set(), hasSignals: false };
+// ─── 兩人喜好：排序規則在 event-rank.ts（網頁也 import），這裡只負責讀資料 ───
 
 /** 讀不到（還沒跑 SQL、網路問題）就當沒有喜好，照原本規則排序，不讓活動查詢失敗 */
 export async function loadEventTaste(db: SupabaseClient): Promise<EventTaste> {
@@ -522,103 +503,11 @@ export async function loadEventTaste(db: SupabaseClient): Promise<EventTaste> {
     ]);
     if (tasteRes.error) throw tasteRes.error;
     if (sigRes.error) throw sigRes.error;
-    const weights = new Map<string, number>();
-    for (const r of (tasteRes.data ?? []) as { kind: string; key: string; weight: number | string }[]) {
-      const w = Number(r.weight);
-      if (Number.isFinite(w)) weights.set(`${r.kind}:${r.key}`, w);
-    }
-    const want = new Map<number, string[]>();
-    const skip = new Set<number>();
-    const sigs = (sigRes.data ?? []) as { event_id: number; person: string; signal: 'want' | 'skip' }[];
-    for (const r of sigs) {
-      if (r.signal === 'skip') skip.add(r.event_id);
-      else want.set(r.event_id, [...(want.get(r.event_id) ?? []), r.person]);
-    }
-    return { weights, want, skip, hasSignals: sigs.length > 0 };
+    return buildEventTaste(tasteRes.data, sigRes.data);
   } catch (err) {
     console.warn('[events] 讀不到活動喜好，先不加權', err instanceof Error ? err.message : JSON.stringify(err));
     return EMPTY_TASTE;
   }
-}
-
-function featureList(ev: EventRow): { kind: keyof typeof FEATURE_COEF; keys: string[] }[] {
-  const tags = ev.tags ?? [];
-  return [
-    { kind: 'category', keys: [ev.category] },
-    ...(tags.length ? [{ kind: 'tag' as const, keys: tags }] : []),
-    ...(ev.venue ? [{ kind: 'venue' as const, keys: [ev.venue] }] : []),
-    ...(ev.area ? [{ kind: 'area' as const, keys: [ev.area] }] : []),
-    { kind: 'price', keys: [ev.is_free ? 'free' : 'paid'] },
-    { kind: 'setting', keys: [ev.is_indoor ? 'indoor' : 'outdoor'] },
-  ];
-}
-
-/** 這個活動合兩人口味的程度（-1～1）：各特徵權重的加權平均，多個標籤取平均 */
-export function tasteOf(ev: EventRow, taste: EventTaste): number {
-  if (!taste.weights.size) return 0;
-  let sum = 0;
-  let coef = 0;
-  for (const f of featureList(ev)) {
-    const ws = f.keys.map((k) => taste.weights.get(`${f.kind}:${k}`) ?? 0);
-    sum += FEATURE_COEF[f.kind] * (ws.reduce((a, b) => a + b, 0) / ws.length);
-    coef += FEATURE_COEF[f.kind];
-  }
-  return coef ? sum / coef : 0;
-}
-
-/** 分類與標籤都還沒學過（權重接近 0）的活動，拿來換換口味，避免越推越窄 */
-function isUnexplored(ev: EventRow, taste: EventTaste): boolean {
-  const keys = [`category:${ev.category}`, ...(ev.tags ?? []).map((t) => `tag:${t}`)];
-  return keys.every((k) => Math.abs(taste.weights.get(k) ?? 0) < UNEXPLORED_EPS);
-}
-
-/** 卡片上說明「為什麼推這個」：挑權重最高的正向標籤或分類 */
-function tasteReason(ev: EventRow, taste: EventTaste): string | null {
-  const cands: { label: string; w: number }[] = [
-    { label: EVENT_CATEGORY_META[ev.category].short, w: taste.weights.get(`category:${ev.category}`) ?? 0 },
-    ...(ev.tags ?? []).map((t) => ({ label: TAG_LABEL[t] ?? t, w: taste.weights.get(`tag:${t}`) ?? 0 })),
-  ].filter((c) => c.w >= 0.2);
-  if (!cands.length) return null;
-  cands.sort((a, b) => b.w - a.w);
-  return cands[0].label;
-}
-
-// ─── 查詢、排序與 LINE 卡片 ───
-
-function scoreEvent(ev: EventRow, today: string, wknd: string[], taste: EventTaste = EMPTY_TASTE): number {
-  let score = Math.round(TASTE_POINTS * tasteOf(ev, taste));
-  if (taste.want.has(ev.id)) score += WANT_POINTS;
-  if (ev.featured) score += 120;
-  if (ev.source === 'curated') score += 90;
-  if (ev.source === 'manual') score += 100;
-
-  const daysLeft = daysBetween(today, ev.end_date);
-  const daysToStart = daysBetween(today, ev.start_date);
-  const ongoing = daysToStart <= 0 && daysLeft >= 0;
-
-  // 快結束的活動最具時效性
-  if (daysLeft >= 0 && daysLeft <= 7) score += 55;
-  else if (daysLeft <= 14) score += 25;
-
-  // 正在進行中或本週末開跑的優先
-  if (ongoing) score += 30;
-  else if (wknd.some((d) => ev.start_date <= d && ev.end_date >= d)) score += 35;
-
-  // 剛開展 7 天內
-  if (daysToStart <= 0 && daysToStart >= -7) score += 15;
-
-  // 展覽、市集、花季權重略高於一般講座音樂會（在「全部」檢視時更符合約會逛街期待）
-  if (ev.category === 'market' || ev.category === 'season') score += 20;
-  if (ev.category === 'exhibition') score += 15;
-
-  if (ev.is_free) score += 10;
-  if (ev.lat != null && ev.lng != null) score += 8;
-
-  // 超過 120 天的常設型展覽略降權，讓短期特展先出現
-  const span = daysBetween(ev.start_date, ev.end_date);
-  if (span > 120) score -= 25;
-
-  return score;
 }
 
 interface EventPage {
@@ -653,30 +542,9 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
     rows = rows.filter((ev) => wknd.some((d) => ev.start_date <= d && ev.end_date >= d));
   }
 
-  const scores = new Map(rows.map((ev) => [ev.id, scoreEvent(ev, today, wknd, taste)]));
-  rows.sort((a, b) => {
-    const diff = scores.get(b.id)! - scores.get(a.id)!;
-    if (diff !== 0) return diff;
-    const endCmp = a.end_date.localeCompare(b.end_date);
-    if (endCmp !== 0) return endCmp;
-    const da = a.lat != null && a.lng != null ? distanceKm(ORIGIN, { lat: a.lat, lng: a.lng }) : 999;
-    const dbKm = b.lat != null && b.lng != null ? distanceKm(ORIGIN, { lat: b.lat, lng: b.lng }) : 999;
-    return da - dbKm;
-  });
-
+  sortEvents(rows, today, wknd, taste);
   // 第一頁留最後一格給還沒學過的類型（換換口味），讓喜好有機會長出新方向
-  let exploreId: number | null = null;
-  if (step.o === 0 && taste.hasSignals && rows.length > EVENT_PAGE) {
-    const head = rows.slice(0, EVENT_PAGE - 1);
-    if (!head.some((ev) => isUnexplored(ev, taste))) {
-      const idx = rows.findIndex((ev, i) => i >= EVENT_PAGE - 1 && isUnexplored(ev, taste));
-      if (idx >= 0) {
-        const [pick] = rows.splice(idx, 1);
-        rows.splice(EVENT_PAGE - 1, 0, pick);
-        exploreId = pick.id;
-      }
-    }
-  }
+  const exploreId = step.o === 0 ? placeExplore(rows, taste, EVENT_PAGE) : null;
 
   const offset = step.o < rows.length ? step.o : 0;
   return { items: rows.slice(offset, offset + EVENT_PAGE), total: rows.length, today, taste, exploreId };
@@ -735,13 +603,9 @@ function actionBtn(label: string, action: Flex, bg = C.sky): Flex {
   });
 }
 
-/** 喜好相關的小標：誰想去、合你們口味、換換口味 */
+/** 喜好相關的小標：誰想去、合你們口味、換換口味（文字在 event-rank.ts，網頁同一套） */
 function tasteLine(ev: EventRow, ctx: CardContext): string | null {
-  const wanted = ctx.taste.want.get(ev.id);
-  if (wanted?.length) return `💖 ${[...new Set(wanted)].join('、')}想去`;
-  if (ev.id === ctx.exploreId) return '🧭 換換口味，沒推過這類';
-  const reason = tasteReason(ev, ctx.taste);
-  return reason ? `✨ 你們最近常選「${reason}」` : null;
+  return eventTasteLine(ev, ctx.taste, ctx.exploreId);
 }
 
 /** 回饋按鈕用字串 postback（短、好驗證）：evr:<活動 id>:w 想去／k 沒興趣 */

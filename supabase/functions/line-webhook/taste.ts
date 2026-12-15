@@ -2,7 +2,7 @@
  * 🕵️ 偏好偵探的純邏輯：懶人包特徵、二選一題目軸、每人喜好的摘要文字；不查資料（查資料在 detective.ts）
  * 這裡只 import 型別，suggest.ts 也會 import 這支，避免互相依賴執行期的值
  */
-import type { GuideRow } from './suggest.ts';
+import type { GuideRow } from './ranking.ts';
 
 /** 士林站，與 suggest.ts ORIGIN 相同；近／遠的門檻與 SQL view dating_map_taste_person 一致 */
 const HOME = { lat: 25.0936, lng: 121.5262 };
@@ -215,6 +215,18 @@ const SOURCE_WORD: Record<string, (n: number) => string> = {
   pick: (n) => `按「就去這條」${n} 次`,
   went: (n) => `真的出門 ${n} 次`,
   react: (n) => `按喜歡或收藏 ${n} 次`,
+};
+
+/** 線索來源的簡稱（偵探報告、網頁偵探卡共用） */
+export const SOURCE_SHORT: Record<string, string> = {
+  vote: '二選一',
+  like: '按讚',
+  proposal: '提案',
+  feedback: '回饋',
+  swap: '換掉',
+  pick: '就去這條',
+  react: '喜歡收藏',
+  went: '出門',
 };
 
 /** 白話線索：只算跟這個方向同邊的，例如「二選一選了 3 次、按讚 1 個地點」 */

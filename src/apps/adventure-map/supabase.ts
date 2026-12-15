@@ -3,6 +3,7 @@ import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } f
 import type { AchievementCategory, LedgerCategory } from './data';
 import type { TasteBundle } from './pairtaste';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
+import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
 const key = (window as any).DATING_MAP_SUPABASE_KEY as string;
@@ -199,7 +200,100 @@ export async function fetchTasteBundle(): Promise<TasteBundle> {
   } catch (err) {
     console.warn('讀取情境喜好失敗', err);
   }
-  return { byPerson, ctx };
+  // 兩人合計的喜好：個人線索不足時 LINE 用它排，網頁也一樣
+  const group = new Map<string, number>();
+  try {
+    const res = await supabase.from('dating_map_taste').select('key,weight');
+    if (res.error) console.warn('讀取喜好分數失敗', res.error.message);
+    for (const r of (res.data ?? []) as { key: string; weight: number | string }[]) {
+      const w = Number(r.weight);
+      if (r.key && Number.isFinite(w)) group.set(r.key, w);
+    }
+  } catch (err) {
+    console.warn('讀取喜好分數失敗', err);
+  }
+  return { byPerson, ctx, group };
+}
+
+/** 本月是否進入省錢模式（跟 LINE 同一支 RPC）；沒密語或讀不到時當非省錢 */
+/** 懶人包的 ❤️ 喜歡／📌 收藏：跟 LINE 每日推薦的按鈕同一支 RPC（記在推薦紀錄，喜好學習與「你們都想去」都看這裡）；回懶人包標題 */
+export async function reactGuide(passphrase: string, person: string, guideId: number, targetDate: string, reaction: 'like' | 'save'): Promise<string> {
+  const { data, error } = await supabase.rpc('dating_map_outing_react', {
+    p_passphrase: passphrase,
+    p_person: person,
+    p_guide_id: guideId,
+    p_target_date: targetDate,
+    p_reaction: reaction,
+    p_log_id: null,
+  });
+  if (error) throw error;
+  return String(data || '');
+}
+
+/** 👍 就去這條：跟 LINE 按鈕同一支 RPC，記成這天選了這條（喜好學習用，玩完隔週一會問回饋） */
+export async function pickGuide(passphrase: string, person: string, guideId: number, targetDate: string): Promise<string> {
+  const { data, error } = await supabase.rpc('dating_map_outing_pick', {
+    p_passphrase: passphrase,
+    p_person: person,
+    p_guide_id: guideId,
+    p_target_date: targetDate,
+    p_log_id: null,
+  });
+  if (error) throw error;
+  return String(data || '');
+}
+
+/** 兩人收藏的懶人包（LINE「我的收藏」同一個 view）：懶人包 id → 收藏的人；讀不到回空 */
+export async function fetchSavedGuides(): Promise<Map<number, Set<string>>> {
+  const out = new Map<number, Set<string>>();
+  try {
+    const { data, error } = await supabase.from('dating_map_outing_saved').select('person,guide_id');
+    if (error) throw error;
+    for (const r of (data ?? []) as { person: string; guide_id: number | string }[]) {
+      const id = Number(r.guide_id);
+      if (!Number.isFinite(id) || !r.person) continue;
+      out.set(id, (out.get(id) ?? new Set()).add(r.person));
+    }
+  } catch (err) {
+    console.warn('讀取收藏失敗', err);
+  }
+  return out;
+}
+
+/** LINE bot 的網址（舊專案）；網頁按完喜歡／收藏請它檢查「你們都想去」並推 LINE */
+const LINE_WEBHOOK_URL = 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook';
+
+/** 請 LINE bot 檢查兩人是不是都想去這條（第一次配對才推）；bot 還沒更新或失敗都只寫 console */
+export async function notifyGuideMatch(passphrase: string, person: string, guideId: number): Promise<void> {
+  try {
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    headers.set('x-dating-map-pass', passphrase);
+    headers.set('x-dating-map-who', base64Utf8(person));
+    const res = await fetch(`${LINE_WEBHOOK_URL}/web-match`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ guide_id: guideId }),
+    });
+    if (!res.ok) console.warn('通知「你們都想去」失敗', res.status);
+  } catch (err) {
+    console.warn('通知「你們都想去」失敗', err);
+  }
+}
+
+export async function fetchThrifty(passphrase: string | null, today: string): Promise<boolean> {
+  if (!passphrase) return false;
+  try {
+    const { data, error } = await supabase.rpc('dating_map_budget_status', { p_passphrase: passphrase, p_today: today });
+    if (error) {
+      console.warn('讀取預算狀態失敗', error.message);
+      return false;
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as { thrifty?: boolean } | null | undefined;
+    return row?.thrifty === true;
+  } catch (err) {
+    console.warn('讀取預算狀態失敗', err);
+    return false;
+  }
 }
 
 /** 整組換掉一條懶人包的節慶標記；不在節慶表裡的 key 由 RPC 拒絕 */
@@ -1025,6 +1119,8 @@ export interface EventEntry {
   summary: string | null;
   url: string | null;
   featured: boolean;
+  /** 主題標籤（同步時自動標的）；排序學喜好用 */
+  tags?: string[] | null;
 }
 
 export interface EventInput {
@@ -1050,7 +1146,7 @@ export async function fetchEvents(): Promise<EventEntry[]> {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   const { data, error } = await supabase
     .from('dating_map_events')
-    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured')
+    .select('id,source,external_id,title,category,start_date,end_date,area,venue,address,lat,lng,is_indoor,is_free,cost,summary,url,featured,tags')
     .gte('end_date', today)
     .order('featured', { ascending: false })
     .order('end_date', { ascending: true })
@@ -1084,9 +1180,25 @@ export async function saveEvent(id: number | null, input: EventInput): Promise<n
   return Number(data);
 }
 
+/** 兩人的活動喜好與想去／沒興趣（跟 LINE 同一套 buildEventTaste）；讀不到就當沒有，排序照基本規則 */
+export async function fetchEventTaste(): Promise<EventTaste> {
+  try {
+    const [tasteRes, sigRes] = await Promise.all([
+      supabase.from('dating_map_event_taste').select('kind,key,weight'),
+      supabase.from('dating_map_event_signals').select('event_id,person,signal').not('event_id', 'is', null).limit(1000),
+    ]);
+    if (tasteRes.error) throw tasteRes.error;
+    if (sigRes.error) throw sigRes.error;
+    return buildEventTaste(tasteRes.data, sigRes.data);
+  } catch (err) {
+    console.warn('讀取活動喜好失敗，先不加權', err);
+    return EMPTY_TASTE;
+  }
+}
+
 /**
- * 記一筆活動反應（跟 LINE 卡片的「💖 想去」同一張表），喜好排序會參考；誰按的由 header x-dating-map-who 決定。
- * 網頁目前只有「➕ 收進願望」會記 want，失敗不影響收進願望清單。
+ * 記一筆活動反應（跟 LINE 卡片的「💖 想去／🙅 沒興趣」同一張表），喜好排序會參考；誰按的由 header x-dating-map-who 決定。
+ * 網頁的「➕ 收進願望」記 want、「🙅 沒興趣」記 skip。
  */
 export async function recordEventSignal(eventId: number, signal: 'want' | 'skip', placeId: number | null): Promise<void> {
   const { error } = await supabase.rpc('dating_map_event_signal', {

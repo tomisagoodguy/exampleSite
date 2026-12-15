@@ -6,6 +6,9 @@
  * 臺北旅遊網 open-api 有 Cloudflare 防機器人、KKTIX 全站 events.json 讀不到、Accupass 沒有公開 API，所以不在這裡。
  */
 import { unzipSync, strFromU8 } from 'npm:fflate@0.8.2';
+import { TAG_LABEL, TAG_RULES } from './event-rank.ts';
+
+export { TAG_LABEL, TAG_RULES };
 
 export type RealEventCategory = 'exhibition' | 'market' | 'season' | 'music';
 export type AutoSource = 'iculture' | 'tourism' | 'ntpc';
@@ -129,32 +132,7 @@ function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-// ─── 主題標籤：喜好學習的特徵。key 只用小寫英數（資料庫也會擋），說明文字給卡片用 ───
-
-export const TAG_RULES: { tag: string; label: string; re: RegExp }[] = [
-  { tag: 'art', label: '藝術', re: /藝術|畫展|美術|插畫|雕塑|當代|版畫|水墨|油畫/ },
-  { tag: 'photo', label: '攝影', re: /攝影|影像展/ },
-  { tag: 'design', label: '設計', re: /設計|建築|工藝|陶藝|文創/ },
-  { tag: 'handmade', label: '手作', re: /手作|DIY|體驗課|工作坊|workshop/i },
-  { tag: 'food', label: '吃喝', re: /美食|啤酒|咖啡|甜點|品酒|小吃|料理|飲食/ },
-  { tag: 'film', label: '電影', re: /電影|影展|放映|紀錄片/ },
-  { tag: 'theatre', label: '戲劇', re: /戲劇|劇場|音樂劇|舞台劇|相聲|偶戲|歌仔戲|京劇/ },
-  { tag: 'dance', label: '舞蹈', re: /舞蹈|舞團|芭蕾/ },
-  { tag: 'concert', label: '音樂', re: /演唱會|音樂會|樂團|爵士|交響|獨立音樂|live|音樂祭|合唱|演奏/i },
-  { tag: 'lecture', label: '講座', re: /講座|論壇|分享會|座談|導覽/ },
-  { tag: 'kids', label: '親子', re: /親子|兒童|小朋友|孩童|兒少/ },
-  { tag: 'popculture', label: '動漫聯名', re: /動漫|動畫|卡通|漫畫|角色|聯名|pop-?up|快閃|公仔|電玩/i },
-  { tag: 'history', label: '歷史', re: /歷史|古蹟|文物|老街|文化資產|百年|考古/ },
-  { tag: 'nature', label: '自然', re: /花|植物|生態|森林|步道|賞鳥|螢火蟲|自然/ },
-  { tag: 'lights', label: '燈光夜景', re: /燈會|燈節|光雕|夜景|煙火|跨年|聖誕|耶誕|點燈/ },
-  { tag: 'market', label: '市集', re: /市集|擺攤|蚤物|跳蚤/ },
-  { tag: 'pet', label: '毛孩', re: /寵物|毛孩|貓|狗|萌寵/ },
-  { tag: 'sports', label: '運動', re: /路跑|馬拉松|單車|運動|健行|瑜伽/ },
-  { tag: 'tech', label: '科技', re: /科技|科學|VR|AR|互動|沉浸|數位/i },
-  { tag: 'books', label: '閱讀', re: /書展|閱讀|文學|詩|繪本|作家/ },
-];
-
-export const TAG_LABEL: Record<string, string> = Object.fromEntries(TAG_RULES.map((r) => [r.tag, r.label]));
+// 主題標籤（TAG_RULES、TAG_LABEL）在 event-rank.ts：網頁也 import 那支
 
 export function tagsFor(title: string, desc: string, venue: string | null): string[] {
   // 說明只看前 160 字：後面常是主辦單位與注意事項，會誤判

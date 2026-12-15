@@ -528,28 +528,5 @@ export function tripTransportRule(area: string | null | undefined): TripTranspor
   return TRIP_TRANSPORT_RULES.find((r) => r.match.some((m) => a.startsWith(m))) ?? TRIP_TRANSPORT_RULES.find((r) => r.key === 'south')!;
 }
 
-/** 連續假期（含週末）：start／end 是 YYYY-MM-DD，days 是連放幾天 */
-export interface LongWeekend {
-  start: string;
-  end: string;
-  days: number;
-  label: string;
-}
-
-/**
- * 🏮 點亮台灣「下一塊拼圖」配對的國定連假（3 天以上，含週末與補假），依日期先後。
- * 來源：行政院人事行政總處 2026/5/21 公告的「116 年政府行政機關辦公日曆表」（政府資料開放平臺 dataset 14718）；
- * 官網檔案拒絕自動讀取，日期取自經濟日報、ETtoday 引述公告的報導（9 個連假、無補班），並逐日核對星期。
- * 2027 年用完後配「下一個週六、週日」；新年度的日曆表公告後依同樣方式補進來，LINE 的 lightup.ts 有同一份要一起改
- */
-export const TAIWAN_LONG_WEEKENDS: LongWeekend[] = [
-  { start: '2027-01-01', end: '2027-01-03', days: 3, label: '元旦連假' },
-  { start: '2027-02-04', end: '2027-02-10', days: 7, label: '春節連假' },
-  { start: '2027-02-27', end: '2027-03-01', days: 3, label: '228 連假' },
-  { start: '2027-04-03', end: '2027-04-06', days: 4, label: '兒童節清明連假' },
-  { start: '2027-04-30', end: '2027-05-02', days: 3, label: '勞動節連假' },
-  { start: '2027-10-09', end: '2027-10-11', days: 3, label: '國慶連假' },
-  { start: '2027-10-23', end: '2027-10-25', days: 3, label: '光復節連假' },
-  { start: '2027-12-24', end: '2027-12-26', days: 3, label: '行憲紀念日連假' },
-  { start: '2027-12-31', end: '2028-01-02', days: 3, label: '跨年元旦連假' },
-];
+/** 國定連假表：唯一一份在 line-webhook/lightup-rules.ts（LINE「點亮」也用），這裡轉出給網頁 */
+export { LONG_WEEKENDS as TAIWAN_LONG_WEEKENDS, type LongWeekend } from '../../../supabase/functions/line-webhook/lightup-rules';
