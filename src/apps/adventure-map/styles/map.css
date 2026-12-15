@@ -260,6 +260,10 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     font-size: 0.95rem;
   }
 
+  .adv-hero .adv-hero__food-btn {
+    margin-left: 0;
+  }
+
   .adv-hero .adv-hero__actions {
     order: 2;
     flex-direction: row;
@@ -377,6 +381,11 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   cursor: pointer;
   box-shadow: var(--adv-shadow);
   transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.adv-hero__food-btn {
+  margin-top: 10px;
+  background: var(--adv-washi);
 }
 
 .adv-hero__next-trip-btn:active {

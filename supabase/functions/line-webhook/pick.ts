@@ -8,6 +8,7 @@ import {
   type PriceTier,
   type Restaurant,
 } from './food.ts';
+import { MEALS, mealOf, taipeiClock, type Meal, type When } from './foodrules.ts';
 
 /** 轉盤按鈕的 postback：o 還沒抽過的選項、x 已拒絕／抽過的選項（超長時自動省略） */
 export interface PickStep {
@@ -32,6 +33,8 @@ export interface BlindStep {
   any?: 1;
   /** 從問定位的備援按鈕點入時清掉待定位意圖 */
   clr?: 1;
+  /** 早午晚餐（沒有就看現在） */
+  m?: Meal;
 }
 
 export interface BlindResult {
@@ -39,6 +42,8 @@ export interface BlindResult {
   kind: FoodKind;
   date: string;
   today: boolean;
+  when: When;
+  todayDate: string;
   next: number;
   total: number;
   notice: string | null;
@@ -341,24 +346,21 @@ export function pickMessage(
 
 // ─── 附近美食單家盲抽 ───
 
-/** 依台北當下時段加權挑選料理種類：下午茶偏咖啡甜點，午晚餐偏正餐 */
+/** 依這一餐加權挑料理種類：這一餐常吃的（foodrules MEALS.kinds）權重 3，其他 1；早餐、宵夜這種專門的只在那一餐出現 */
 export function pickBlindKind(
   now: Date = new Date(),
   exclude?: FoodKind,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  meal?: Meal
 ): FoodKind {
-  const hour = new Date(now.getTime() + 8 * 3600_000).getUTCHours();
-  const isAfternoon = hour >= 14 && hour <= 16;
-  const isMealTime = (hour >= 11 && hour <= 13) || (hour >= 17 && hour <= 21);
-
+  const m = meal ?? mealOf(taipeiClock(now).minute);
+  const favored = MEALS[m].kinds;
   const weighted: { kind: FoodKind; weight: number }[] = [];
   for (const kind of ALL_FOOD_KINDS) {
     if (kind === exclude) continue;
-    const isLight = kind === 'cafe' || kind === 'dessert';
-    const weight = isAfternoon ? (isLight ? 3 : 1) : isMealTime ? (isLight ? 1 : 3) : 1;
-    weighted.push({ kind, weight });
+    if ((kind === 'breakfast' || kind === 'night') && !favored.includes(kind)) continue;
+    weighted.push({ kind, weight: favored.includes(kind) ? 3 : 1 });
   }
-
   const total = weighted.reduce((sum, x) => sum + x.weight, 0);
   let target = random() * total;
   for (const entry of weighted) {
@@ -368,13 +370,16 @@ export function pickBlindKind(
   return weighted[0].kind;
 }
 
-export function mealGreeting(now: Date = new Date()): string {
-  const hour = new Date(now.getTime() + 8 * 3600_000).getUTCHours();
-  if (hour >= 6 && hour < 11) return '🎲 早午餐吃這家！';
-  if (hour >= 11 && hour < 14) return '🎲 午餐吃這家！';
-  if (hour >= 14 && hour < 17) return '🎲 下午茶去這家！';
-  if (hour >= 17 && hour < 22) return '🎲 晚餐吃這家！';
-  return '🎲 宵夜吃這家！';
+const GREETING: Record<Meal, string> = {
+  breakfast: '🎲 早餐吃這家！',
+  lunch: '🎲 午餐吃這家！',
+  tea: '🎲 下午茶去這家！',
+  dinner: '🎲 晚餐吃這家！',
+  night: '🎲 宵夜吃這家！',
+};
+
+export function mealGreeting(now: Date = new Date(), meal?: Meal | null): string {
+  return GREETING[meal ?? mealOf(taipeiClock(now).minute)];
 }
 
 /** 執行單家美食盲抽：初次從前 5 強隨機抽 1 家，之後按 offset 輪播不重複；不限分類且該類沒店時自動改試另 1 類 */
@@ -388,7 +393,10 @@ export async function findBlindFood(
     const pageSize = offset === 0 ? BLIND_TOP_POOL : 1;
     return await findFood(
       db,
-      { s: 'food', c: kind, p: step.p, n: step.n, ...(step.d ? { d: step.d } : {}), ...(step.pr ? { pr: step.pr } : {}), o: offset },
+      {
+        s: 'food', c: kind, p: step.p, n: step.n, o: offset,
+        ...(step.d ? { d: step.d } : {}), ...(step.pr ? { pr: step.pr } : {}), ...(step.m ? { m: step.m } : {}),
+      },
       now,
       pageSize
     );
@@ -400,7 +408,7 @@ export async function findBlindFood(
 
   // 不限種類盲抽若首個分類找不到營業中店家，自動再換一個分類補查 1 次
   if (!res.items.length && step.any === 1) {
-    activeKind = pickBlindKind(now, activeKind, random);
+    activeKind = pickBlindKind(now, activeKind, random, step.m ?? res.when.meal ?? undefined);
     res = await tryKind(activeKind, 0);
     if ('failure' in res) return res;
   }
@@ -411,6 +419,8 @@ export async function findBlindFood(
       kind: activeKind,
       date: res.date,
       today: res.today,
+      when: res.when,
+      todayDate: res.todayDate,
       next: 0,
       total: 0,
       notice: res.notice,
@@ -418,7 +428,9 @@ export async function findBlindFood(
   }
 
   // 初次（offset === 0）從前幾名高分／收藏店中隨機挑 1 家；後續（offset > 0）照順序往下一家抽
-  const pickIdx = step.o === 0 ? Math.min(res.items.length - 1, Math.floor(random() * res.items.length)) : 0;
+  // 初抽只從「現在有開」的裡面挑；都不是才從快打烊、沒寫營業時間的挑
+  const openCount = res.items.filter((r) => r.fit.fit === 'open').length || res.items.length;
+  const pickIdx = step.o === 0 ? Math.min(openCount - 1, Math.floor(random() * openCount)) : 0;
   const chosen = res.items[pickIdx];
   const absoluteIdx = step.o === 0 ? pickIdx : step.o < res.total ? step.o : 0;
   const next = res.total > 1 ? (absoluteIdx + 1) % res.total : 0;
@@ -428,6 +440,8 @@ export async function findBlindFood(
     kind: activeKind,
     date: res.date,
     today: res.today,
+    when: res.when,
+    todayDate: res.todayDate,
     next,
     total: res.total,
     notice: res.notice,
@@ -437,9 +451,9 @@ export async function findBlindFood(
 export const blindFoodAt = (
   p: [number, number],
   n: string,
-  opts: { kind?: FoodKind; price?: PriceTier; clr?: 1; now?: Date } = {}
+  opts: { kind?: FoodKind; price?: PriceTier; clr?: 1; now?: Date; meal?: Meal } = {}
 ): BlindStep => {
-  const kind = opts.kind ?? pickBlindKind(opts.now);
+  const kind = opts.kind ?? pickBlindKind(opts.now, undefined, Math.random, opts.meal);
   return {
     s: 'blind',
     c: kind,
@@ -449,6 +463,7 @@ export const blindFoodAt = (
     ...(opts.price ? { pr: opts.price } : {}),
     ...(opts.kind ? {} : { any: 1 as const }),
     ...(opts.clr ? { clr: 1 as const } : {}),
+    ...(opts.meal ? { m: opts.meal } : {}),
   };
 };
 

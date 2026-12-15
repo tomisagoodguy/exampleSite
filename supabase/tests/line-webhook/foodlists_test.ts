@@ -37,5 +37,12 @@ Deno.test('「📖 詳細」每站加附近名單一行', () => {
 });
 
 Deno.test('「附近名店」指令', () => {
-  for (const t of ['附近名店', '名店', '米其林', '必比登', '500碗']) assertEquals(parseText(t, '2026-12-14')?.type, 'food_lists');
+  for (const t of ['附近名店', '名店', '名單美食']) assertEquals(parseText(t, '2026-12-14')?.type, 'food_lists');
+});
+
+Deno.test('直接點名單：米其林、必比登、500碗', () => {
+  assertEquals(parseText('米其林', '2026-12-14'), { type: 'food_list', list: 'michelin' });
+  assertEquals(parseText('附近必比登', '2026-12-14'), { type: 'food_list', list: 'bib' });
+  assertEquals(parseText('500碗', '2026-12-14'), { type: 'food_list', list: 'bowl500' });
+  assertEquals(parseText('500甜', '2026-12-14'), { type: 'food_list', list: 'sweet500' });
 });

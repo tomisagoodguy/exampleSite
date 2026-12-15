@@ -5121,6 +5121,61 @@ button.adv-ach-place small {
   font-size: 0.9rem;
 }
 
+/* 🍴 去哪吃：結果每家一列，店名直接連 Google 地圖 */
+.adv-ff-head {
+  margin: 8px 0 4px;
+  color: var(--adv-ink);
+}
+
+.adv-ff-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.adv-ff-item {
+  padding: 10px 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-ff-name {
+  font-weight: 700;
+  color: var(--adv-ink);
+  text-decoration: underline;
+}
+
+.adv-ff-badges {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  color: var(--adv-coral-deep);
+}
+
+.adv-ff-hours {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  color: var(--adv-muted);
+}
+
+.adv-ff-hours.is-warn {
+  color: var(--adv-coral-deep);
+}
+
+.adv-ff-meta {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  color: var(--adv-muted);
+}
+
+.adv-ff-sources a,
+.adv-ff-listlink a {
+  color: var(--adv-ink);
+  text-decoration: underline;
+}
+
 /* 懶人包分頁的「🤖 小幫手」（helper.ts renderHelperCard，動態載入；文字由 LINE bot /web-text 回，跟 LINE 一樣） */
 .adv-helper-mount[hidden] {
   display: none;

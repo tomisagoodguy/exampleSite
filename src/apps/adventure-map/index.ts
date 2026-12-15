@@ -83,6 +83,7 @@ import {
   fetchWebText,
   type WebTextRequest,
   notifyGuideMatch,
+  findWebFood,
   pickGuide,
   reactGuide,
   fetchEventTaste,
@@ -293,6 +294,7 @@ class DatingMapApp {
     this.setupPk();
     this.setupSwipe();
     this.setupNextTrip();
+    this.setupFoodFinder();
     this.setupLineTools();
     this.setupTabBar();
     this.setupRealtime();
@@ -445,6 +447,23 @@ class DatingMapApp {
     document.getElementById('adv-next-trip-btn')?.addEventListener('click', () =>
       openNextTripModal(this.allPlaces)
     );
+  }
+
+  /** 🍴 去哪吃：跟 LINE 找吃的同一套，按了才載入 */
+  private setupFoodFinder() {
+    document.getElementById('adv-food-btn')?.addEventListener('click', () => {
+      import('./foodfinder')
+        .then((mod) =>
+          mod.openFoodFinder({
+            find: async (query) => {
+              const person = await this.ensureIdentity();
+              if (!person) return null;
+              return this.withPassphrase((pw) => findWebFood(pw, person, query));
+            },
+          })
+        )
+        .catch(chunkFailed);
+    });
   }
 
   /** 🔗 貼連結收藏、📍 附近有什麼、📷 照片打卡：和 LINE bot 共用算法，用到才載入 */

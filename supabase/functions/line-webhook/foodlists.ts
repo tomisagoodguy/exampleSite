@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { km, nameMatch, sameSpotMatch } from './hours.ts';
+import { shopSearchUrl } from './foodrules.ts';
 
 export interface ListedShop {
   name: string;
@@ -15,6 +16,11 @@ export interface ListedShop {
   dishes: string | null;
   rank: number;
   food_kinds: string[];
+  /** 下面幾個是「去哪吃」選名單時用的；舊的呼叫端不一定有 */
+  id?: number;
+  list_keys?: string[];
+  cuisine?: string | null;
+  place_id?: number | null;
 }
 
 export interface Box {
@@ -24,7 +30,7 @@ export interface Box {
   east: number;
 }
 
-const LIST_COLUMNS = 'name,lat,lng,address,area,badges,dishes,rank,food_kinds';
+const LIST_COLUMNS = 'id,name,lat,lng,address,area,badges,dishes,rank,food_kinds,list_keys,cuisine,place_id';
 /** 名單店跟 Google 店是同一家：150 公尺內店名像，或 100 公尺內是簡稱／分店名 */
 const MATCH_KM = 0.15;
 const SAME_SPOT_KM = 0.1;
@@ -35,21 +41,21 @@ export function boxAround(at: { lat: number; lng: number }, radiusKm: number): B
   return { south: at.lat - dLat, north: at.lat + dLat, west: at.lng - dLng, east: at.lng + dLng };
 }
 
-/** 一個框裡有座標的名單店（最多 limit 家，分數高的先） */
-export async function fetchListed(db: SupabaseClient, area: Box, limit = 500): Promise<ListedShop[]> {
-  const { data, error } = await db
+/** 一個框裡有座標的名單店（最多 limit 家，分數高的先）；給 list 就只要那份名單上的 */
+export async function fetchListed(db: SupabaseClient, area: Box, limit = 500, list?: string): Promise<ListedShop[]> {
+  let query = db
     .from('dating_map_food_list_spots')
     .select(LIST_COLUMNS)
     .not('lat', 'is', null)
     .gte('lat', area.south).lte('lat', area.north)
-    .gte('lng', area.west).lte('lng', area.east)
-    .order('rank', { ascending: false })
-    .limit(limit);
+    .gte('lng', area.west).lte('lng', area.east);
+  if (list) query = query.contains('list_keys', [list]);
+  const { data, error } = await query.order('rank', { ascending: false }).limit(limit);
   if (error) {
     console.error('[line-webhook] 美食名單查詢失敗', error.message);
     return [];
   }
-  return ((data ?? []) as ListedShop[]).map((r) => ({ ...r, badges: r.badges ?? [], food_kinds: r.food_kinds ?? [] }));
+  return ((data ?? []) as ListedShop[]).map((r) => ({ ...r, badges: r.badges ?? [], food_kinds: r.food_kinds ?? [], list_keys: r.list_keys ?? [] }));
 }
 
 /** Google 的這家店是不是名單上的店；同時符合好幾家取分數最高的 */
@@ -82,8 +88,7 @@ export function nearest(listed: ListedShop[], at: { lat: number; lng: number }, 
     .slice(0, limit);
 }
 
-export const mapsUrl = (shop: ListedShop) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shop.name} ${shop.address ?? ''}`.trim())}`;
+export const mapsUrl = (shop: ListedShop) => shopSearchUrl(shop.name, shop.address);
 
 /** 「附近名店」：只讀資料庫、不用 Google 配額。找不到或名單還沒匯入就說一聲 */
 export async function listedNearText(
@@ -107,7 +112,11 @@ export async function listedNearText(
     if (shop.dishes) lines.push(`👍 ${shop.dishes.slice(0, 40)}`);
     lines.push(mapsUrl(shop));
   });
-  lines.push('', '名單來自米其林指南、500輯與黃仁勳美食地圖整理，營業時間出發前再看一下');
+  lines.push(
+    '',
+    '這份不看營業時間；打「米其林」「必比登」「500碗」「500盤」「500甜」可以只看那份名單現在有開的店',
+    '名單來自米其林指南、500輯與黃仁勳美食地圖整理'
+  );
   return { text: lines.join('\n'), count: near.length };
 }
 
