@@ -1,3 +1,4 @@
+import type { WebReply } from '../../../supabase/functions/line-webhook/webview';
 import type { SavedRow } from '../../../supabase/functions/line-webhook/saved';
 import { createClient } from '@supabase/supabase-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
@@ -450,6 +451,42 @@ export async function fetchWebText(passphrase: string, person: string, req: WebT
   if (res.status === 403 && data.error === 'forbidden') throw new Error('密碼錯誤');
   if (!res.ok) throw new Error(`小幫手讀取失敗（${res.status}）`);
   return typeof data.text === 'string' ? data.text : '';
+}
+
+/** 網頁小幫手問 LINE bot：text 等於在 LINE 打這句、data 等於按卡片按鈕；lat/lng 是網頁定位 */
+export type WebAskRequest = ({ text: string } | { data: string }) & { lat?: number; lng?: number };
+export type { WebButton, WebReply } from '../../../supabase/functions/line-webhook/webview';
+
+async function postLine(path: string, passphrase: string, person: string, body: unknown): Promise<Record<string, unknown>> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  headers.set('x-dating-map-pass', passphrase);
+  headers.set('x-dating-map-who', base64Utf8(person));
+  const res = await fetch(`${LINE_WEBHOOK_URL}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 403 && data.error === 'forbidden') throw new Error('密碼錯誤');
+  if (!res.ok) throw new Error(`小幫手讀取失敗（${res.status}）`);
+  return data;
+}
+
+/** 跑 LINE 同一支指令，回 LINE 會回的那幾則（轉成文字＋按鈕） */
+export async function askWeb(passphrase: string, person: string, req: WebAskRequest): Promise<WebReply[]> {
+  const data = await postLine('/web-ask', passphrase, person, req);
+  return Array.isArray(data.replies) ? (data.replies as WebReply[]) : [];
+}
+
+/** 氣象署特報（大雨、豪雨、颱風），順序同 spots；查不到回 null */
+export async function fetchWeatherAlerts(
+  passphrase: string,
+  person: string,
+  spots: { date: string; area: string | null }[]
+): Promise<string[][] | null> {
+  try {
+    const data = await postLine('/web-weather', passphrase, person, { spots });
+    return Array.isArray(data.alerts) ? (data.alerts as string[][]) : null;
+  } catch (err) {
+    console.warn('讀取氣象署特報失敗', err);
+    return null;
+  }
 }
 
 export async function fetchThrifty(passphrase: string | null, today: string): Promise<boolean> {

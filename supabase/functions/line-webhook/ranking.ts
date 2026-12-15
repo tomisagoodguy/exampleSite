@@ -166,13 +166,18 @@ export function activeOccasionKeys(rows: OccasionRow[], dates: string[]): Active
   return active;
 }
 
+/** 節日寫「限定」、花季寫「季」，例如「🎄 聖誕限定」「🌸 櫻花季」；網頁懶人包卡也用這支 */
+export function occasionBadgeText(o: Pick<OccasionRow, 'emoji' | 'label' | 'kind'>): string {
+  return `${o.emoji} ${o.label}${o.kind === 'festival' ? '限定' : '季'}`;
+}
+
 /** 卡片標籤：這條路線在這天推薦期間內的節慶，例如「🎄 聖誕限定」「🌸 櫻花季」 */
 export function occasionBadges(guide: GuideRow, rows: OccasionRow[], date: string): string[] {
   const tags = new Set(guide.occasions ?? []);
   const seen = new Set<string>();
   return rows
     .filter((o) => tags.has(o.key) && occasionActiveOn(o, date) && !seen.has(o.key) && (seen.add(o.key), true))
-    .map((o) => `${o.emoji} ${o.label}${o.kind === 'festival' ? '限定' : '季'}`);
+    .map(occasionBadgeText);
 }
 
 /** 有標節慶的路線只能排在該節慶推薦期間的日子；沒標的哪天都行。rows 為 null（讀不到節慶表）時有標的一律不行 */

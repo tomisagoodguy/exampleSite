@@ -243,5 +243,5 @@ export function alertsOn(alerts: CwaAlert[], date: string, today: string): strin
   return [...new Set(labels)];
 }
 
-export const isRainAlert = (label: string) => /大雨|豪雨|颱風/.test(label);
-export const isWindAlert = (label: string) => /強風|颱風/.test(label);
+/** 規則在 weather-rules.ts（網頁也用） */
+export { isRainAlert, isWindAlert } from './weather-rules.ts';

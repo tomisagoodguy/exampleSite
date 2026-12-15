@@ -52,6 +52,9 @@ import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
 import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
 import { MENU_NAME, MENU_PREFIX, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
+import { balanceThrough, expensesIn, spendByCategory, sumAmount } from './ledger-rules.ts';
+import { toWebReply } from './webview.ts';
+import { alertsOn, fetchCwaWarnings, splitArea } from './cwa.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -221,11 +224,20 @@ function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyI
   return [...items, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)];
 }
 
+/** /web-ask 進行中的回覆收集處；key 是 web: 開頭的假 replyToken */
+const webCaptures = new Map<string, { message: Message; items: QuickReplyItem[] }[]>();
+
 async function reply(replyToken: string, text: string, items?: QuickReplyItem[]): Promise<void> {
   await replyMessage(replyToken, { type: 'text', text }, items);
 }
 
 async function replyMessage(replyToken: string, message: Message, items?: QuickReplyItem[], before: Message[] = []): Promise<void> {
+  // 網頁 /web-ask 借用同一支處理函式：回覆收起來轉成網頁格式，不送 LINE
+  const captured = webCaptures.get(replyToken);
+  if (captured) {
+    captured.push(...before.map((m) => ({ message: m, items: [] })), { message, items: items ?? [] });
+    return;
+  }
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
   if (!token) {
     console.error('[line-webhook] LINE_CHANNEL_ACCESS_TOKEN 未設定');
@@ -405,36 +417,20 @@ async function undo(
   }
 }
 
-/** 規則同 ledger.ts 的 potEffect：未核對的自己付不影響餘額；改規則要兩邊一起改 */
-function potEffect(row: LedgerRow): number {
-  if (row.kind !== 'expense') return row.amount;
-  return row.method === 'own' && !row.checked ? 0 : -row.amount;
-}
-
-/** 本月總額與分類小計，金額大的在前 */
+/** 本月總額與分類小計，金額大的在前；算法在 ledger-rules.ts，網頁 💰 公帳用同一份 */
 function monthSummary(rows: LedgerRow[], categories: Category[], today: string): string {
   const month = today.slice(0, 7);
-  const spent = rows.filter((r) => r.kind === 'expense' && r.spent_on.startsWith(month));
-
-  const byCategory = new Map<string, number>();
-  for (const row of spent) {
-    const key = row.category ?? 'other';
-    byCategory.set(key, (byCategory.get(key) ?? 0) + row.amount);
-  }
-
-  const lines = [...byCategory.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([key, amount]) => {
-      const category = categories.find((c) => c.key === key);
-      return `${category ? `${category.emoji} ${category.label}` : key} ${money(amount)}`;
-    });
-  const total = spent.reduce((sum, r) => sum + r.amount, 0);
+  const lines = spendByCategory(rows, month).map(({ key, amount }) => {
+    const category = categories.find((c) => c.key === key);
+    return `${category ? `${category.emoji} ${category.label}` : key} ${money(amount)}`;
+  });
+  const total = sumAmount(expensesIn(rows, month));
   return [`📅 ${Number(month.slice(5))} 月花了 ${money(total)}`, ...lines].join('\n');
 }
 
 async function replyBalance(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
   const [rows, categories] = await Promise.all([fetchLedger(db), fetchCategories(db)]);
-  const balance = rows.filter((r) => r.spent_on <= today).reduce((sum, r) => sum + potEffect(r), 0);
+  const balance = balanceThrough(rows, today);
   await reply(replyToken, `🐷 公帳餘額 ${money(balance)}\n\n${monthSummary(rows, categories, today)}`);
 }
 
@@ -2293,6 +2289,94 @@ async function handleWebText(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * 網頁「🤖 小幫手」能用的 LINE 指令：去哪玩、明天排一天、順路排路線、附近交通、約中間、幫我選（抽籤）、二選一偵探。
+ * 記帳、群組、想做清單這類會改資料或只適合在 LINE 用的不收
+ */
+const WEB_ASK_TYPES = new Set([
+  'outing', 'outing_menu', 'day_plan', 'route', 'transit',
+  'mid_ask', 'mid_kind', 'mid_blind', 'pick', 'pick_help', 'duel', 'taste_report',
+]);
+const WEB_ASK_TEXT_MAX = 120;
+
+function webTextOk(text: string): boolean {
+  if (!text || Array.from(text).length > WEB_ASK_TEXT_MAX || /https?:\/\//i.test(text)) return false;
+  const parsed = parseText(text, todayInTaipei());
+  return parsed != null && WEB_ASK_TYPES.has(parsed.type);
+}
+
+/** 卡片上的按鈕：二選一的作答、去哪玩／找吃的那幾步、抽籤再抽一次 */
+function webDataOk(data: string): boolean {
+  if (data.length > 300) return false;
+  if (isDuelData(data)) return true;
+  try {
+    const parsed: unknown = JSON.parse(data);
+    return isOutingStep(parsed) || isPickStep(parsed);
+  } catch {
+    return false;
+  }
+}
+
+const WEB_FILTER = { text: webTextOk, data: webDataOk };
+
+/**
+ * 網頁小幫手：body { text } 等於在 LINE 打這句、{ data } 等於按卡片按鈕，lat/lng 是網頁定位（先存成近期定位，跟 LINE 分享位置一樣）。
+ * 直接呼叫 LINE 的 onText／onPostback，回覆收起來轉成 { replies: [{ text, buttons }] }，兩邊不會各算一套
+ */
+async function handleWebAsk(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const { actor, body } = auth;
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  const data = typeof body.data === 'string' ? body.data : '';
+  if (text ? !webTextOk(text) : !(data && webDataOk(data))) return webResponse({ error: 'invalid' }, 400);
+
+  const token = `web:${crypto.randomUUID()}`;
+  const captured: { message: Message; items: QuickReplyItem[] }[] = [];
+  webCaptures.set(token, captured);
+  try {
+    const lat = Number(body.lat);
+    const lng = Number(body.lng);
+    if (body.lat != null && body.lng != null && isValidCoord(lat, lng)) {
+      await setSavedLocation(dbFor(actor), actor, { lat: roundCoord(lat), lng: roundCoord(lng), label: '目前位置' });
+    }
+    if (text) await onText(token, actor, 'web', text);
+    else await onPostback(token, actor, data);
+  } catch (err) {
+    console.error('[line-webhook] 網頁小幫手失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    return webResponse({ replies: [{ text: '暫時找不到，等一下再試', buttons: [] }] });
+  } finally {
+    webCaptures.delete(token);
+  }
+  const replies = captured.map((c) => toWebReply(c.message, c.items, WEB_FILTER)).filter((r) => r.text || r.buttons.length);
+  return webResponse({ replies: replies.length ? replies : [{ text: '這句我沒聽懂，換個說法試試', buttons: [] }] });
+}
+
+/**
+ * 網頁行程的天氣小標也看氣象署特報（大雨、豪雨、颱風），會下雨的判斷跟 LINE 一樣用 weather-rules.ts 的 isWet。
+ * body { spots: [{ date, area }] } → { alerts: string[][] }，順序同 spots；沒金鑰或查不到回空陣列
+ */
+async function handleWebWeather(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const spots = Array.isArray(auth.body.spots) ? (auth.body.spots as unknown[]).slice(0, 14) : null;
+  if (!spots) return webResponse({ error: 'invalid' }, 400);
+  const clean = spots.map((raw) => {
+    const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const date = typeof r.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : null;
+    const area = typeof r.area === 'string' ? r.area.slice(0, 40) : null;
+    return { date, area };
+  });
+  const warnings = await fetchCwaWarnings();
+  const today = todayInTaipei();
+  const alerts = clean.map(({ date, area }) => {
+    const county = splitArea(area)?.county;
+    if (!date || !county || !warnings) return [];
+    return alertsOn(warnings.get(county) ?? [], date, today);
+  });
+  return webResponse({ alerts });
+}
+
 /** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
 async function replySavedGuides(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const tryAgain = [messageButton('🎲 明天隨便挑', '明天隨便挑')];
@@ -2651,6 +2735,8 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/web-food')) return handleWebFood(req);
   if (pathname.endsWith('/web-text')) return handleWebText(req);
+  if (pathname.endsWith('/web-ask')) return handleWebAsk(req);
+  if (pathname.endsWith('/web-weather')) return handleWebWeather(req);
   if (pathname.endsWith('/link')) return handleWebLink(req);
   if (pathname.endsWith('/richmenu')) return handleRichMenu(req);
   if (pathname.endsWith('/push')) return handlePush(req);
