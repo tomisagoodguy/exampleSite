@@ -27,8 +27,15 @@ type Cell = { emoji: string; label: string; action: Action };
 const say = (emoji: string, label: string, text = label): Cell => ({ emoji, label, action: { type: 'message', label, text } });
 
 /** 由左到右、由上到下：和 richmenu.png 的格子順序一致。記一筆、帳本開 LIFF（跟原本 OA Manager 選單同一個網址） */
+/** LIFF ID 長得像 1234567890-AbCdEfGh；環境變數可能多了空白或換行，先修掉 */
+export const LIFF_ID_RE = /^\d+-[A-Za-z0-9]+$/;
+export function cleanLiffId(raw: string | undefined): string | null {
+  const id = (raw ?? '').trim();
+  return LIFF_ID_RE.test(id) ? id : null;
+}
+
 export function cells(liffId: string): Cell[] {
-  const liff = `https://liff.line.me/${liffId}`;
+  const liff = `https://liff.line.me/${liffId.trim()}`;
   return [
     { emoji: '📝', label: '記一筆', action: { type: 'uri', label: '記一筆', uri: liff } },
     { emoji: '📒', label: '帳本', action: { type: 'uri', label: '帳本', uri: `${liff}?view=book` } },
