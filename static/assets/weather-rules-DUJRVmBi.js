@@ -1,0 +1,1 @@
+var e=e=>/大雨|豪雨|颱風/.test(e),t=t=>t.rainChance>=60||t.rainMm>2||!!t.alerts?.some(e);export{t};
