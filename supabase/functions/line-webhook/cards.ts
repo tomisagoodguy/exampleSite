@@ -336,8 +336,12 @@ export const dailyMessage = (plan: Plan, logId?: number): Message => ({
   contents: planBubble(plan, [], DAILY_WHY, 'giga', 'wknd', logId, true),
 });
 
-/** 兩人都按了 ❤️ 或 📌 同一條：像配對成功，問要不要這週末就去（按「這週末就去」記成選了這條） */
-export function matchMessage(m: { title: string; guide: number; partner: string; date: string }): Message {
+/**
+ * 兩人都按了 ❤️ 或 📌 同一條：像配對成功，問要不要這週末就去（按「這週末就去」記成選了這條）。
+ * 私訊給 partner（對方名字）；推到兩人群組時給 pair（兩個人的名字），只推一則
+ */
+export function matchMessage(m: { title: string; guide: number; partner?: string; pair?: [string, string]; date: string }): Message {
+  const who = m.pair ? `${m.pair[0]}和${m.pair[1]}都想去這條` : `${m.partner ?? '對方'}也想去這條`;
   return {
     type: 'flex',
     altText: clip(`💞 你們都想去：${m.title}`, ALT_MAX),
@@ -345,7 +349,7 @@ export function matchMessage(m: { title: string; guide: number; partner: string;
       [
         text('💞 你們都想去', { weight: 'bold', size: 'lg', color: C.coral }),
         text(m.title, { weight: 'bold', size: 'xl', margin: 'md' }),
-        text(`${m.partner}也想去這條，要不要 ${dayText(m.date)}就去？`, { color: C.soft, margin: 'md' }),
+        text(`${who}，要不要 ${dayText(m.date)}就去？`, { color: C.soft, margin: 'md' }),
       ],
       [
         button('👍 這週末就去', { s: 'take', g: m.guide, d: m.date }, C.green),

@@ -286,6 +286,7 @@ class DatingMapApp {
     this.setupPk();
     this.setupSwipe();
     this.setupNextTrip();
+    this.setupLineTools();
     this.setupTabBar();
     this.setupRealtime();
     this.setupSearch();
@@ -437,6 +438,25 @@ class DatingMapApp {
     document.getElementById('adv-next-trip-btn')?.addEventListener('click', () =>
       openNextTripModal(this.allPlaces)
     );
+  }
+
+  /** 🔗 貼連結收藏、📍 附近有什麼、📷 照片打卡：和 LINE bot 共用算法，用到才載入 */
+  private setupLineTools() {
+    const load = () => import('./linetools').catch(chunkFailed);
+    const deps = {
+      places: () => this.allPlaces,
+      auth: async () => {
+        const person = await this.ensureIdentity();
+        if (!person) return null;
+        const pw = await this.withPassphrase(async (p) => p);
+        return pw ? { passphrase: pw, person } : null;
+      },
+      markDone: (place: PlaceEntry, date?: string) => this.markDone(place, date),
+      refresh: () => this.refresh(),
+    };
+    document.getElementById('adv-link-save-btn')?.addEventListener('click', async () => (await load())?.openLinkSave(deps));
+    document.getElementById('adv-nearby-btn')?.addEventListener('click', async () => (await load())?.openNearby());
+    document.getElementById('adv-photo-checkin-btn')?.addEventListener('click', async () => (await load())?.openPhotoCheckin(deps));
   }
 
   /**
@@ -2026,8 +2046,8 @@ class DatingMapApp {
     if (!ok) await this.refresh();
   }
 
-  private async markDone(place: PlaceEntry) {
-    const form = await openMarkDoneModal();
+  private async markDone(place: PlaceEntry, date?: string) {
+    const form = await openMarkDoneModal(date ? `🏁 ${place.name} 去過了` : undefined, date);
     if (!form) return;
 
     const combinedNote = place.note
