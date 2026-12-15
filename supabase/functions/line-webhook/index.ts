@@ -6,6 +6,7 @@ import {
   FOOD,
   PRICE_TIER,
   computeMidpoint,
+  findFood,
   foodAt,
   foodNearHome,
   getRecentLocations,
@@ -18,6 +19,7 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
+import { LISTS, MEALS, type ListKey, type Meal } from './foodrules.ts';
 import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
@@ -32,6 +34,7 @@ import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { listedNearText } from './foodlists.ts';
+import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
@@ -435,26 +438,44 @@ async function replyFoodLists(db: SupabaseClient, replyToken: string, actor: str
   await reply(replyToken, text + hint, [locationButton('📍 分享目前位置'), messageButton('🍴 找吃的', '找吃的')]);
 }
 
-async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
+async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string, meal?: Meal): Promise<void> {
   const recent = await getSavedLocation(db, actor);
-  const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1), s: 'eat' });
+  const mealWord = meal ? MEALS[meal].short : '吃的';
+  const home = button('🏠 士林站附近', { ...foodNearHome('cafe', 1, undefined, undefined, meal), s: 'eat' });
   const midBtn = messageButton('🤝 兩人中間', '約中間');
-  const blindBtn = messageButton('🎲 隨便盲抽', '隨便吃');
+  const blindBtn = messageButton('🎲 隨便盲抽', meal ? `${MEALS[meal].short}吃什麼` : '隨便吃');
   if (recent) {
-    const keep = button(`📍 找${recent.label}`, { ...foodAt('cafe', [recent.lat, recent.lng], recent.label, 1), s: 'eat' });
+    const keep = button(`📍 找${recent.label}`, { ...foodAt('cafe', [recent.lat, recent.lng], recent.label, 1, undefined, undefined, meal), s: 'eat' });
     await reply(
       replyToken,
-      `📍 要找哪裡附近的吃的？\n點下面分享目前位置，或繼續找${recent.label === '目前位置' ? '剛剛的位置' : `「${recent.label}」`}附近`,
+      `📍 要找哪裡附近的${mealWord}？\n點下面分享目前位置，或繼續找${recent.label === '目前位置' ? '剛剛的位置' : `「${recent.label}」`}附近`,
       [locationButton('📍 更新目前位置'), keep, midBtn, blindBtn, home]
     );
     return;
   }
-  await reply(replyToken, '📍 你現在在哪？\n點下面分享目前位置，我幫你找附近現在有開的店', [
+  await setPendingFood(db, actor, { mode: 'ask', ...(meal ? { meal } : {}) });
+  await reply(replyToken, `📍 你現在在哪？\n點下面分享目前位置，我幫你找附近${meal ? `${MEALS[meal].short}時段` : '現在'}有開的店`, [
     locationButton('📍 分享目前位置'),
     midBtn,
     blindBtn,
     home,
   ]);
+}
+
+/** 直接點名單（「米其林」「500碗」）：有近期定位直接找附近有開的名單店，否則記下名單並問定位 */
+async function handleFoodList(db: SupabaseClient, replyToken: string, actor: string, list: ListKey): Promise<void> {
+  const recent = await getSavedLocation(db, actor);
+  if (recent) {
+    const message = await outingMessage(db, foodAt('cafe', [recent.lat, recent.lng], recent.label, undefined, undefined, list));
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🏪 附近所有名店', '附近名店')]);
+    return;
+  }
+  await setPendingFood(db, actor, { mode: 'list', list });
+  await reply(
+    replyToken,
+    `📍 要找哪裡附近的「${LISTS[list].short}」？\n點下面分享目前位置，只列現在有開的店`,
+    [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome('cafe', 1, undefined, list))]
+  );
 }
 
 /** 直接打食物類型（或從 LIFF 送出）：30 分鐘內有定位直接找，否則記下待找類型並問定位 */
@@ -486,19 +507,20 @@ async function handleBlindFood(
   replyToken: string,
   actor: string,
   kind?: FoodKind,
-  price?: PriceTier
+  price?: PriceTier,
+  meal?: Meal
 ): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   if (recent) {
-    const step = blindFoodAt([recent.lat, recent.lng], recent.label, { kind, price });
+    const step = blindFoodAt([recent.lat, recent.lng], recent.label, { kind, price, meal });
     const message = await outingMessage(db, step);
     await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '中間隨便吃')]);
     return;
   }
-  await setPendingFood(db, actor, { mode: 'rnd', kind, price });
+  await setPendingFood(db, actor, { mode: 'rnd', kind, price, ...(meal ? { meal } : {}) });
   const desc = [price ? PRICE_TIER[price].short : '', kind ? FOOD[kind].label : ''].filter(Boolean).join(' ');
   const label = desc ? `「${desc}」` : '吃的';
-  const homeBlind = blindFoodAt([ORIGIN.lat, ORIGIN.lng], '士林站', { kind, price, clr: 1 });
+  const homeBlind = blindFoodAt([ORIGIN.lat, ORIGIN.lng], '士林站', { kind, price, clr: 1, meal });
   await reply(
     replyToken,
     `🎲 要幫你在哪裡附近盲抽 1 家${label}？\n點下面分享目前位置就馬上幫你抽`,
@@ -602,7 +624,7 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
     return;
   }
   if (pending?.mode === 'rnd') {
-    const step = blindFoodAt([lat, lng], label, { kind: pending.kind, price: pending.price });
+    const step = blindFoodAt([lat, lng], label, { kind: pending.kind, price: pending.price, meal: pending.meal });
     await replyMessage(replyToken, await outingMessage(db, step), [
       locationButton('📍 換個位置'),
       messageButton('🤝 找兩人中間', '中間隨便吃'),
@@ -610,12 +632,17 @@ async function onLocation(replyToken: string, actor: string, msg: LineMessage): 
     return;
   }
   if (pending?.mode === 'food' && pending.kind) {
-    const message = await outingMessage(db, foodAt(pending.kind, [lat, lng], label, undefined, pending.price));
+    const message = await outingMessage(db, foodAt(pending.kind, [lat, lng], label, undefined, pending.price, undefined, pending.meal));
     await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')]);
     return;
   }
+  if (pending?.mode === 'list' && pending.list) {
+    const message = await outingMessage(db, foodAt('cafe', [lat, lng], label, undefined, undefined, pending.list));
+    await replyMessage(replyToken, message, [locationButton('📍 換個位置'), messageButton('🏪 附近所有名店', '附近名店')]);
+    return;
+  }
 
-  await replyMessage(replyToken, foodMenu({ p: [lat, lng], n: label }), [
+  await replyMessage(replyToken, foodMenu({ p: [lat, lng], n: label, ...(pending?.meal ? { m: pending.meal } : {}) }), [
     locationButton('📍 換個位置'),
     messageButton('🤝 找兩人中間', '約中間'),
   ]);
@@ -724,9 +751,10 @@ async function onText(
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
-  if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor);
+  if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor, parsed.meal);
+  if (parsed.type === 'food_list') await handleFoodList(db, replyToken, actor, parsed.list);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
-  if (parsed.type === 'food_blind') await handleBlindFood(db, replyToken, actor, parsed.kind, parsed.price);
+  if (parsed.type === 'food_blind') await handleBlindFood(db, replyToken, actor, parsed.kind, parsed.price, parsed.meal);
   if (parsed.type === 'mid_ask') await handleMidFood(db, replyToken, actor, { price: parsed.price });
   if (parsed.type === 'mid_kind') await handleMidFood(db, replyToken, actor, { kind: parsed.kind, price: parsed.price });
   if (parsed.type === 'mid_blind') await handleMidFood(db, replyToken, actor, { blind: true, kind: parsed.kind, price: parsed.price });
@@ -807,7 +835,7 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
   }
   if (isOutingStep(data)) {
     const db = dbFor(actor);
-    const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind';
+    const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind' || data.s === 'lists';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data, actor);
     await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
@@ -1516,6 +1544,35 @@ async function handleWebMatch(req: Request): Promise<Response> {
   return webResponse({ ok: true });
 }
 
+/** 網頁「去哪吃」：跟 LINE 同一套找店、營業時間與名單邏輯，回 JSON。驗證方式同 /web-match */
+async function handleWebFood(req: Request): Promise<Response> {
+  if (req.headers.get('origin') !== FORM_ORIGIN) return new Response('Forbidden', { status: 403 });
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: webCorsHeaders });
+  if (req.method !== 'POST') return webResponse({ error: 'method' }, 405);
+  if (!Deno.env.get('DATING_MAP_PASSPHRASE')) return webResponse({ error: 'unavailable' }, 503);
+  if (!(await isSameSecret(req.headers.get('x-dating-map-pass') ?? '', passphrase()))) {
+    return webResponse({ error: 'forbidden' }, 403);
+  }
+  const actor = decodeWho(req.headers.get('x-dating-map-who'));
+  if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return webResponse({ error: 'invalid' }, 400);
+  }
+  const step = webFoodStep(body);
+  if (!step) return webResponse({ error: 'invalid' }, 400);
+  try {
+    const result = await findFood(dbFor(actor), step, new Date());
+    if ('failure' in result) return webResponse({ failure: result.failure });
+    return webResponse(webFoodReply(step, result));
+  } catch (err) {
+    console.error('[line-webhook] 網頁找吃的失敗', err instanceof Error ? err.message : 'unknown');
+    return webResponse({ failure: '暫時找不到，晚點再試' }, 500);
+  }
+}
+
 /** 「我的收藏」：最近收藏的路線排成這週末的卡片（左右滑）；沒有就說怎麼收藏 */
 async function replySavedGuides(db: SupabaseClient, replyToken: string, actor: string): Promise<void> {
   const tryAgain = [messageButton('🎲 明天隨便挑', '明天隨便挑')];
@@ -1756,6 +1813,7 @@ Deno.serve(async (req) => {
   const { pathname } = new URL(req.url);
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
+  if (pathname.endsWith('/web-food')) return handleWebFood(req);
   if (pathname.endsWith('/push')) return handlePush(req);
   if (pathname.endsWith('/remind')) return handleRemind(req);
   if (pathname.endsWith('/events-sync')) return handleEventsSync(req);

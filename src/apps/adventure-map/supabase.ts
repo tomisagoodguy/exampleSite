@@ -280,6 +280,73 @@ export async function notifyGuideMatch(passphrase: string, person: string, guide
   }
 }
 
+/** 網頁「去哪吃」的一家店；欄位跟 LINE bot /web-food 回的一樣 */
+export interface WebFoodItem {
+  name: string;
+  type: string | null;
+  price: string | null;
+  rating: number | null;
+  reviews: number;
+  km: number;
+  hours: string;
+  fit: 'open' | 'closing' | 'unknown' | 'no';
+  badges: string[];
+  saved: boolean;
+  url: string;
+}
+
+export interface WebFoodReply {
+  when: string;
+  meal: string | null;
+  label: string;
+  list: { key: string; label: string; url: string } | null;
+  items: WebFoodItem[];
+  next: number;
+  total: number;
+  notice: string | null;
+}
+
+export interface WebFoodQuery {
+  lat: number;
+  lng: number;
+  label: string;
+  kind?: string;
+  meal?: string;
+  list?: string;
+  price?: string;
+  offset?: number;
+}
+
+/**
+ * 請 LINE bot 用同一套找店邏輯（營業時間、早午晚餐、米其林等名單）找附近的店。
+ * 密碼錯誤丟「密碼錯誤」讓 withPassphrase 重問；其他失敗回 { failure }
+ */
+export async function findWebFood(
+  passphrase: string,
+  person: string,
+  query: WebFoodQuery
+): Promise<WebFoodReply | { failure: string }> {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  headers.set('x-dating-map-pass', passphrase);
+  headers.set('x-dating-map-who', base64Utf8(person));
+  let res: Response;
+  try {
+    res = await fetch(`${LINE_WEBHOOK_URL}/web-food`, { method: 'POST', headers, body: JSON.stringify(query) });
+  } catch {
+    return { failure: '連不到找店服務，晚點再試' };
+  }
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (body?.error === 'forbidden') throw new Error('密碼錯誤');
+    return { failure: '這個身分還不能用找吃的' };
+  }
+  const body = (await res.json().catch(() => null)) as WebFoodReply | { failure?: string; error?: string } | null;
+  if (!body) return { failure: '暫時找不到，晚點再試' };
+  if ('failure' in body && body.failure) return { failure: body.failure };
+  if ('items' in body) return body;
+  return { failure: '暫時找不到，晚點再試' };
+}
+
 export async function fetchThrifty(passphrase: string | null, today: string): Promise<boolean> {
   if (!passphrase) return false;
   try {

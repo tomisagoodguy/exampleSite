@@ -1,5 +1,6 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
 import type { FoodKind, PriceTier } from './food.ts';
+import type { ListKey, Meal } from './foodrules.ts';
 import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
@@ -31,9 +32,10 @@ export type Parsed =
   | { type: 'undo' }
   | { type: 'month' }
   | { type: 'balance' }
-  | { type: 'food_ask' }
+  | { type: 'food_ask'; meal?: Meal }
+  | { type: 'food_list'; list: ListKey }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
-  | { type: 'food_blind'; kind?: FoodKind; price?: PriceTier }
+  | { type: 'food_blind'; kind?: FoodKind; price?: PriceTier; meal?: Meal }
   | { type: 'mid_ask'; price?: PriceTier }
   | { type: 'mid_kind'; kind: FoodKind; price?: PriceTier }
   | { type: 'mid_blind'; kind?: FoodKind; price?: PriceTier }
@@ -61,6 +63,39 @@ export type Parsed =
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
+
+/** 「早餐」「午餐去哪吃」→ 找那一餐有開的店；「午餐吃什麼」→ 那一餐的盲抽 */
+const MEAL_WORDS: Record<string, Meal> = { 早餐: 'breakfast', 早午餐: 'breakfast', 午餐: 'lunch', 下午茶: 'tea', 晚餐: 'dinner', 宵夜: 'night' };
+
+function mealCommands(): Record<string, Parsed> {
+  const out: Record<string, Parsed> = {};
+  for (const [w, meal] of Object.entries(MEAL_WORDS)) {
+    for (const t of [w, `${w}去哪吃`, `${w}吃哪裡`, `找${w}`, `${w}要吃哪`]) out[t] = { type: 'food_ask', meal };
+    for (const t of [`${w}吃什麼`, `${w}隨便吃`]) out[t] = { type: 'food_blind', meal };
+  }
+  return out;
+}
+
+/** 直接點名單：「米其林」「附近必比登」「500碗」 */
+const LIST_WORDS: Record<string, ListKey> = {
+  米其林: 'michelin',
+  米其林餐廳: 'michelin',
+  必比登: 'bib',
+  '500碗': 'bowl500',
+  '500盤': 'plate500',
+  '500甜': 'sweet500',
+  黃仁勳: 'jensen',
+  黃仁勳吃過: 'jensen',
+  黃仁勳美食: 'jensen',
+};
+
+function listCommands(): Record<string, Parsed> {
+  const out: Record<string, Parsed> = {};
+  for (const [w, list] of Object.entries(LIST_WORDS)) {
+    for (const t of [w, `附近${w}`, `找${w}`]) out[t] = { type: 'food_list', list };
+  }
+  return out;
+}
 
 const go = (k: SuggestKind, w?: SuggestWhen): Parsed => ({ type: 'outing', step: { s: 'go', k, x: [], ...(w ? { w } : {}) } });
 const food = (kind: FoodKind): Parsed => ({ type: 'food_kind', kind });
@@ -95,6 +130,9 @@ const COMMANDS: Record<string, Parsed> = {
   兩天一夜: go('multi'),
   過夜: go('multi'),
   找吃的: { type: 'food_ask' },
+  去哪吃: { type: 'food_ask' },
+  吃哪裡: { type: 'food_ask' },
+  要去哪吃: { type: 'food_ask' },
   咖啡廳: food('cafe'),
   火鍋: food('hotpot'),
   中式: food('chinese'),
@@ -113,9 +151,7 @@ const COMMANDS: Record<string, Parsed> = {
   盲抽吃的: { type: 'food_blind' },
   吃什麼: { type: 'food_blind' },
   今天吃什麼: { type: 'food_blind' },
-  午餐吃什麼: { type: 'food_blind' },
-  晚餐吃什麼: { type: 'food_blind' },
-  宵夜吃什麼: { type: 'food_blind' },
+  ...mealCommands(),
   中間隨便吃: { type: 'mid_blind' },
   約中間隨便吃: { type: 'mid_blind' },
   最近活動: ev('all'),
@@ -145,11 +181,7 @@ const COMMANDS: Record<string, Parsed> = {
   名店: { type: 'food_lists' },
   名單美食: { type: 'food_lists' },
   附近名單美食: { type: 'food_lists' },
-  附近米其林: { type: 'food_lists' },
-  米其林: { type: 'food_lists' },
-  必比登: { type: 'food_lists' },
-  '500碗': { type: 'food_lists' },
-  附近500碗: { type: 'food_lists' },
+  ...listCommands(),
   附近交通: { type: 'transit' },
   即時交通: { type: 'transit' },
   附近公車: { type: 'transit' },
@@ -318,13 +350,16 @@ function parseMidOrBlindFood(trimmed: string): Parsed | null {
 
   // 2) 盲抽系列（非中間點）
   if (/(?:隨便吃|盲抽|吃什麼)/.test(trimmed)) {
+    const mealWord = /(早午餐|早餐|午餐|下午茶|晚餐|宵夜)/.exec(trimmed)?.[1];
+    const meal = mealWord ? { meal: MEAL_WORDS[mealWord] } : {};
     const rest = trimmed
-      .replace(/(?:今天|午餐|晚餐|宵夜)?(?:隨便吃什麼|隨便吃|盲抽吃的|盲抽|吃什麼)/g, ' ')
+      .replace(/(?:今天|早午餐|早餐|午餐|下午茶|晚餐|宵夜)?(?:隨便吃什麼|隨便吃|盲抽吃的|盲抽|吃什麼)/g, ' ')
+      .replace(/(?:早午餐|早餐|午餐|下午茶|晚餐|宵夜)/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!rest) return { type: 'food_blind' };
+    if (!rest) return { type: 'food_blind', ...meal };
     const matched = matchFoodAndPrice(rest);
-    if (matched) return { type: 'food_blind', ...matched };
+    if (matched) return { type: 'food_blind', ...matched, ...meal };
   }
 
   return null;
