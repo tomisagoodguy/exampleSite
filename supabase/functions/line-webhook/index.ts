@@ -51,8 +51,8 @@ import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCa
 import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
 import { photoCheckin, photoHead, readExif } from './photo-checkin.ts';
-import { GROUP_HELP, GROUP_ID_RE, GROUP_SILENT_TYPES, boundGroup, groupStatusText, setGroup } from './group.ts';
-import { imageUrl, richMenuBody } from './richmenu.ts';
+import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
+import { MENU_NAME, MENU_PREFIX, imageUrl, richMenuBody } from './richmenu.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -995,8 +995,6 @@ async function onText(
   if (await onLink(db, replyToken, actor, text, ctx)) return;
   const parsed = parseText(text, today);
   if (!parsed) return;
-  // 群組裡不記帳，免得把聊天內容當成一筆
-  if (ctx.group && GROUP_SILENT_TYPES.has(parsed.type)) return;
 
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
@@ -1215,8 +1213,6 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   }
   const userId = event.source?.userId;
   if (!replyToken || !userId) return;
-  // 多人聊天室（room）不支援，只認群組和私訊
-  if (event.source?.type === 'room') return;
   const ctx: Ctx = { group: groupId };
 
   const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text?.trim() : undefined;
@@ -2608,23 +2604,32 @@ async function handleWebLink(req: Request): Promise<Response> {
 }
 
 /**
- * 圖文選單：x-reminder-key 保護。預設只驗證（dryRun），body {"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成所有人的預設。
+ * 圖文選單：x-reminder-key 保護。預設只驗證，body {"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成所有人的預設，
+ * 成功後刪掉其他 poguan-main-* 舊選單；{"remove":true} 拿掉 API 預設選單，退回 OA Manager 手動設的選單。
  * 圖片讀 repo 指定 commit 的 static/adventure-map/line/richmenu.png
  */
 async function handleRichMenu(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
   const key = Deno.env.get('LINE_REMINDER_KEY');
   const token = Deno.env.get('LINE_CHANNEL_ACCESS_TOKEN');
+  const liffId = Deno.env.get('LINE_LIFF_ID');
   if (!key || !token) return jsonResponse({ error: 'unavailable' }, 503);
   if (!(await isSameSecret(req.headers.get('x-reminder-key') ?? '', key))) return jsonResponse({ error: 'forbidden' }, 403);
-  let body: { apply?: unknown; ref?: unknown } = {};
+  let body: { apply?: unknown; ref?: unknown; remove?: unknown } = {};
   try {
     body = ((await req.json()) ?? {}) as typeof body;
   } catch {
     body = {};
   }
   const auth = { Authorization: `Bearer ${token}` };
-  const menu = richMenuBody();
+  if (body.remove === true) {
+    const del = await fetch('https://api.line.me/v2/bot/user/all/richmenu', { method: 'DELETE', headers: auth });
+    if (!del.ok) return jsonResponse({ step: 'remove', status: del.status, detail: await del.text() }, 502);
+    return jsonResponse({ ok: true, removed: true });
+  }
+  // 記一筆、帳本要開 LIFF；沒設 LIFF 就不建選單，免得蓋掉原本的
+  if (!liffId) return jsonResponse({ error: 'liff' }, 503);
+  const menu = richMenuBody(liffId);
   const check = await fetch('https://api.line.me/v2/bot/richmenu/validate', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
@@ -2636,7 +2641,7 @@ async function handleRichMenu(req: Request): Promise<Response> {
   const image = await fetch(src);
   if (!image.ok) return jsonResponse({ step: 'image', status: image.status, src }, 502);
   const png = new Uint8Array(await image.arrayBuffer());
-  if (body.apply !== true) return jsonResponse({ valid: true, imageBytes: png.length, src, areas: menu.areas.length });
+  if (body.apply !== true) return jsonResponse({ valid: true, imageBytes: png.length, src, areas: menu.areas.length, name: MENU_NAME });
 
   const created = await fetch('https://api.line.me/v2/bot/richmenu', {
     method: 'POST',
@@ -2653,7 +2658,18 @@ async function handleRichMenu(req: Request): Promise<Response> {
   if (!upload.ok) return jsonResponse({ step: 'upload', richMenuId, status: upload.status, detail: await upload.text() }, 502);
   const def = await fetch(`https://api.line.me/v2/bot/user/all/richmenu/${richMenuId}`, { method: 'POST', headers: auth });
   if (!def.ok) return jsonResponse({ step: 'default', richMenuId, status: def.status, detail: await def.text() }, 502);
-  return jsonResponse({ ok: true, richMenuId });
+  // 刪掉這支建過的舊選單（只刪 poguan-main-* 開頭的，不碰別人建的）
+  const removed: string[] = [];
+  const list = await fetch('https://api.line.me/v2/bot/richmenu/list', { headers: auth });
+  if (list.ok) {
+    const { richmenus } = (await list.json()) as { richmenus?: { richMenuId: string; name: string }[] };
+    for (const m of richmenus ?? []) {
+      if (m.richMenuId === richMenuId || !m.name.startsWith(MENU_PREFIX)) continue;
+      const del = await fetch(`https://api.line.me/v2/bot/richmenu/${m.richMenuId}`, { method: 'DELETE', headers: auth });
+      if (del.ok) removed.push(m.name);
+    }
+  }
+  return jsonResponse({ ok: true, richMenuId, removed });
 }
 
 Deno.serve(async (req) => {

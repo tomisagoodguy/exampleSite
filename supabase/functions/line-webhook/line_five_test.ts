@@ -6,7 +6,7 @@ import { nearbyPicks, nearbyText, type NearListed, type NearPlace } from './near
 import { readExif } from './exif.ts';
 import { pickCheckin, photoDate, type CheckinPlace } from './checkin.ts';
 import { parseGroup } from './group.ts';
-import { CELLS, imageUrl, richMenuBody } from './richmenu.ts';
+import { cells, imageUrl, richMenuBody } from './richmenu.ts';
 import { parseText } from './parse.ts';
 
 Deno.test('連結分類：地圖、短網址、IG、部落格；影片和購物不收', () => {
@@ -109,12 +109,19 @@ Deno.test('群組設定與新指令', () => {
   assert.equal(parseText('打卡 象山', '2026-12-15')?.type, 'wish');
 });
 
-Deno.test('圖文選單：6 格剛好鋪滿 2500x1686，圖片只讀指定 commit', () => {
-  const menu = richMenuBody();
-  assert.equal(menu.areas.length, CELLS.length);
+Deno.test('圖文選單：10 格鋪滿 2500x1686，保留原本記帳六格，圖片只讀指定 commit', () => {
+  const menu = richMenuBody('1234567890-abcdefgh');
+  assert.equal(menu.areas.length, 10);
   const area = menu.areas.reduce((sum, a) => sum + a.bounds.width * a.bounds.height, 0);
   assert.equal(area, 2500 * 1686);
+  assert.ok(menu.areas.every((a) => a.bounds.x + a.bounds.width <= 2500 && a.bounds.y + a.bounds.height <= 1686));
   assert.ok(menu.areas.every((a) => a.action.label.length <= 20));
+  const labels = cells('X').map((c) => c.label);
+  for (const old of ['記一筆', '帳本', '去哪玩', '找吃的', '餘額', '復原']) assert.ok(labels.includes(old), old);
+  const book = menu.areas[1].action;
+  assert.equal(book.type === 'uri' && book.uri, 'https://liff.line.me/1234567890-abcdefgh?view=book');
+  // 送出的文字都要是 bot 認得的指令
+  for (const c of cells('X')) if (c.action.type === 'message') assert.ok(parseText(c.action.text, '2026-12-15'), c.label);
   assert.ok(imageUrl('main'));
   assert.ok(imageUrl('f2e6c7b'));
   assert.equal(imageUrl('../../evil'), null);
