@@ -1,11 +1,15 @@
 /**
  * 🌙 出發前一晚檢查：每天 20:00 看明天排好的出遊（同雨天 B 計畫的計畫來源：行程那天定案的地點、👍 就去這條／推薦過的懶人包），
  * 每個計畫檢查：天氣與要不要 B 計畫、各站那天有沒有開（Google 營業時間，整次最多 HOURS_BUDGET 個）、
- * 網站標記歇業的站、路上的名單美食有沒有開、哪些要先訂位。結果存 dating_map_night_checks，網頁行程讀同一筆。
- * 純邏輯與文字在 nightcheck-core.ts（網頁也用）
+ * 網站標記歇業的站、路上的名單美食有沒有開、哪些要先訂位，
+ * 加上行程所在縣市的氣象署特報、林業保育署步道封閉與森林遊樂區休園、站附近的省道封閉（closures.ts）。
+ * 結果存 dating_map_night_checks，網頁行程讀同一筆。純邏輯與文字在 nightcheck-core.ts（網頁也用）
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HOURS_CATEGORIES, STALE_TEXT } from './checkup.ts';
+import { fetchClosureSources, type ClosureSources } from './closures.ts';
+import { parkClosures, roadClosures, trailClosures } from './closures-core.ts';
+import { alertsOn, fetchCwaWarnings, splitArea, type CwaAlert } from './cwa.ts';
 import { badgeLine, listedNearStops, mapsUrl } from './foodlists.ts';
 import { spansText, type DayHours, type HoursLookup, type HoursTarget } from './hours.ts';
 import { checkRain, needsPlanB, rainPackLine, swapFor, type RainCheck } from './rain.ts';
@@ -15,6 +19,7 @@ import {
   listedBookingReason,
   type NightBooking,
   type NightCheckPlan,
+  type NightClosure,
   type NightCheckResult,
   type NightFood,
   type NightStop,
@@ -34,6 +39,7 @@ interface PlaceInfo {
   note: string | null;
   stale_reason: string | null;
   category: string;
+  area: string | null;
 }
 
 const meters = (d: number) => (d < 1 ? `${Math.max(50, Math.round(d * 20) * 50)} 公尺` : `${d.toFixed(1)} 公里`);
@@ -115,6 +121,34 @@ function planBookings(r: RainCheck, info: Map<number, PlaceInfo>, guideStops: St
   return out;
 }
 
+/** 計畫各站（含懶人包沒連地點的站名）對步道公告、園區休園、附近省道封閉 */
+export function planClosures(r: RainCheck, guideStops: Stop[], src: ClosureSources): NightClosure[] {
+  const places = r.plan.places;
+  const named = [
+    ...places.map((p) => ({ name: p.name, category: p.category })),
+    ...guideStops.filter((s) => !s.place && s.label).map((s) => ({ name: s.label, category: null })),
+  ];
+  return [
+    ...trailClosures(named.map((s) => s.name), src.trails, r.plan.date),
+    ...parkClosures(named, src.parks, r.plan.date),
+    ...roadClosures(places.map((p) => ({ name: p.name, lat: p.lat, lng: p.lng })), src.roads, r.plan.date),
+  ];
+}
+
+/** 計畫各站所在縣市那天有效的氣象署特報（「新北市 大雨特報」）；沒有 area 的站用不到 */
+export function planAlerts(
+  r: RainCheck,
+  info: Map<number, PlaceInfo>,
+  guideStops: Stop[],
+  warnings: Map<string, CwaAlert[]> | null,
+  today: string,
+): string[] {
+  if (!warnings) return [];
+  const areas = [...r.plan.places.map((p) => info.get(p.id)?.area), ...guideStops.map((s) => s.place?.area)];
+  const counties = [...new Set(areas.flatMap((a) => splitArea(a)?.county ?? []))];
+  return counties.flatMap((c) => alertsOn(warnings.get(c) ?? [], r.plan.date, today).map((label) => `${c.replace(/臺/g, '台')} ${label}`));
+}
+
 /** 檢查那天每個計畫；沒排出遊回 plans: [] */
 export async function runNightCheck(db: SupabaseClient, date: string, today: string): Promise<NightCheckResult> {
   const checks = await checkRain(db, date, today);
@@ -124,11 +158,13 @@ export async function runNightCheck(db: SupabaseClient, date: string, today: str
   const ids = [...new Set(checks.flatMap((r) => r.plan.places.map((p) => p.id)))];
   const info = new Map<number, PlaceInfo>();
   if (ids.length) {
-    const { data, error } = await db.from('dating_map_places').select('id,note,stale_reason,category').in('id', ids);
+    const { data, error } = await db.from('dating_map_places').select('id,note,stale_reason,category,area').in('id', ids);
     if (error) throw error;
     for (const row of (data ?? []) as PlaceInfo[]) info.set(row.id, row);
   }
 
+  // 特報與封閉資料一次抓，全部計畫共用；抓不到就略過那一項
+  const [warnings, sources] = await Promise.all([fetchCwaWarnings(), fetchClosureSources()]);
   const budget = { left: HOURS_BUDGET };
   const nextId = { value: -1 };
   for (const r of checks) {
@@ -162,6 +198,9 @@ export async function runNightCheck(db: SupabaseClient, date: string, today: str
         ? { title: r.b.kind === 'guide' ? r.b.candidate.guide.title : r.b.places.map((x) => x.place.name).join('、'), swap: swapFor(r) }
         : null,
       hoursFailure: hours.failure,
+      alerts: planAlerts(r, info, guideStops, warnings, today),
+      closures: planClosures(r, guideStops, sources),
+      closureFailure: sources.failed.length ? `${sources.failed.join('、')}這次沒讀到` : null,
     };
     result.plans.push(plan);
   }

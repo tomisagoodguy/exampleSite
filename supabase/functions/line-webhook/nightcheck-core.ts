@@ -51,6 +51,23 @@ export interface NightSwap {
   plan?: string;
 }
 
+/** 🚧 步道封閉、森林遊樂區休園、附近省道封閉（closures-core.ts 算，LINE 與網頁同一份） */
+export interface NightClosure {
+  kind: 'trail' | 'park' | 'road';
+  /** closed＝整個不能去；partial＝部分封閉；road＝附近省道封閉或管制；note＝注意事項 */
+  level: 'closed' | 'partial' | 'road' | 'note';
+  /** 步道、園區或路線名（「台7線」） */
+  name: string;
+  /** 對到行程的哪一站 */
+  stop: string;
+  /** 「暫停開放」「部分封閉」「休園」或「離拉拉山 3.2 公里」 */
+  status: string;
+  detail: string | null;
+  /** 預計開放或解除的日期 */
+  until: string | null;
+  source: string;
+}
+
 export interface NightCheckPlan {
   key: string;
   title: string;
@@ -63,6 +80,12 @@ export interface NightCheckPlan {
   b: { title: string; swap: NightSwap | null } | null;
   /** Google 營業時間沒查到的原因（額度用完、故障）；null＝查得到 */
   hoursFailure: string | null;
+  /** 那天行程所在縣市的氣象署特報（「新北市 大雨特報」）；舊的檢查結果沒有這欄 */
+  alerts?: string[];
+  /** 步道、園區、省道封閉；舊的檢查結果沒有這欄 */
+  closures?: NightClosure[];
+  /** 封閉資料這次哪個來源沒讀到；null＝都讀到或沒設定 */
+  closureFailure?: string | null;
 }
 
 export interface NightCheckResult {
@@ -103,9 +126,26 @@ function stopLine(s: NightStop): string {
   return `${STATE_ICON[s.state]} ${s.name} 營業時間沒查到`;
 }
 
-/** 這個計畫要不要特別注意：有站沒開、可能歇業或會下雨要 B 計畫 */
+/** 這個計畫要不要特別注意：有站沒開、可能歇業、會下雨要 B 計畫、有特報、步道或附近道路封閉 */
 export function planHasIssue(p: NightCheckPlan): boolean {
-  return p.stops.some((s) => s.state === 'closed' || s.state === 'stale') || p.food.some((f) => f.state === 'closed') || p.weather?.needsB === true;
+  return (
+    p.stops.some((s) => s.state === 'closed' || s.state === 'stale') ||
+    p.food.some((f) => f.state === 'closed') ||
+    p.weather?.needsB === true ||
+    (p.alerts?.length ?? 0) > 0 ||
+    (p.closures ?? []).some((c) => c.level !== 'note')
+  );
+}
+
+const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const CLOSURE_ICON: Record<NightClosure['level'], string> = { closed: '⛔', partial: '🚧', road: '🚧', note: 'ℹ️' };
+
+/** 一筆封閉寫成一行 */
+export function closureLine(c: NightClosure): string {
+  const until = c.until ? `，預計 ${md(c.until)} ${c.kind === 'road' ? '解除' : '開放'}` : '';
+  if (c.kind === 'park') return `${CLOSURE_ICON[c.level]} ${c.name} ${c.detail ?? '那天休園'}`;
+  if (c.kind === 'road') return `${CLOSURE_ICON[c.level]} ${c.name}（${c.status}）${c.detail ? `：${c.detail}` : ''}${until}`;
+  return `${CLOSURE_ICON[c.level]} ${c.name} ${c.status}${until}${c.detail ? `：${c.detail}` : ''}`;
 }
 
 const dayText = (date: string) => {
@@ -126,10 +166,18 @@ export function planLines(p: NightCheckPlan): string[] {
     }
     if (w.pack) lines.push(w.pack);
   }
+  if (p.alerts?.length) lines.push(`⚠️ 氣象署特報：${p.alerts.join('、')}`);
   const closed = p.stops.filter((s) => s.state === 'closed' || s.state === 'stale');
   const rest = p.stops.filter((s) => s.state !== 'closed' && s.state !== 'stale');
   if (p.stops.length) lines.push(...closed.map(stopLine), ...rest.map(stopLine));
   if (p.hoursFailure) lines.push(`⚠️ ${p.hoursFailure}，營業時間這次沒確認`);
+  const closures = p.closures ?? [];
+  if (closures.length) {
+    lines.push('🚧 步道與路況');
+    const order: NightClosure['level'][] = ['closed', 'partial', 'road', 'note'];
+    lines.push(...[...closures].sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level)).map(closureLine));
+  }
+  if (p.closureFailure) lines.push(`⚠️ ${p.closureFailure}，出門前再看一下官網`);
   if (p.food.length) {
     lines.push('🍜 路上的名單美食');
     for (const f of p.food) {
@@ -152,5 +200,6 @@ export function nightCheckText(r: NightCheckResult): string | null {
     ? `🌙 ${dayText(r.date)} 出發前檢查：${issues} 個計畫有要注意的`
     : `🌙 ${dayText(r.date)} 出發前檢查：都沒問題`;
   const body = r.plans.flatMap((p, i) => [...(i ? [''] : []), ...planLines(p)]);
-  return [head, '', ...body, '', '營業時間來自 Google 地圖、天氣來自 Open-Meteo，臨時公休還是可能有'].join('\n');
+  const extra = r.plans.some((p) => p.closures !== undefined) ? '，步道與道路封閉來自林業保育署、公路局，特報來自氣象署' : '';
+  return [head, '', ...body, '', `營業時間來自 Google 地圖、天氣來自 Open-Meteo${extra}，臨時公休還是可能有`].join('\n');
 }

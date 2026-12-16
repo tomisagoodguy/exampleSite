@@ -72,15 +72,20 @@ async function newToken(): Promise<string> {
   return cached.token;
 }
 
-async function tdxGet(path: string, params: Record<string, string>): Promise<unknown[]> {
+/** 打 TDX 回原始 JSON（路況事件回的是物件，不是陣列）；沒金鑰或失敗就丟錯 */
+export async function tdxJson(path: string, params: Record<string, string> = {}, timeoutMs = TIMEOUT_MS): Promise<unknown> {
   const qs = new URLSearchParams({ ...params, $format: 'JSON' });
   const res = await fetch(`${API}${path}?${qs}`, {
     headers: { Authorization: `Bearer ${await token()}`, 'Accept-Encoding': 'br,gzip' },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 401) cached = null;
   if (!res.ok) throw new Error(`TDX ${path} HTTP ${res.status}`);
-  const body = await res.json();
+  return await res.json();
+}
+
+async function tdxGet(path: string, params: Record<string, string>): Promise<unknown[]> {
+  const body = await tdxJson(path, params);
   return Array.isArray(body) ? body : [];
 }
 
