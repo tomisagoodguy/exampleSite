@@ -40,6 +40,8 @@ from typing import Any, Iterable, Iterator
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).resolve().parent / "threads_sources.json"
 BASE = "https://www.threads.com"
+# 開頁面用 .net（會轉址到 .com），與抓得到的 Kang-Core threads-scraper 一致；存進資料庫的網址仍用 BASE
+FETCH_BASE = "https://www.threads.net"
 
 # 與 layouts/adventure-map/list.html 相同的 publishable key，設計上可公開
 SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
@@ -84,11 +86,11 @@ def post_url(username: str, code: str) -> str:
 
 
 def search_url(keyword: str) -> str:
-    return f"{BASE}/search?" + urllib.parse.urlencode({"q": keyword, "serp_type": "default"})
+    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type=default"
 
 
 def profile_url(account: str) -> str:
-    return f"{BASE}/@{account.lstrip('@')}"
+    return f"{FETCH_BASE}/@{account.lstrip('@')}"
 
 
 def parse_post(item: dict) -> dict | None:
@@ -215,17 +217,27 @@ def load_config(path: Path = CONFIG) -> dict:
 
 def read_datasets(page: Any, url: str, scrolls: int) -> list[str]:
     """打開頁面、捲幾次，回傳所有內嵌 JSON 的文字。逾時照樣解析已經載入的部分。"""
+    status: int | None = None
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        response = page.goto(url, wait_until="networkidle", timeout=30000)
+        status = response.status if response else None
+    except Exception as e:  # noqa: BLE001 - networkidle 常逾時，頁面多半已可解析
+        print(f"  ⚠ 開頁逾時，照樣解析：{type(e).__name__}")
+    try:
         page.wait_for_selector("[data-pressable-container=true]", timeout=15000)
         for _ in range(scrolls):
             page.mouse.wheel(0, 4000)
             page.wait_for_timeout(2500)
-    except Exception as e:  # noqa: BLE001 - Playwright 逾時類型多，一律照樣解析
-        print(f"  ⚠ 載入不完整，照樣解析：{type(e).__name__}")
-    return page.eval_on_selector_all(
-        'script[type="application/json"][data-sjs]', "els => els.map(e => e.textContent || '')"
-    )
+        return page.eval_on_selector_all(
+            'script[type="application/json"][data-sjs]', "els => els.map(e => e.textContent || '')"
+        )
+    except Exception as e:  # noqa: BLE001 - 留下狀態碼與落點，才分得出限流、要求登入或改版
+        print(f"  ⚠ 沒等到貼文：{type(e).__name__}，HTTP {status}，停在 {page.url.split('?')[0]}")
+        try:
+            print(f"  頁面文字：{' / '.join(page.inner_text('body').split())[:200]}")
+        except Exception as e2:  # noqa: BLE001 - 只是除錯資訊
+            print(f"  讀不到頁面文字：{type(e2).__name__}")
+        return []
 
 
 def pause(cfg: dict) -> None:
@@ -246,7 +258,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
         context = browser.new_context(
-            viewport={"width": 1440, "height": 1000}, user_agent=USER_AGENT, locale="zh-TW"
+            viewport={"width": 1440, "height": 1000}, user_agent=USER_AGENT
         )
         page = context.new_page()
         for i, (kind, query, url) in enumerate(targets):
