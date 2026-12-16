@@ -21,6 +21,8 @@ export interface ListedShop {
   list_keys?: string[];
   cuisine?: string | null;
   place_id?: number | null;
+  /** 這家店在 Google 收藏的哪些清單（資料庫匯入時就連好，跟破關地圖地點的連結一樣） */
+  google_lists?: string[];
 }
 
 export interface Box {
@@ -30,7 +32,7 @@ export interface Box {
   east: number;
 }
 
-const LIST_COLUMNS = 'id,name,lat,lng,address,area,badges,dishes,rank,food_kinds,list_keys,cuisine,place_id';
+const LIST_COLUMNS = 'id,name,lat,lng,address,area,badges,dishes,rank,food_kinds,list_keys,cuisine,place_id,google_lists';
 /** 名單店跟 Google 店是同一家：150 公尺內店名像，或 100 公尺內是簡稱／分店名 */
 const MATCH_KM = 0.15;
 const SAME_SPOT_KM = 0.1;
@@ -56,7 +58,13 @@ export async function fetchListed(db: SupabaseClient, area: Box, limit = 500, li
     console.error('[line-webhook] 美食名單查詢失敗', error.message);
     return [];
   }
-  return ((data ?? []) as ListedShop[]).map((r) => ({ ...r, badges: r.badges ?? [], food_kinds: r.food_kinds ?? [], list_keys: r.list_keys ?? [] }));
+  return ((data ?? []) as ListedShop[]).map((r) => ({
+    ...r,
+    badges: r.badges ?? [],
+    food_kinds: r.food_kinds ?? [],
+    list_keys: r.list_keys ?? [],
+    google_lists: r.google_lists ?? [],
+  }));
 }
 
 /** Google 的這家店是不是名單上的店；同時符合好幾家取分數最高的 */

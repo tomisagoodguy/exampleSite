@@ -526,10 +526,11 @@ function toRestaurant(
   if (!p.displayName || !p.location) return null;
   const at = { lat: p.location.latitude, lng: p.location.longitude };
   const name = p.displayName.text;
-  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
   const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
-  const googleLists = pickDisplayLists(googleHit?.list_names);
   const listHit = forcedListed ?? matchListed(listed, name, at);
+  // Google 收藏在這附近沒對到，名單店已經連好的收藏清單也算（兩邊顯示一樣）
+  const googleLists = pickDisplayLists(googleHit?.list_names?.length ? googleHit.list_names : listHit?.google_lists);
+  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at)) || listHit?.place_id != null;
   const hours = hoursOn(p, when.date, today);
   return {
     name,
@@ -844,9 +845,9 @@ export function listedRestaurant(shop: ListedShop, place: FoodPlace | null, orig
     km: km(origin, shop.lat, shop.lng),
     hours,
     fit: openFit(hours, when),
-    saved: shop.place_id != null,
+    saved: shop.place_id != null || (shop.google_lists?.length ?? 0) > 0,
     inDatingMap: shop.place_id != null,
-    googleLists: [],
+    googleLists: pickDisplayLists(shop.google_lists),
     listBadges: shop.badges,
     listRank: shop.rank,
     url: place?.id ? placeUrl(shop.name, place.id) : shopSearchUrl(shop.name, shop.address),
