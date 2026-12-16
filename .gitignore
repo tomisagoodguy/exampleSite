@@ -41,3 +41,6 @@ supabase/.temp/
 # archify skill（本機安裝，約 26 MB）與它產生的圖
 .claude/skills/archify/
 .archify/
+
+# Claude Code 本機權限設定（每台電腦各自的一次性允許，不進版控）
+.claude/settings.local.json
