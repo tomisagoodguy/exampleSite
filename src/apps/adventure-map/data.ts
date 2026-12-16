@@ -135,6 +135,68 @@ export function ideaTier(p: PlaceEntry): IdeaTier {
   return p.region === 'tzm' ? 'weekend' : 'trip';
 }
 
+/** 散步路線判定門檻：單段步行 ≤ 1.5 km、整條總步距 ≤ 5 km */
+export const WALK_GUIDE_MAX_LEG_KM = 1.5;
+export const WALK_GUIDE_MAX_TOTAL_KM = 5;
+
+const NON_WALK_TITLE_RE = /縱走|攀繩|百岳|浮潛|潛水|泛舟|漂漂河|溯溪|露營|夜宿|進香|登山口|瀑布|抹茶山|農場/;
+const WALK_TITLE_RE = /散步|散策|漫步|慢走/;
+
+export interface WalkGuideLike {
+  title: string;
+  duration: string | null;
+  scenes: string[];
+  trip_key: string | null;
+  stops: { place_id: number | null }[];
+}
+
+function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (bLat - aLat) * rad;
+  const dLng = (bLng - aLng) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.asin(Math.sqrt(h));
+}
+
+function guideCoordPlaces(guide: WalkGuideLike, placeById: Map<number, PlaceEntry>): PlaceEntry[] {
+  return guide.stops
+    .map((s) => (s.place_id != null ? placeById.get(s.place_id) : undefined))
+    .filter((p): p is PlaceEntry => p != null && p.lat != null && p.lng != null);
+}
+
+/**
+ * 🚶 散步路線：非多日旅行、非登山縱走／水域活動，至少 2 站有座標，
+ * 且相鄰兩站距離皆 ≤ 1.5 km、總步距 ≤ 5 km。
+ */
+export function isWalkGuide(guide: WalkGuideLike, placeById: Map<number, PlaceEntry>): boolean {
+  if (guide.trip_key || guide.duration === 'multi') return false;
+  if (NON_WALK_TITLE_RE.test(guide.title)) return false;
+  if (guide.scenes.length === 1 && guide.scenes[0] === 'mountain' && !WALK_TITLE_RE.test(guide.title)) {
+    return false;
+  }
+  const pts = guideCoordPlaces(guide, placeById);
+  if (pts.length < 2) return false;
+  let totalKm = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const leg = haversineKm(pts[i - 1].lat!, pts[i - 1].lng!, pts[i].lat!, pts[i].lng!);
+    if (leg > WALK_GUIDE_MAX_LEG_KM) return false;
+    totalKm += leg;
+  }
+  return totalKm <= WALK_GUIDE_MAX_TOTAL_KM;
+}
+
+/**
+ * 🌆 下班散步：半日散步路線，且所有有座標的站都在北北基捷運可達範圍（沿用願望清單「下班就能去」規則）。
+ */
+export function isAfterWorkWalkGuide(guide: WalkGuideLike, placeById: Map<number, PlaceEntry>): boolean {
+  if (guide.duration !== 'half') return false;
+  if (!isWalkGuide(guide, placeById)) return false;
+  const pts = guideCoordPlaces(guide, placeById);
+  return pts.length >= 2 && pts.every((p) => ideaTier(p) === 'mrt');
+}
+
 export type AchievementCategory =
   | 'nature' | 'photo' | 'festival' | 'island'
   | 'outing' | 'eat' | 'words' | 'music' | 'play' | 'talk' | 'quirky';

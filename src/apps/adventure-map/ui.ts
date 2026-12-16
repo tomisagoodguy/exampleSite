@@ -16,6 +16,8 @@ import {
   IdeaTier,
   ideaTier,
   guideDay,
+  isWalkGuide,
+  isAfterWorkWalkGuide,
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
@@ -1116,9 +1118,11 @@ export interface GuideFilter {
   occasion: 'all' | string;
   /** 'indoor' = 只看室內為主的路線（occasions.ts isIndoorMajority，依各站地點的 is_indoor 判斷） */
   rain: 'all' | 'indoor';
+  /** 'walk' = 全程步行可達的散步路線；'afterwork' = 半日＋北北基捷運可達的下班散步路線 */
+  walk: 'all' | 'walk' | 'afterwork';
 }
 
-export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all' };
+export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all', walk: 'all' };
 
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
@@ -1143,6 +1147,8 @@ function matchOwn(guide: Guide, f: GuideFilter): boolean {
   if (f.scene !== 'all' && !guide.scenes.includes(f.scene)) return false;
   if (f.duration !== 'all' && guide.duration !== f.duration) return false;
   if (f.rain === 'indoor' && !isIndoorMajority(guide, guidePlaceById)) return false;
+  if (f.walk === 'walk' && !isWalkGuide(guide, guidePlaceById)) return false;
+  if (f.walk === 'afterwork' && !isAfterWorkWalkGuide(guide, guidePlaceById)) return false;
   return true;
 }
 
@@ -1229,14 +1235,15 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bindHorizontalWheel(bar);
 
   type Key = keyof GuideFilter;
-  const chip = (key: Key, value: string, label: string) => {
+  const chip = (key: Key, value: string, label: string, title?: string) => {
     const active = current[key] === value;
     const count = filterGuideList(guides, { ...current, [key]: value } as GuideFilter).length;
-    return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}">${label}<span class="adv-guide-season-count">${count}</span></button>`;
+    const titleAttr = title ? ` title="${esc(title)}"` : '';
+    return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}"${titleAttr}>${label}<span class="adv-guide-season-count">${count}</span></button>`;
   };
   const sep = '<span class="adv-guide-filter-sep" aria-hidden="true"></span>';
   const noneActive =
-    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all';
+    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all' && current.walk === 'all';
   // 只列至少一條路線有標的節慶
   const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
 
@@ -1244,6 +1251,8 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
     chip('rain', 'indoor', '☔ 雨天也能走'),
+    chip('walk', 'walk', '🚶 散步路線', '非多日行程，各站相鄰步行 1.5 公里內、總步距 5 公里內'),
+    chip('walk', 'afterwork', '🌆 下班散步', '半日散步路線，且各站都在北北基捷運可達範圍'),
     ...(guideRanks
       ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="跟 LINE「去哪玩」同一套排序（想做清單、節慶、兩人口味、省錢月、去過、距離）；關掉就是新加入的排最前面">💞 適合我們</button>`]
       : []),
