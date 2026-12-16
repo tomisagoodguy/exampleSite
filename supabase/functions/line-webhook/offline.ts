@@ -5,11 +5,12 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import {
   OFFLINE_DAYS,
+  PLAN_LOG_COLUMNS,
   arriveChoices,
-  liveLogs,
   offlineAddDays,
   offlineReplyText,
   pickOfflineDays,
+  plannedLogs,
   tripDayText,
   tripSteps,
   type OfflineDay,
@@ -49,26 +50,18 @@ async function loadOfflineDays(db: SupabaseClient, from: string, count: number):
 
   const [dayRes, logRes, guideRes] = await Promise.all([
     db.from('dating_map_places').select(PLACE_COLUMNS).in('status', ['confirmed', 'done']).gte('visit_date', from).lte('visit_date', to),
-    db.from('dating_map_outing_log').select('id,guide_id,target_date').gte('target_date', from).lte('target_date', to),
+    db.from('dating_map_outing_log').select(PLAN_LOG_COLUMNS).gte('target_date', from).lte('target_date', to),
     db.from('dating_map_guides').select(GUIDE_SELECT),
   ]);
   if (dayRes.error) throw dayRes.error;
   if (logRes.error) throw logRes.error;
   if (guideRes.error) throw guideRes.error;
 
-  const logs = (logRes.data ?? []) as OfflineLogRow[];
-  let replaced: number[] = [];
-  if (logs.length) {
-    const { data, error } = await db.from('dating_map_outing_log').select('replaced_log_id').in('replaced_log_id', logs.map((l) => l.id));
-    if (error) throw error;
-    replaced = (data ?? []).map((r: { replaced_log_id: number }) => r.replaced_log_id);
-  }
-
   const guides = (guideRes.data ?? []) as OfflineGuideRow[];
   const dayPlaces = (dayRes.data ?? []) as OfflinePlaceRow[];
-  const live = liveLogs(logs, replaced);
+  const logs = plannedLogs((logRes.data ?? []) as OfflineLogRow[]);
   // 先挑出哪幾條懶人包，再只補讀那幾條各站的地點（地址、座標）
-  const first = pickOfflineDays({ from, count, places: dayPlaces, guides, logs: live });
+  const first = pickOfflineDays({ from, count, places: dayPlaces, guides, logs });
   const chosen = new Set(first.flatMap((d) => d.guides.map((g) => g.id)));
   const known = new Set(dayPlaces.map((p) => p.id));
   const needIds = [
@@ -83,5 +76,5 @@ async function loadOfflineDays(db: SupabaseClient, from: string, count: number):
     extra = (data ?? []) as OfflinePlaceRow[];
   }
 
-  return extra.length ? pickOfflineDays({ from, count, places: [...dayPlaces, ...extra], guides, logs: live }) : first;
+  return extra.length ? pickOfflineDays({ from, count, places: [...dayPlaces, ...extra], guides, logs }) : first;
 }

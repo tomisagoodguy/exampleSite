@@ -1,10 +1,11 @@
 /**
- * ☔ 雨天 B 計畫：前一晚看明天排好的出遊（行程定案、每週推薦、去哪玩），戶外為主又會下雨時，
+ * ☔ 雨天 B 計畫：前一晚看明天排好的出遊（行程定案、按過「👍 就去這條」的懶人包），戶外為主又會下雨時，
  * 在同一區找室內為主的懶人包（找不到就找幾個室內地點）當 B 計畫。排版在 cards.ts rainPlanMessage。
  * Google 營業時間每天只有 100 次，一次檢查最多查 HOURS_BUDGET 個地點
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HoursLookup, type HoursTarget } from './hours.ts';
+import { PLAN_LOG_COLUMNS, plannedLogs, type OfflineLogRow } from './offline-core.ts';
 import {
   MONTH_SEASON,
   activeOccasionKeys,
@@ -50,7 +51,7 @@ export const DAY_TO = 18;
 const RESET_MAX = 20;
 const POSTBACK_MAX = 300;
 
-/** 明天的一個出遊計畫；day＝行程裡那天定案的地點（含「照這個排行程」排進去的），g:＝每週推薦／去哪玩推過的懶人包 */
+/** 明天的一個出遊計畫；day＝行程裡那天定案的地點（含「照這個排行程」排進去的），g:＝按過「👍 就去這條」的懶人包 */
 export interface OutingPlan {
   key: string;
   source: 'itinerary' | 'outing';
@@ -229,22 +230,14 @@ export async function loadPlans(db: SupabaseClient, date: string): Promise<{ pla
   const [placesRes, logsRes] = await Promise.all([
     db.from('dating_map_places').select(`${PLACE_COLUMNS},sort_order`).eq('status', 'confirmed').eq('visit_date', date)
       .order('sort_order', { ascending: true, nullsFirst: false }),
-    db.from('dating_map_outing_log').select('id,guide_id,kind').eq('target_date', date),
+    db.from('dating_map_outing_log').select(PLAN_LOG_COLUMNS).eq('target_date', date),
   ]);
   if (placesRes.error) throw placesRes.error;
   if (logsRes.error) throw logsRes.error;
   const dayPlaces = (placesRes.data ?? []) as Place[];
-  const logs = (logsRes.data ?? []) as { id: number; guide_id: number; kind: string }[];
-
-  // 被「換一個」換掉的推薦不算數
-  let liveLogs = logs;
-  if (logs.length) {
-    const { data, error } = await db.from('dating_map_outing_log').select('replaced_log_id').in('replaced_log_id', logs.map((l) => l.id));
-    if (error) throw error;
-    const replaced = new Set((data ?? []).map((r: { replaced_log_id: number }) => r.replaced_log_id));
-    liveLogs = logs.filter((l) => !replaced.has(l.id));
-  }
-  if (!dayPlaces.length && !liveLogs.length) return { plans: [], guides: [] };
+  // 只是推薦過的不算計畫，不然沒要出門也會收到提醒、甚至被自動換成 B 計畫
+  const logs = plannedLogs((logsRes.data ?? []) as OfflineLogRow[]);
+  if (!dayPlaces.length && !logs.length) return { plans: [], guides: [] };
 
   const guides = await fetchGuides(db, { mode: 'all' });
   const guidePlaceIds = (g: GuideRow) => [...new Set(g.stops.flatMap((s) => (s.place ? [s.place.id] : [])))];
@@ -271,7 +264,7 @@ export async function loadPlans(db: SupabaseClient, date: string): Promise<{ pla
     });
   }
 
-  for (const guideId of [...new Set(liveLogs.map((l) => l.guide_id))]) {
+  for (const guideId of [...new Set(logs.map((l) => l.guide_id))]) {
     const guide = guides.find((g) => g.id === guideId);
     if (!guide) continue;
     const placeIds = guidePlaceIds(guide);

@@ -12,7 +12,6 @@ import { todayTaipei } from './occasions';
 import {
   OFFLINE_DAYS,
   OFFLINE_SNAPSHOT_VERSION,
-  liveLogs,
   offlineAddDays,
   offlineDayLabel,
   offlineDayText,
@@ -20,6 +19,7 @@ import {
   offlineNavUrl,
   nextStepIndex,
   pickOfflineDays,
+  plannedLogs,
   tripSteps,
   type TripStep,
   type OfflineDay,
@@ -65,8 +65,8 @@ export function saveOfflineSnapshot(places: PlaceEntry[], guides: Guide[], today
   saving = saving.then(async () => {
     try {
       const to = offlineAddDays(today, OFFLINE_DAYS - 1);
-      const { logs, replacedIds } = await fetchOutingLogsRange(today, to);
-      const days = pickOfflineDays({ from: today, places, guides, logs: liveLogs(logs, replacedIds) });
+      const logs = await fetchOutingLogsRange(today, to);
+      const days = pickOfflineDays({ from: today, places, guides, logs: plannedLogs(logs) });
       const snap: OfflineSnapshot = { v: OFFLINE_SNAPSHOT_VERSION, savedAt: new Date().toISOString(), from: today, days };
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
       return snap;
