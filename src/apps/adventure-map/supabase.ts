@@ -1,5 +1,6 @@
 import type { WebReply } from '../../../supabase/functions/line-webhook/webview';
 import type { SavedRow } from '../../../supabase/functions/line-webhook/saved';
+import { FEEDBACK_HISTORY_DAYS, FEEDBACK_LOG_COLUMNS, type FeedbackLogRow, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import { createClient } from '@supabase/supabase-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
@@ -240,6 +241,33 @@ export async function pickGuide(passphrase: string, person: string, guideId: num
     p_guide_id: guideId,
     p_target_date: targetDate,
     p_log_id: null,
+  });
+  if (error) throw error;
+  return String(data || '');
+}
+
+/** 📝 出遊回饋要用的出遊紀錄（最近 FEEDBACK_HISTORY_DAYS 天），欄位跟 LINE「回饋」讀的一樣 */
+export async function fetchFeedbackLogs(today: string): Promise<FeedbackLogRow[]> {
+  const from = new Date(`${today}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - FEEDBACK_HISTORY_DAYS);
+  const { data, error } = await supabase
+    .from('dating_map_outing_log')
+    .select(FEEDBACK_LOG_COLUMNS)
+    .gte('target_date', from.toISOString().slice(0, 10))
+    .lte('target_date', today)
+    .order('id')
+    .limit(1000);
+  if (error) throw error;
+  return (data ?? []) as unknown as FeedbackLogRow[];
+}
+
+/** 回答出遊回饋：跟 LINE 週一推播的按鈕同一支 RPC，同一個週末同一條一起記；回懶人包標題 */
+export async function answerFeedback(passphrase: string, logId: number, rating: FeedbackRating, person: string): Promise<string> {
+  const { data, error } = await supabase.rpc('dating_map_outing_feedback', {
+    p_passphrase: passphrase,
+    p_log_id: logId,
+    p_rating: rating,
+    p_person: person,
   });
   if (error) throw error;
   return String(data || '');

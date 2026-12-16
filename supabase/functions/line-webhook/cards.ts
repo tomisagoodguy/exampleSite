@@ -31,6 +31,7 @@ import { axisCountText, axisPercent, nextStepText, POINTS_RULE_TEXT, type Explor
 import { SITE_URL } from './richmenu.ts';
 import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
+import { FEEDBACK_OPTIONS, type FeedbackItem } from './feedback-core.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店、
@@ -55,20 +56,11 @@ export type OutingStep =
   /** tr 即時交通：p 座標、n 地名（卡片第一站或 LINE 定位） */
   | { s: 'tr'; p: [number, number]; n: string };
 
-export interface FeedbackDueItem {
-  log_id: number;
-  guide_id: number;
-  title: string;
-  target_date: string;
-  kind: string;
-}
+/** 週一要問的一條（和網頁回饋卡同一個形狀，feedback-core.ts） */
+export type FeedbackDueItem = FeedbackItem;
 
-export const FEEDBACK_OPTIONS: { rating: 'loved' | 'ok' | 'meh' | 'skipped'; label: string; emoji: string }[] = [
-  { rating: 'loved', label: '😍 超喜歡', emoji: '😍' },
-  { rating: 'ok', label: '🙂 還好', emoji: '🙂' },
-  { rating: 'meh', label: '😐 普通', emoji: '😐' },
-  { rating: 'skipped', label: '❌ 沒去', emoji: '❌' },
-];
+/** 回饋選項：網頁懶人包分頁的回饋卡用同一份（feedback-core.ts） */
+export { FEEDBACK_OPTIONS };
 
 type Flex = Record<string, unknown>;
 export type Message = { type: 'text'; text: string } | { type: 'flex'; altText: string; contents: Flex };

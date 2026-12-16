@@ -5,6 +5,7 @@ import { HoursLookup } from './hours.ts';
 import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
+import { guideDay } from './tripplan-core.ts';
 import {
   contextWeights,
   dateContext,
@@ -220,11 +221,8 @@ export function targetDates(when: SuggestWhen, now: Date): string[] {
   return when === 'wknd' ? weekendDates(now) : [tomorrowDate(now)];
 }
 
-/** 解析多日旅行標題中的第幾天與路線（例如「Day 3 路線 A」），沒有寫回 null */
-export function guideDay(title: string): { day: number; route: string } | null {
-  const m = /Day\s*(\d+)(?:\s*路線\s*([A-Z]))?/i.exec(title);
-  return m ? { day: Number(m[1]), route: m[2]?.toUpperCase() || '' } : null;
-}
+/** 解析多日旅行標題中的第幾天與路線：網頁長假規劃器和 LINE 共用同一份（tripplan-core.ts） */
+export { guideDay };
 
 function guideRiskText(guide: GuideRow): string {
   return [guide.title, guide.summary, ...guide.stops.flatMap((s) => [s.label, s.tip])].join(' ');
@@ -725,7 +723,7 @@ export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number
 }
 
 /** 讀取每個人的個人喜好（偏好偵探 view）：人 → 列；失敗或 view 還沒建時回空 Map，排序與卡片不受影響 */
-async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
+export async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
   const byPerson = new Map<string, TastePersonRow[]>();
   try {
     const { data, error } = await db
@@ -748,7 +746,7 @@ async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, Tast
 }
 
 /** 讀取情境喜好（季節、平假日、天氣）；view 還沒建或失敗回空陣列，就只用整體喜好 */
-async function fetchTasteContext(db: SupabaseClient): Promise<ContextRow[]> {
+export async function fetchTasteContext(db: SupabaseClient): Promise<ContextRow[]> {
   try {
     const { data, error } = await db.from('dating_map_taste_context').select('person,dim,ctx,key,weight');
     if (error) {

@@ -21,6 +21,8 @@ export interface Place {
   /** 網頁填的去過日期；季節路線隔年回訪用 */
   visit_date?: string | null;
   updated_at?: string | null;
+  /** 網頁的多次造訪紀錄（LINE 沒讀） */
+  visits?: { date: string }[] | null;
 }
 
 /** 想做清單裡的（網站「提案中」或已排進行程） */

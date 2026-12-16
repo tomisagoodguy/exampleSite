@@ -45,6 +45,9 @@ import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } f
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
+import { TRIP_USAGE, planTripReply, tripCommand, type TripRequest } from './tripplan.ts';
+import { feedbackView } from './feedback.ts';
+import { feedbackHistoryText } from './feedback-core.ts';
 import { offlineReply, tripNextReply } from './offline.ts';
 import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
@@ -54,7 +57,8 @@ import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
 import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
 import { MENU_NAME, MENU_PREFIX, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
-import { balanceThrough, expensesIn, spendByCategory, sumAmount } from './ledger-rules.ts';
+import { balanceThrough, expensesIn, monthlyBudgetFrom, spendByCategory, sumAmount } from './ledger-rules.ts';
+import { afterSaveLines, budgetLines, drinkLine } from './ledger-line.ts';
 import { toWebReply } from './webview.ts';
 import { alertsOn, fetchCwaWarnings, splitArea } from './cwa.ts';
 
@@ -99,6 +103,8 @@ interface Category {
   label: string;
   emoji: string;
   hidden: boolean;
+  /** 分類每月上限（網頁「⚙️ 分類」設的）；null＝不設 */
+  monthly_budget: number | null;
 }
 
 /** 草稿放在 postback 裡來回傳：s 步驟、m 原訊息 id、w 記帳的人、a 金額、n 備註、d 日期、c 分類、p 付款方式 */
@@ -124,6 +130,8 @@ interface LedgerRow {
   checked: boolean;
   spent_on: string;
   category: string | null;
+  /** 🧋 寶寶的飲料標記（網頁和 LINE 同一個欄位） */
+  is_drink: boolean;
 }
 
 interface UndoResult {
@@ -300,7 +308,7 @@ async function retryOnTimeout<T extends { error: { code?: string } | null }>(run
 
 async function fetchCategories(db: SupabaseClient): Promise<Category[]> {
   const { data, error } = await retryOnTimeout(() =>
-    db.from('dating_map_ledger_categories').select('key,label,emoji,hidden').order('sort_order')
+    db.from('dating_map_ledger_categories').select('key,label,emoji,hidden,monthly_budget').order('sort_order')
   );
   if (error) throw error;
   // 密碼不對時 RLS 回空陣列而不是錯誤，這裡不擋會變成沒有分類的空選單
@@ -315,13 +323,25 @@ async function fetchLedger(db: SupabaseClient): Promise<LedgerRow[]> {
     const { data, error } = await retryOnTimeout(() =>
       db
         .from('dating_map_ledger')
-        .select('kind,amount,method,checked,spent_on,category')
+        .select('kind,amount,method,checked,spent_on,category,is_drink')
         .order('id')
         .range(from, from + PAGE - 1)
     );
     if (error) throw error;
     rows.push(...((data ?? []) as LedgerRow[]));
     if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** 每月總預算（dating_map_settings.ledger_monthly_budget）；讀不到沿用和網頁一樣的備援值 */
+async function fetchMonthlyBudget(db: SupabaseClient): Promise<number | null> {
+  try {
+    const { data, error } = await db.from('dating_map_settings').select('key,value').eq('key', 'ledger_monthly_budget');
+    if (error) throw error;
+    return monthlyBudgetFrom((data ?? []) as { key: string; value: unknown }[]);
+  } catch (err) {
+    console.error('[line-webhook] 每月總預算讀取失敗', err instanceof Error ? err.message : 'unknown');
+    return monthlyBudgetFrom([]);
   }
 }
 
@@ -392,7 +412,17 @@ async function saveExpense(db: SupabaseClient, replyToken: string, step: Complet
     await reply(replyToken, '這筆已經記過了');
     return;
   }
-  await reply(replyToken, summary, [button('↩️ 復原', { s: 'undo', w: step.w, m: step.m })]);
+  // 預算用到 9 成以上、或這筆是飲料，就在同一則回覆多一兩行（和網頁同一份規則；讀不到就只回原本那行）
+  let extra: string[] = [];
+  try {
+    const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
+    // 打字記帳沒帶飲料勾選時，RPC 依分類判斷（咖啡甜點＝飲料），這裡用同一條
+    const drink = step.drink ?? step.c === 'cafe';
+    extra = afterSaveLines(rows, categories, monthlyBudget, todayInTaipei(), { category: step.c, drink, spentOn: step.d });
+  } catch (err) {
+    console.error('[line-webhook] 記帳後預算讀取失敗', err instanceof Error ? err.message : 'unknown');
+  }
+  await reply(replyToken, [summary, ...extra].join('\n'), [button('↩️ 復原', { s: 'undo', w: step.w, m: step.m })]);
 }
 
 /** 文字 復原 刪最新一筆；按鈕帶 messageId，只刪它顯示的那筆，連點才不會多刪前一筆 */
@@ -430,15 +460,21 @@ function monthSummary(rows: LedgerRow[], categories: Category[], today: string):
   return [`📅 ${Number(month.slice(5))} 月花了 ${money(total)}`, ...lines].join('\n');
 }
 
+/** 本月小計後面接 🎯 預算和 🧋 寶寶的飲料（和網頁 💰 公帳回顧同一份算法） */
+function monthDetail(rows: LedgerRow[], categories: Category[], monthlyBudget: number | null, today: string): string {
+  const budget = budgetLines(rows, categories, monthlyBudget, today);
+  return [monthSummary(rows, categories, today), ...(budget.length ? ['', ...budget] : []), '', drinkLine(rows, today)].join('\n');
+}
+
 async function replyBalance(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
-  const [rows, categories] = await Promise.all([fetchLedger(db), fetchCategories(db)]);
+  const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
   const balance = balanceThrough(rows, today);
-  await reply(replyToken, `🐷 公帳餘額 ${money(balance)}\n\n${monthSummary(rows, categories, today)}`);
+  await reply(replyToken, `🐷 公帳餘額 ${money(balance)}\n\n${monthDetail(rows, categories, monthlyBudget, today)}`);
 }
 
 async function replyMonth(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
-  const [rows, categories] = await Promise.all([fetchLedger(db), fetchCategories(db)]);
-  await reply(replyToken, monthSummary(rows, categories, today));
+  const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
+  await reply(replyToken, monthDetail(rows, categories, monthlyBudget, today));
 }
 
 /** 點「找吃的」時請使用者分享 LINE 當下定位；30 分鐘內有定位則順便提供沿用選項 */
@@ -953,6 +989,41 @@ async function replyReadOnly(replyToken: string, label: string, run: () => Promi
   }
 }
 
+/** 「回饋」：還有沒答的就回週一那張回饋卡（同一組按鈕），都答完了列最近的回饋；只讀、只回覆 */
+async function replyFeedback(db: SupabaseClient, replyToken: string, actor: string, today: string): Promise<void> {
+  try {
+    const { pending, history } = await feedbackView(db, actor, today);
+    if (pending.length) await replyMessage(replyToken, feedbackAskMessage(pending));
+    else await reply(replyToken, feedbackHistoryText(history), [messageButton('🎯 推薦準不準', '推薦準不準')]);
+  } catch (err) {
+    console.error('[line-webhook] 回饋讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '回饋暫時讀不到，等一下再傳一次「回饋」');
+  }
+}
+
+const TRIP_DAY_BUTTONS = [2, 3, 4, 5].map((n) => messageButton(`🧳 ${n} 天`, `連假 ${n}天`));
+
+/**
+ * 「連假 3天」：🧳 長假規劃器（和網頁同一份 tripplan-core.ts），只讀。
+ * 按鈕：每天的懶人包詳細、下一個方案、換天數；不主動推播
+ */
+async function replyTripPlan(db: SupabaseClient, replyToken: string, req: TripRequest, today: string): Promise<void> {
+  try {
+    const { reply: r } = await planTripReply(db, req, today);
+    const items: QuickReplyItem[] = [];
+    r.option?.days.forEach((d, i) => items.push(button(`📖 Day${i + 1} ${d.info.guide.title}`, { s: 'info', g: d.info.guide.id })));
+    if (r.total > 1) {
+      const next = r.pick % r.total + 1;
+      items.push(messageButton(`➡️ 換方案 ${next}`, tripCommand(req, next)));
+    }
+    items.push(...TRIP_DAY_BUTTONS.filter((b) => b.action.type === 'message' && b.action.text !== `連假 ${req.days}天`));
+    await reply(replyToken, r.text, items.slice(0, 13));
+  } catch (err) {
+    console.error('[line-webhook] 長假規劃失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '長假規劃暫時讀不到，等一下再傳一次');
+  }
+}
+
 /** 「點亮」：只讀資料算進度與下一塊拼圖；讀失敗回一句話，不讓 bot 沒反應 */
 async function replyLightUp(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
   try {
@@ -992,6 +1063,9 @@ async function onText(
   if (parsed.type === 'route') await reply(replyToken, routeText(await planRoute(db, parsed.names, actor, today)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
+  if (parsed.type === 'feedback') await replyFeedback(db, replyToken, actor, today);
+  if (parsed.type === 'trip_help') await reply(replyToken, TRIP_USAGE, TRIP_DAY_BUTTONS);
+  if (parsed.type === 'trip_plan') await replyTripPlan(db, replyToken, parsed.req, today);
   if (parsed.type === 'explore') await replyExplore(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'night_check') await replyNightCheck(db, replyToken, actor);
