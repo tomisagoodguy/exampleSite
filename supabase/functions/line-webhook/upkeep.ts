@@ -4,7 +4,7 @@ import { DailyLimitError, mapsAccess, search, type HoursTarget } from './hours.t
 
 export type StaleReason = 'closed' | 'paused' | 'ended';
 
-interface PlaceFreshnessRow {
+export interface PlaceFreshnessRow {
   id: number;
   name: string;
   category: string;
@@ -120,6 +120,54 @@ async function fetchCandidatePlaces(db: SupabaseClient): Promise<PlaceFreshnessR
   }
 }
 
+/** 懶人包停留點的地點 id（推薦、行程都從懶人包出來，先確認這些還開著） */
+async function fetchGuidePlaceIds(db: SupabaseClient): Promise<Set<number>> {
+  const ids = new Set<number>();
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db
+      .from('dating_map_guide_stops')
+      .select('place_id')
+      .not('place_id', 'is', null)
+      .order('id', { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) {
+      // 讀不到就照舊只看查過的先後，不擋整個檢查
+      console.error('[line-webhook] 歇業檢查讀懶人包停留點失敗', error.message);
+      return ids;
+    }
+    for (const row of (data ?? []) as { place_id: number | null }[]) if (row.place_id != null) ids.add(row.place_id);
+    if (!data || data.length < PAGE) return ids;
+  }
+}
+
+/** 這次要查哪幾家：店家類、有座標、90 天內沒查過；懶人包用到的先，同一組裡最久沒查的先 */
+export function pickShopCandidates<T extends Pick<PlaceFreshnessRow, 'id' | 'category' | 'lat' | 'lng' | 'stale_checked_at'>>(
+  places: T[],
+  guidePlaceIds: Set<number>,
+  now: Date,
+  max: number
+): T[] {
+  const cutoffMs = now.getTime() - FRESHNESS_RECHECK_DAYS * 86_400_000;
+  const checkedAt = (p: T) => (p.stale_checked_at ? Date.parse(p.stale_checked_at) : -Infinity);
+  return places
+    .filter(
+      (p) =>
+        SHOP_CATEGORIES.has(p.category) &&
+        p.lat != null &&
+        p.lng != null &&
+        (p.stale_checked_at == null || Date.parse(p.stale_checked_at) < cutoffMs)
+    )
+    .sort((a, b) => {
+      const ga = guidePlaceIds.has(a.id) ? 0 : 1;
+      const gb = guidePlaceIds.has(b.id) ? 0 : 1;
+      if (ga !== gb) return ga - gb;
+      const ta = checkedAt(a);
+      const tb = checkedAt(b);
+      return ta !== tb ? ta - tb : a.id - b.id;
+    })
+    .slice(0, max);
+}
+
 async function setStaleFlag(
   db: SupabaseClient,
   passphrase: string,
@@ -169,22 +217,9 @@ export async function runFreshnessCheck(
     }
   }
 
-  // 2. 商家歇業檢查（最多 15 筆，90 天內查過的跳過，最久沒查的優先）
-  const cutoffMs = now.getTime() - FRESHNESS_RECHECK_DAYS * 86_400_000;
-  const shopCandidates = places
-    .filter(
-      (p) =>
-        SHOP_CATEGORIES.has(p.category) &&
-        p.lat != null &&
-        p.lng != null &&
-        (p.stale_checked_at == null || Date.parse(p.stale_checked_at) < cutoffMs)
-    )
-    .sort((a, b) => {
-      const ta = a.stale_checked_at ? Date.parse(a.stale_checked_at) : -Infinity;
-      const tb = b.stale_checked_at ? Date.parse(b.stale_checked_at) : -Infinity;
-      return ta !== tb ? ta - tb : a.id - b.id;
-    })
-    .slice(0, FRESHNESS_MAX_LOOKUPS);
+  // 2. 商家歇業檢查（最多 15 筆，90 天內查過的跳過；懶人包會用到的先查，再來最久沒查的）
+  const guidePlaceIds = await fetchGuidePlaceIds(db);
+  const shopCandidates = pickShopCandidates(places, guidePlaceIds, now, FRESHNESS_MAX_LOOKUPS);
 
   for (let i = 0; i < shopCandidates.length; i += 1) {
     const place = shopCandidates[i];
