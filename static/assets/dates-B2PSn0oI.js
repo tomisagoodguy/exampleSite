@@ -1,1 +1,0 @@
-var e=e=>String(e).padStart(2,`0`);function t(t=new Date){return`${t.getFullYear()}-${e(t.getMonth()+1)}-${e(t.getDate())}`}function n(){return t().slice(0,7)}export{t as n,n as t};
