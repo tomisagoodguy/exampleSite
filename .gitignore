@@ -37,3 +37,7 @@ openspec/.vector-search.db*
 
 # Supabase CLI 暫存（部署時產生）
 supabase/.temp/
+
+# archify skill（本機安裝，約 26 MB）與它產生的圖
+.claude/skills/archify/
+.archify/
