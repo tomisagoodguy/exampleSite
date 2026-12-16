@@ -1391,9 +1391,9 @@ export function renderGuides(
 
 // ───────────────────────── 行程海報 ─────────────────────────
 
-function posterStop(seq: number, label: string, timeText: string | null, place: PlaceEntry | undefined, extra: string | null): PosterStop {
+function posterStop(seq: number, label: string, timeText: string | null, place: PlaceEntry | undefined, extra: string | null, tip: string | null = null): PosterStop {
   const config = place ? CATEGORY_CONFIG[place.category] : undefined;
-  return { seq, label, timeText, color: config?.color || '#8C6A55', categoryLabel: config?.label || null, extra };
+  return { seq, label, timeText, color: config?.color || '#8C6A55', categoryLabel: config?.label || null, extra, tip };
 }
 
 function safeFilename(text: string): string {
@@ -1403,8 +1403,8 @@ function safeFilename(text: string): string {
 function guidePosterData(guide: Guide, placeById: Map<number, PlaceEntry>): PosterData {
   const stops = guide.stops.map((s) => {
     const place = s.place_id != null ? placeById.get(s.place_id) : undefined;
-    const extra = [s.must_try ? `⭐ ${s.must_try}` : '', s.cost ? `💰 ${s.cost}` : ''].filter(Boolean).join('   ') || s.tip;
-    return posterStop(s.seq, s.label, s.time_text, place, extra || null);
+    const extra = [s.must_try ? `⭐ ${s.must_try}` : '', s.cost ? `💰 ${s.cost}` : ''].filter(Boolean).join('   ') || null;
+    return posterStop(s.seq, s.label, s.time_text, place, extra, s.tip);
   });
   const subtitle = [
     guide.region ? `📍 ${guide.region}` : '',

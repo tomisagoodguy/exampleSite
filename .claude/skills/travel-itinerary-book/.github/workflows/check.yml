@@ -1,0 +1,30 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run repository checks
+        run: npm run check
+
+      - name: Run validator tests
+        run: npm test
+
+      - name: Build sample print copy
+        run: npm run sample:print
+
+      - name: Validate sample print copy
+        run: npm run check:itinerary -- dist/sample-print.html --print
