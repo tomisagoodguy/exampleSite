@@ -1,7 +1,7 @@
 ## 1. 抓取腳本
 
 - [x] 1.1 依 Requirement: Threads post collection 與「只依賴 Playwright」寫 `scripts/threads_scrape.py`、`scripts/threads_sources.json`；驗證：`uv run python -m unittest scripts/test_threads_scrape.py` 全過
-- [x] 1.2 實際抓一次：`uv run scripts/threads_scrape.py --dry-run --out posts.json`（本機或 Actions 手動跑 dry_run），確認有解析到貼文、`thread_text` 有接到串文 [after: 1.1]
+- [ ] 1.2 實際抓一次：`uv run scripts/threads_scrape.py --dry-run --out posts.json`（本機或 Actions 手動跑 dry_run），確認有解析到貼文、`thread_text` 有接到串文 [after: 1.1]（2026-12-16：已解析到貼文並寫入 37 篇；展開 5 篇都沒有 thread_text，尚未確認是沒有串文還是沒抓到）
 
 ## 2. 資料庫（adventure-map）
 
