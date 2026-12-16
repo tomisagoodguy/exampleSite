@@ -5259,3 +5259,280 @@ button.adv-ach-place small {
 .adv-helper__out a.adv-guide-season {
   text-decoration: none;
 }
+
+/* ─── 📴 離線版（offline.ts）：沒訊號時整頁蓋上去；有網路時從 🧭 行程的「👀 看離線版」預覽 ─── */
+.adv-offline-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border: 2px dashed var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-offline-card p {
+  flex: 1 1 220px;
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-offline-card__btn,
+.adv-offline__btn,
+.adv-tripday__btn {
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font: 700 0.84rem/1.2 var(--adv-font);
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+body.adv-offline-open {
+  overflow: hidden;
+}
+
+.adv-offline {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow-y: auto;
+  background: var(--adv-paper);
+  color: var(--adv-ink);
+  -webkit-overflow-scrolling: touch;
+}
+
+.adv-offline__inner {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+
+.adv-offline__top,
+.adv-offline__dayhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.adv-offline__title {
+  font: 700 1.2rem/1.3 var(--adv-font);
+}
+
+.adv-offline__note,
+.adv-offline__foot,
+.adv-offline__empty,
+.adv-offline__summary {
+  margin: 8px 0;
+  font-size: 0.86rem;
+  color: var(--adv-muted);
+}
+
+.adv-offline__days {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 0 8px;
+}
+
+.adv-offline__day {
+  flex: none;
+  border: 2px solid var(--adv-line);
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font: 600 0.84rem/1.2 var(--adv-font);
+  cursor: pointer;
+}
+
+.adv-offline__day.is-on {
+  border-color: var(--adv-ink);
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-offline__date {
+  margin: 8px 0;
+  font: 700 1.1rem/1.3 var(--adv-font);
+}
+
+.adv-offline__h {
+  margin: 16px 0 6px;
+  font: 700 1rem/1.3 var(--adv-font);
+}
+
+.adv-offline__list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-offline__item {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-offline__item.is-done {
+  opacity: 0.6;
+}
+
+.adv-offline__name {
+  font-weight: 700;
+}
+
+.adv-offline__time,
+.adv-tripday__time {
+  margin-right: 6px;
+  font-variant-numeric: tabular-nums;
+  color: var(--adv-blue);
+}
+
+.adv-offline__done {
+  margin-left: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--adv-green);
+}
+
+.adv-offline__line {
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+}
+
+.adv-offline__map {
+  justify-self: start;
+  font-size: 0.84rem;
+  color: var(--adv-blue);
+}
+
+/* ─── 🎒 旅途中首頁（offline.ts renderTripDay）：出遊當天整頁最上面 ─── */
+.adv-tripday {
+  display: grid;
+  gap: 10px;
+  margin: 12px 16px 0;
+  padding: 14px;
+  border: 2px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-lantern-l);
+  box-shadow: var(--adv-shadow);
+}
+
+.adv-tripday[hidden] {
+  display: none;
+}
+
+.adv-tripday__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.adv-tripday__title {
+  margin: 0;
+  font: 700 1.05rem/1.3 var(--adv-font);
+}
+
+.adv-tripday__progress {
+  font-size: 0.84rem;
+  color: var(--adv-muted);
+}
+
+.adv-tripday__next {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 16px;
+  background: var(--adv-card);
+}
+
+.adv-offline .adv-tripday__next {
+  margin: 8px 0;
+  border-color: var(--adv-ink);
+}
+
+.adv-tripday__next p {
+  margin: 0;
+}
+
+.adv-tripday__label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--adv-coral-deep);
+}
+
+.adv-tripday__big {
+  font: 700 1.15rem/1.35 var(--adv-font);
+}
+
+.adv-tripday__line {
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.adv-tripday__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.adv-tripday__actions:empty {
+  display: none;
+}
+
+.adv-tripday__btn--primary {
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-tripday__steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.88rem;
+}
+
+.adv-tripday__step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.adv-tripday__step.is-done {
+  color: var(--adv-muted);
+  text-decoration: line-through;
+}
+
+.adv-tripday__step.is-next {
+  font-weight: 700;
+}
+
+.adv-tripday__mini {
+  margin-left: auto;
+  border: 1px solid var(--adv-line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--adv-card);
+  font-size: 0.8rem;
+  cursor: pointer;
+}

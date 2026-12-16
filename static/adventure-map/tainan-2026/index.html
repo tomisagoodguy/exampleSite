@@ -71,6 +71,24 @@
     });
   }
 
+  // 📴 看過一次就存一份在這支手機；山上沒訊號時打開，讀不到就拿這份出來（破關地圖 offline.ts 同一招）
+  var OFFLINE_KEY = 'adv-offline-doc-' + SLUG;
+  function keep(html) {
+    try { localStorage.setItem(OFFLINE_KEY, JSON.stringify({ html: html, at: Date.now() })); } catch (e) { /* 存不下就算了，有網路時照常讀 */ }
+  }
+  function kept() {
+    try { var v = JSON.parse(localStorage.getItem(OFFLINE_KEY) || 'null'); return v && v.html ? v : null; } catch (e) { return null; }
+  }
+  function forget() {
+    try { localStorage.removeItem(OFFLINE_KEY); } catch (e) { /* 無所謂 */ }
+  }
+  function keptBanner(at) {
+    var d = new Date(at);
+    var when = isNaN(d.getTime()) ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    return '<div style="position:sticky;top:0;z-index:99;padding:8px 12px;background:#FCE1C6;color:#3E3A39;font:14px/1.4 sans-serif;border-bottom:2px solid #3E3A39">' +
+      '📴 現在連不上網，這是 ' + when + ' 存在這支手機的版本。地圖要先下載 Google 離線地圖才開得了。</div>';
+  }
+
   function render(html) {
     document.open();
     document.write('<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8">' +
@@ -88,10 +106,19 @@
   }
 
   function open(pw, fromStorage) {
-    return fetchDoc(pw).then(function (html) {
-      if (html) { remember(pw); render(html); return; }
+    // 訊號很弱時 fetch 會一直卡著：有存的版本就最多等 8 秒
+    var copy = fromStorage ? kept() : null;
+    var timer;
+    var slow = copy ? new Promise(function (_, reject) { timer = setTimeout(function () { reject(new Error('timeout')); }, 8000); }) : null;
+    var req = fetchDoc(pw);
+    return (slow ? Promise.race([req, slow]) : req).then(function (html) {
+      clearTimeout(timer);
+      if (html) { remember(pw); keep(html); render(html); return; }
+      forget();
       showLock(fromStorage ? '' : '密碼不對，再試一次');
     }).catch(function (e) {
+      clearTimeout(timer);
+      if (copy) { render(keptBanner(copy.at) + copy.html); return; }
       showLock(e.message);
     });
   }

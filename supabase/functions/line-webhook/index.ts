@@ -44,6 +44,7 @@ import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } f
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
+import { offlineReply, tripNextReply } from './offline.ts';
 import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
 import { extractLinks, type LinkCandidate } from './linkparse.ts';
@@ -828,6 +829,8 @@ async function onRainPostback(replyToken: string, actor: string, raw: string): P
 const nightButtons = (r: NightCheckResult): QuickReplyItem[] => [
   ...(r.plans.some((p) => p.weather?.needsB) ? [messageButton('☔ B計畫', 'B計畫')] : []),
   messageButton('🩺 健檢', '健檢'),
+  // 出發前一晚順手存一份文字，山上沒訊號也翻得到（offline.ts）
+  messageButton('📴 離線行程', `離線行程 ${Number(r.date.slice(5, 7))}/${Number(r.date.slice(8, 10))}`),
 ];
 
 /** 手動打「出發前檢查」：先看明天，明天沒排就看最近的週末；結果存起來（網頁行程看得到），只回給傳訊息的人 */
@@ -981,6 +984,20 @@ async function onText(
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'night_check') await replyNightCheck(db, replyToken, actor);
   if (parsed.type === 'vote') await replyVote(db, replyToken, actor);
+  if (parsed.type === 'tripnext') {
+    try {
+      const res = await tripNextReply(db, today);
+      await reply(replyToken, res.text, [
+        ...res.arrive.map((a) => button(`🏁 到了 ${a.name}`, { s: 'wish', a: 'done', id: a.placeId })),
+        messageButton('📴 離線行程', '離線行程'),
+      ]);
+    } catch (err) {
+      console.error('[line-webhook] 下一站失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '今天的行程暫時讀不到，等一下再傳一次「下一站」');
+    }
+    return;
+  }
+  if (parsed.type === 'offline') await replyReadOnly(replyToken, '離線行程', () => offlineReply(db, parsed.date, today), [messageButton('🌙 出發前檢查', '出發前檢查')]);
   if (parsed.type === 'checkup') await replyReadOnly(replyToken, '行程健檢', () => checkupReply(db, parsed.date, today), [messageButton('☔ B計畫', 'B計畫')]);
   if (parsed.type === 'recall') await replyReadOnly(replyToken, '回憶', () => recallPlace(db, parsed.q), [messageButton('📔 一年前的今天', '一年前的今天')]);
   if (parsed.type === 'year_ago') await replyReadOnly(replyToken, '一年前的今天', () => recallYearAgo(db, today));
@@ -1093,7 +1110,10 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     return;
   }
   if (isWishStep(data)) {
-    await replyWish(replyToken, await runWish(dbFor(actor), passphrase(), actor, data, todayInTaipei()));
+    const res = await runWish(dbFor(actor), passphrase(), actor, data, todayInTaipei());
+    // 打完卡（包括旅途中「🏁 到了」）順手給「下一站」，出遊中不用再打字
+    const tail = data.a === 'done' ? [messageButton('🎒 下一站', '下一站')] : [];
+    await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), ...tail]);
     return;
   }
   if (isEventStep(data)) {

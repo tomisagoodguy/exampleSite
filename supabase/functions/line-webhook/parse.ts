@@ -57,6 +57,8 @@ export type Parsed =
   | { type: 'day_plan'; req: DayRequest }
   | { type: 'route'; names: string[] }
   | { type: 'checkup'; date: string | null }
+  | { type: 'offline'; date: string | null }
+  | { type: 'tripnext' }
   | { type: 'recall'; q: string }
   | { type: 'year_ago' }
   | { type: 'travel_news' }
@@ -226,6 +228,16 @@ const COMMANDS: Record<string, Parsed> = {
   來投票: { type: 'vote' },
   週末投票: { type: 'vote' },
   這週末投票: { type: 'vote' },
+  // 📴 離線行程（offline.ts）：今天起第一個有計畫的日子寫成一則文字，留在聊天室沒訊號也看得到
+  // 🎒 出遊當天：今天走到哪、下一站（網頁旅途中首頁同一套）
+  下一站: { type: 'tripnext' },
+  今天行程: { type: 'tripnext' },
+  今天走到哪: { type: 'tripnext' },
+  走到哪: { type: 'tripnext' },
+  離線行程: { type: 'offline', date: null },
+  離線看行程: { type: 'offline', date: null },
+  存行程: { type: 'offline', date: null },
+  行程文字: { type: 'offline', date: null },
   健檢: { type: 'checkup', date: null },
   行程健檢: { type: 'checkup', date: null },
   檢查行程: { type: 'checkup', date: null },
@@ -427,6 +439,12 @@ export function parseWish(trimmed: string): Parsed | null {
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 「離線行程 明天」「存行程 12/20」
+  const offline = /^(?:離線行程|存行程)\s*(.+)$/.exec(trimmed);
+  if (offline) {
+    const date = futureDate(offline[1], today);
+    if (date) return { type: 'offline', date };
+  }
   // 「健檢 12/20」「行程健檢 週六」；日期看不懂就不當健檢
   const checkup = /^(?:行程)?健檢\s*(.+)$/.exec(trimmed);
   if (checkup) {

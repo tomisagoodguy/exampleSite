@@ -63,6 +63,16 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import {
+  OFFLINE_WAIT_MS,
+  clearOfflineSnapshot,
+  loadOfflineSnapshot,
+  registerOfflineWorker,
+  renderOfflineCard,
+  renderTripDay,
+  saveOfflineSnapshot,
+  showOfflineView,
+} from './offline';
 import { rankGuides, type TasteBundle } from './pairtaste';
 import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
 import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
@@ -278,20 +288,35 @@ class DatingMapApp {
   private async init() {
     this.identity = getStoredIdentity();
     this.updateIdentityBadge();
+    registerOfflineWorker();
 
-    await this.unlock();
+    // 📴 沒訊號（或訊號弱到連不上）而手機裡有存離線版：直接開離線版，不卡在密碼與讀資料
+    const offline = loadOfflineSnapshot();
+    if (offline && getStoredPassphrase() && navigator.onLine === false) {
+      showOfflineView(offline, { preview: false });
+      return;
+    }
+    if ((await this.unlock(offline != null)) === 'offline' && offline) {
+      showOfflineView(offline, { preview: false });
+      return;
+    }
     await this.loadCategories();
 
     try {
       this.allPlaces = await fetchPlaces();
     } catch (err) {
       console.error('讀取破關地圖資料失敗', err);
+      if (offline) {
+        showOfflineView(offline, { preview: false });
+        return;
+      }
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
     await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
 
     this.renderAll();
+    this.saveOffline();
     this.setupFab();
     this.setupIdentityBadge();
     this.setupCategoryManager();
@@ -311,10 +336,14 @@ class DatingMapApp {
     setupPhotoViewer();
   }
 
-  /** 進站先驗密碼（記在 localStorage，驗過一次之後自動帶入）；沒通過就停在鎖定畫面，不讀任何資料 */
-  private async unlock(): Promise<void> {
+  /**
+   * 進站先驗密碼（記在 localStorage，驗過一次之後自動帶入）；沒通過就停在鎖定畫面，不讀任何資料。
+   * canOffline＝手機裡有離線版：記住的密碼連不上（或 OFFLINE_WAIT_MS 內沒回應）就回 'offline'，改開離線版
+   */
+  private async unlock(canOffline = false): Promise<'ok' | 'offline'> {
     let pw = getStoredPassphrase();
     let errorMsg: string | undefined;
+    let first = true;
 
     for (;;) {
       if (!pw) {
@@ -326,16 +355,27 @@ class DatingMapApp {
         }
       }
 
+      const offlineAllowed = canOffline && first;
+      first = false;
       try {
-        if (await verifyPassphrase(pw)) {
+        const verify = verifyPassphrase(pw);
+        const ok = offlineAllowed
+          ? await Promise.race([
+              verify,
+              new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('驗證密碼逾時')), OFFLINE_WAIT_MS)),
+            ])
+          : await verify;
+        if (ok) {
           storePassphrase(pw);
           setReadPassphrase(pw);
-          return;
+          return 'ok';
         }
         clearStoredPassphrase();
+        clearOfflineSnapshot();
         errorMsg = '密碼錯誤，請再試一次';
       } catch (err) {
         console.error('驗證密碼失敗', err);
+        if (offlineAllowed) return 'offline';
         errorMsg = '連線失敗，請稍後再試';
       }
       pw = null;
@@ -739,6 +779,9 @@ class DatingMapApp {
       onShare: (p) => this.sharePlace(p),
       onBulkReset: (places, scope) => this.bulkReset(places, scope),
     });
+    const snap = loadOfflineSnapshot();
+    renderOfflineCard(snap);
+    this.renderTripDay(snap);
     this.renderRainPlan();
     this.renderPlanCheck();
     this.syncGuideTaste();
@@ -2234,6 +2277,46 @@ class DatingMapApp {
     }
     await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
     this.renderAll();
+    this.saveOffline();
+  }
+
+  /** 📴 用剛讀到的地點與懶人包重存離線版（今天起 7 天），存好後更新 🧭 行程最上面那一行 */
+  private saveOffline() {
+    // 地點或懶人包沒讀到（連線斷斷續續）就不存，留著上一份完整的
+    if (!this.allPlaces.length || !this.guides.length) return;
+    void saveOfflineSnapshot(this.allPlaces, this.guides).then((snap) => {
+      if (!snap) return;
+      renderOfflineCard(snap);
+      this.renderTripDay(snap);
+    });
+  }
+
+  /** 🎒 旅途中首頁；「🏁 到了」走跟卡片「去過了」同一個打卡流程（寫心得、日期是今天） */
+  private renderTripDay(snap: ReturnType<typeof loadOfflineSnapshot>) {
+    // 存的那份可能比畫面舊（剛打完卡、還沒重存完）：今天哪些打過卡以剛讀到的地點為準
+    const today = todayTaipei();
+    const byId = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const doneToday = (id: number | null, fallback: boolean) => {
+      const p = id != null ? byId.get(id) : undefined;
+      return p ? p.status === 'done' && p.visit_date === today : fallback;
+    };
+    const live = snap && {
+      ...snap,
+      days: snap.days.map((d) =>
+        d.date !== today
+          ? d
+          : {
+              ...d,
+              places: d.places.map((p) => ({ ...p, done: doneToday(p.id, p.done) })),
+              guides: d.guides.map((g) => ({ ...g, stops: g.stops.map((st) => ({ ...st, done: doneToday(st.placeId, st.done) })) })),
+            }
+      ),
+    };
+    renderTripDay(live, (placeId) => {
+      const place = this.allPlaces.find((p) => p.id === placeId);
+      if (place) void this.markDone(place, todayTaipei());
+      else showToast('找不到這個地點，重新整理再試試');
+    });
   }
 }
 

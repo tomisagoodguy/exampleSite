@@ -268,6 +268,24 @@ export async function fetchSavedGuides(): Promise<{ byGuide: Map<number, Set<str
   return { byGuide, rows };
 }
 
+/** 📴 離線版要存的那幾天的出遊紀錄（👍 就去這條、推薦過的）與被「換一個」換掉的紀錄 id，跟 LINE offline.ts 同樣兩次查詢 */
+export async function fetchOutingLogsRange(
+  from: string,
+  to: string
+): Promise<{ logs: { id: number; guide_id: number; target_date: string }[]; replacedIds: number[] }> {
+  const { data, error } = await supabase
+    .from('dating_map_outing_log')
+    .select('id,guide_id,target_date')
+    .gte('target_date', from)
+    .lte('target_date', to);
+  if (error) throw error;
+  const logs = (data ?? []) as { id: number; guide_id: number; target_date: string }[];
+  if (!logs.length) return { logs, replacedIds: [] };
+  const replaced = await supabase.from('dating_map_outing_log').select('replaced_log_id').in('replaced_log_id', logs.map((l) => l.id));
+  if (replaced.error) throw replaced.error;
+  return { logs, replacedIds: (replaced.data ?? []).map((r: { replaced_log_id: number }) => r.replaced_log_id) };
+}
+
 /** LINE bot 的網址（舊專案）；網頁按完喜歡／收藏請它檢查「你們都想去」並推 LINE */
 const LINE_WEBHOOK_URL = 'https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook';
 
