@@ -23,7 +23,7 @@ as $$
     and not (extract(dow from x.t) in (4, 5, 6) and extract(hour from x.t) >= 8 and extract(hour from x.t) < 13);
 $$;
 
--- 排程開頭呼叫：action 是「略過」才略過，其他一律照跑。只有 13:10–13:40 的補跑、而且今天已試滿 10 篇才略過
+-- 排程開頭呼叫：action 是「略過」才略過，其他一律照跑。只有 13:10–13:40 的補跑、而且今天已試滿 20 篇才略過
 create or replace function public.dating_map_guide_collect_gate(p_now timestamptz default now())
 returns table(started_at timestamptz, tried integer, action text)
 language sql
@@ -34,7 +34,7 @@ as $$
     p_now,
     n.tried,
     case
-      when n.tried >= 10
+      when n.tried >= 20
         and (p_now at time zone 'Asia/Taipei')::time between time '13:10' and time '13:40'
       then '略過'
       else '要跑'
@@ -60,9 +60,9 @@ begin
   return query
   insert into public.dating_map_job_runs as r (job, ok, detail)
   values
-    ('guide-collect', v_tried >= 10,
-      case when v_tried >= 10 then format('今天試了 %s 篇', v_tried)
-           else format('今天只試了 %s 篇，不到 10 篇：可能沒跑、提早停，或用量用完', v_tried) end),
+    ('guide-collect', v_tried >= 20,
+      case when v_tried >= 20 then format('今天試了 %s 篇', v_tried)
+           else format('今天只試了 %s 篇，不到 20 篇：可能沒跑、提早停，或用量用完', v_tried) end),
     ('guide-collect-empty', v_accepted > 0,
       case when v_accepted > 0 then format('最近 3 天收了 %s 篇', v_accepted)
            else '連續 3 天收 0 條：規則可能太嚴，或來源不夠' end)

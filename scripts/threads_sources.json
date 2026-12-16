@@ -1,14 +1,15 @@
 {
-  "_說明": "scripts/threads_scrape.py 的抓取清單。量刻意開小（每次最多 6 個關鍵字、5 個帳號），每頁之間隨機等 15–30 秒，避免被 Threads 擋。accounts 填帳號名稱（不含 @）。keywords 不能有空格：未登入時「台北 一日遊」會回 No results，要寫成「台北一日遊」。",
+  "_說明": "scripts/threads_scrape.py 的抓取清單。量刻意開小（關鍵字＋帳號合計維持 6 頁，要加就先拿掉一個），每頁之間隨機等 15–30 秒，避免被 Threads 擋。accounts 填帳號名稱（不含 @）。keywords 不能有空格：未登入時「台北 一日遊」會回 No results，要寫成「台北一日遊」。",
   "keywords": [
     "台北一日遊",
     "台北散步",
-    "新北景點",
-    "基隆一日遊",
-    "台北約會",
-    "宜蘭一日遊"
+    "基隆一日遊"
   ],
-  "accounts": [],
+  "accounts": [
+    "chocoscurrychef",
+    "spirit_yuki",
+    "yialn_helper"
+  ],
   "account_must_match": [
     "一日遊",
     "半日",
