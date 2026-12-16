@@ -263,6 +263,8 @@ class DatingMapApp {
   /** 🏮 點亮台灣的手動章；表還沒建時是空陣列 */
   private countyStamps: CountyStamp[] = [];
   private lightPending = false;
+  /** ?tab=explore 連進來：等級卡第一次畫出來時展開並捲過去，只做一次 */
+  private exploreFocus = false;
   /** 切換分頁（setupTabBar 設定），給點亮台灣「看這裡的懶人包」跳去懶人包分頁 */
   private gotoTab: (tab: string) => void = () => {};
   private trips: Trip[] = [];
@@ -616,9 +618,10 @@ class DatingMapApp {
 
     this.gotoTab = setActive;
 
-    // LINE 的「帳本」按鈕帶 ?tab=ledger 直接開公帳
-    const openLedger = new URLSearchParams(location.search).get('tab') === 'ledger';
-    setActive(openLedger ? 'ledger' : this.defaultTab());
+    // LINE 的「帳本」按鈕帶 ?tab=ledger 直接開公帳；「探索」卡片的「看雷達圖」帶 ?tab=explore 開成就分頁並展開等級卡
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (tab === 'explore') this.exploreFocus = true;
+    setActive(tab === 'ledger' ? 'ledger' : tab === 'explore' ? 'achievements' : this.defaultTab());
   }
 
   /** 開場停在第一個有內容的分頁，不要讓第一眼看到空白的「提案中」 */
@@ -835,6 +838,7 @@ class DatingMapApp {
       lightModule ? lightModule.litCount(lightModule.computeLights(this.lightInput())) : null
     );
     this.renderLightPanel();
+    this.renderExplorePanel();
     renderTrips(
       this.trips,
       this.filterTrips(),
@@ -891,6 +895,26 @@ class DatingMapApp {
       onUnstamp: (key) => this.unstampCounty(key),
       onShowGuides: (county) => this.showGuidesIn(county),
     });
+  }
+
+  /** 📊 探索雷達與等級卡：跟點亮台灣同一個分包（縣市與離島要用它的證據），沒載完先不畫 */
+  private renderExplorePanel() {
+    const mount = document.getElementById('adv-explore-mount');
+    if (!mount || !lightModule) return;
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const input = this.lightInput();
+    const lights = lightModule.computeLights(input);
+    lightModule.renderExplore(
+      mount,
+      {
+        doneCategories: this.allPlaces.filter((p) => p.status === 'done').map((p) => p.category),
+        lit: lightModule.litKeys(lights),
+        achievementsUnlocked: this.achievements.filter((a) => achievementUnlock(a, placeById) !== null).length,
+        achievementsTotal: this.achievements.length,
+      },
+      { focus: this.exploreFocus }
+    );
+    this.exploreFocus = false;
   }
 
   private async loadCountyStamps() {

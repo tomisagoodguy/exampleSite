@@ -22,7 +22,7 @@ const PAGE = 1000;
 // ───────────────────────── 讀資料（只讀） ─────────────────────────
 
 type AreaRef = { area: string | null } | null;
-interface PlaceRow { area: string | null }
+interface PlaceRow { area: string | null; category: string | null }
 interface TripRow { slug: string; date_text: string | null; area_prefix: string | null }
 interface LedgerRow { spent_on: string; trip_slug: string | null; place: AreaRef }
 interface AchievementRow { done_date: string | null; links: { place: { area: string | null; status: string } | null }[] | null }
@@ -67,9 +67,20 @@ export interface LightUpView {
 
 export const displayName = (key: string) => COUNTY_INFO[key]?.short ?? key;
 
-export async function lightUpView(db: SupabaseClient, today: string): Promise<LightUpView> {
-  const [places, trips, ledger, achievements, stamps, guides] = await Promise.all([
-    pages<PlaceRow>((from, to) => db.from('dating_map_places').select('area').eq('status', 'done').order('id').range(from, to)),
+/** 點亮的證據與結果；📊 探索雷達（explore.ts）也用這份，不必再讀一次 */
+export interface LightEvidence {
+  lit: Set<string>;
+  /** 去過的地點 */
+  places: PlaceRow[];
+  /** 全部成就數、已解鎖幾個（解鎖＝手動解鎖，或任一連結地點已去過，同網頁 achievementUnlock） */
+  achievementsTotal: number;
+  achievementsUnlocked: number;
+}
+
+/** 讀五種證據算出點亮的縣市與離島徽章（只讀） */
+export async function lightEvidence(db: SupabaseClient, today: string): Promise<LightEvidence> {
+  const [places, trips, ledger, achievements, stamps] = await Promise.all([
+    pages<PlaceRow>((from, to) => db.from('dating_map_places').select('area,category').eq('status', 'done').order('id').range(from, to)),
     db.from('dating_map_docs').select('slug,date_text,area_prefix').then(({ data, error }) => {
       if (error) throw new Error(error.message);
       return (data ?? []) as TripRow[];
@@ -93,14 +104,6 @@ export async function lightUpView(db: SupabaseClient, today: string): Promise<Li
       if (error) console.warn('[line-webhook] 讀不到手動章，先當作沒有', error.message);
       return ((error ? [] : data) ?? []) as StampRow[];
     }),
-    db.from('dating_map_guides')
-      .select('id,title,trip_key,seasons,sort_order,stops:dating_map_guide_stops(seq,place:dating_map_places(area))')
-      .order('sort_order', { ascending: true, nullsFirst: false })
-      .order('id')
-      .then(({ data, error }) => {
-        if (error) throw new Error(error.message);
-        return (data ?? []) as unknown as GuideRow[];
-      }),
   ]);
 
   const lit = new Set<string>();
@@ -121,14 +124,32 @@ export async function lightUpView(db: SupabaseClient, today: string): Promise<Li
     if (!start || e.spent_on >= start) light(tripArea.get(e.trip_slug));
   });
   // 成就解鎖＝手動解鎖，或任一連結地點已去過（同網頁 achievementUnlock）
+  let achievementsUnlocked = 0;
   achievements.forEach((a) => {
     const links = (a.links ?? []).map((l) => l.place).filter((p): p is { area: string | null; status: string } => !!p);
-    if (a.done_date || links.some((p) => p.status === 'done')) links.forEach((p) => light(p.area));
+    if (!a.done_date && !links.some((p) => p.status === 'done')) return;
+    achievementsUnlocked += 1;
+    links.forEach((p) => light(p.area));
   });
   stamps.forEach((s) => lit.add(normArea(s.county)));
   ISLAND_BADGES.forEach((b) => {
     if (lit.has(b.key)) lit.add(b.parent);
   });
+  return { lit, places, achievementsTotal: achievements.length, achievementsUnlocked };
+}
+
+export async function lightUpView(db: SupabaseClient, today: string): Promise<LightUpView> {
+  const [{ lit }, guides] = await Promise.all([
+    lightEvidence(db, today),
+    db.from('dating_map_guides')
+      .select('id,title,trip_key,seasons,sort_order,stops:dating_map_guide_stops(seq,place:dating_map_places(area))')
+      .order('sort_order', { ascending: true, nullsFirst: false })
+      .order('id')
+      .then(({ data, error }) => {
+        if (error) throw new Error(error.message);
+        return (data ?? []) as unknown as GuideRow[];
+      }),
+  ]);
 
   const litCounties = COUNTY_KEYS.filter((k) => lit.has(k));
   const rows = guides.map((g) => ({ id: g.id, title: g.title, trip_key: g.trip_key, seasons: g.seasons, areas: (g.stops ?? []).map((s) => s.place?.area) }));

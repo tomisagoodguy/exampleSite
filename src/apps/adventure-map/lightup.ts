@@ -170,6 +170,14 @@ export function litCount(lights: Map<string, CountyLight>): number {
   return COUNTY_KEYS.filter((k) => isLit(lights.get(k))).length;
 }
 
+/** 點亮的鍵（縣市＋離島徽章），📊 探索雷達用 */
+export function litKeys(lights: Map<string, CountyLight>): Set<string> {
+  return new Set([...lights.values()].filter(isLit).map((l) => l.key));
+}
+
+// 📊 探索雷達與等級卡跟這支一起載入（縣市與離島要用上面的證據）
+export { renderExplore } from './explore';
+
 // ───────────────────────── 下一塊拼圖 ─────────────────────────
 
 export interface PuzzleSuggestion {
