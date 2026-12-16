@@ -46,6 +46,7 @@ export type Parsed =
   | { type: 'events'; step: EventStep }
   | { type: 'wish_list' }
   | { type: 'light_up' }
+  | { type: 'explore' }
   | { type: 'transit' }
   | { type: 'food_lists' }
   | { type: 'wish'; a: WishAction; q: string }
@@ -211,6 +212,15 @@ const COMMANDS: Record<string, Parsed> = {
   還沒去過哪裡: { type: 'light_up' },
   '還沒去過哪?': { type: 'light_up' },
   '還沒去過哪？': { type: 'light_up' },
+  // 📊 探索雷達與等級卡（explore.ts）
+  探索: { type: 'explore' },
+  探索等級: { type: 'explore' },
+  探索雷達: { type: 'explore' },
+  雷達圖: { type: 'explore' },
+  等級卡: { type: 'explore' },
+  我們幾級: { type: 'explore' },
+  '我們幾級?': { type: 'explore' },
+  '我們幾級？': { type: 'explore' },
   // ☔ 雨天 B 計畫：當場檢查明天排好的出遊（rain.ts）
   明天會下雨嗎: { type: 'rain_check' },
   '明天會下雨嗎?': { type: 'rain_check' },

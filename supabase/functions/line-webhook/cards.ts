@@ -27,6 +27,8 @@ import {
   type SuggestWhen,
 } from './suggest.ts';
 import type { LightUpView } from './lightup.ts';
+import { axisCountText, axisPercent, nextStepText, POINTS_RULE_TEXT, type ExploreResult } from './explore-rules.ts';
+import { SITE_URL } from './richmenu.ts';
 import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 
@@ -1076,6 +1078,53 @@ export function lightUpMessage(view: LightUpView): Message {
     type: 'flex',
     altText: clip(`🏮 點亮台灣 ${count}／${total}${next ? `，下一塊拼圖：${next.name}` : ''}`, ALT_MAX),
     contents: bubble(body, buttons.length ? buttons : [sayButton('🗺️ 去哪玩', '去哪玩', C.yellow)], 'mega'),
+  };
+}
+
+// ───────────────────────── 📊 探索雷達與等級卡 ─────────────────────────
+
+/** 網頁的雷達圖：成就分頁，?tab=explore 直接打開並捲到等級卡 */
+export const EXPLORE_WEB_URL = `${SITE_URL}?tab=explore`;
+
+/** 進度條：底色＋填色，寬度至少 4% 才看得到 */
+function meter(pct: number, color: string, margin = 'none'): Flex {
+  const width = pct > 0 ? Math.max(4, Math.min(100, pct)) : 0;
+  return column(width ? [column([{ type: 'filler' }], { width: `${width}%`, height: '8px', backgroundColor: color, cornerRadius: 'md' })] : [{ type: 'filler' }], {
+    backgroundColor: C.line,
+    cornerRadius: 'md',
+    height: '8px',
+    margin,
+  });
+}
+
+/**
+ * 「探索」：等級、風格、10 類探索度（同網頁雷達圖的數字，LINE 卡片不能畫雷達，用長條）、最快補強。
+ * 按鈕開網頁看雷達圖、存成分享圖
+ */
+export function exploreMessage(r: ExploreResult): Message {
+  const rows = r.axes.map((a) =>
+    row([
+      text(`${a.emoji} ${a.label}`, { flex: 5, size: 'xs', wrap: false, adjustMode: 'shrink-to-fit' }),
+      column([meter(axisPercent(a), C.lantern)], { flex: 5, justifyContent: 'center' }),
+      text(axisCountText(a), { flex: 3, size: 'xxs', color: C.soft, align: 'end', wrap: false }),
+    ], { spacing: 'sm', margin: 'sm', alignItems: 'center' })
+  );
+  const body: Flex[] = [
+    text('📊 我們的探索等級', { weight: 'bold', size: 'sm', color: C.soft }),
+    text(`Lv${r.level} ${r.title}`, { weight: 'bold', size: 'xl', margin: 'sm' }),
+    text(r.style ? `風格：${r.style}` : '還沒有足跡，第一站要去哪？', { color: C.coral, margin: 'xs' }),
+    meter(Math.round(r.levelProgress * 100), C.lantern, 'md'),
+    text(r.next ? `${r.points} 點，再 ${r.next.need} 點升 Lv${r.next.level}「${r.next.title}」` : `${r.points} 點，已經是最高等級`, { size: 'xs', color: C.soft, margin: 'sm' }),
+    line,
+    text('10 類探索度', { weight: 'bold', size: 'sm', margin: 'lg' }),
+    ...rows,
+    note(`🧭 最快補強：${r.weakest.emoji} ${r.weakest.tip}`, C.green),
+    text(`點數：${POINTS_RULE_TEXT}。探索度＝√(數量÷滿分)`, { size: 'xxs', color: C.soft, margin: 'md' }),
+  ];
+  return {
+    type: 'flex',
+    altText: clip(`📊 探索等級 Lv${r.level} ${r.title}，${r.points} 點。${nextStepText(r)}`, ALT_MAX),
+    contents: bubble(body, [uriButton('📊 看雷達圖・存成圖', EXPLORE_WEB_URL, C.yellow), sayButton('🏮 點亮台灣', '點亮', C.sky)], 'mega'),
   };
 }
 

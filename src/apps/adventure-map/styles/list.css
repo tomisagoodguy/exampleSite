@@ -5536,3 +5536,155 @@ body.adv-offline-open {
   font-size: 0.8rem;
   cursor: pointer;
 }
+
+/* ─── 📊 探索雷達與等級卡（explore.ts）：成就分頁最上面，收合時一行看等級 ─── */
+.adv-explore-mount[hidden] {
+  display: none;
+}
+
+.adv-explore {
+  margin-bottom: 12px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r, 14px);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+}
+
+.adv-explore > summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.adv-explore > summary::-webkit-details-marker {
+  display: none;
+}
+
+.adv-explore-lv {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--adv-lantern);
+  color: #3E3A39;
+  font-weight: 800;
+}
+
+.adv-explore-title {
+  font-weight: 800;
+  font-size: 1.05rem;
+}
+
+.adv-explore-sub {
+  color: var(--adv-muted);
+  font-size: 0.88rem;
+}
+
+.adv-explore-toggle {
+  margin-left: auto;
+}
+
+.adv-explore-body {
+  padding: 0 14px 14px;
+}
+
+.adv-explore-progress span {
+  background: var(--adv-lantern);
+}
+
+.adv-explore-next,
+.adv-explore-rule {
+  margin: 4px 0 10px;
+  font-size: 0.9rem;
+}
+
+.adv-explore-rule {
+  color: var(--adv-muted);
+  font-size: 0.8rem;
+}
+
+.adv-explore-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 20px;
+  align-items: center;
+}
+
+@media (min-width: 720px) {
+  .adv-explore-grid { grid-template-columns: minmax(0, 360px) minmax(0, 1fr); }
+}
+
+.adv-explore-radar {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+  display: block;
+  overflow: visible;
+}
+
+.adv-explore-ring {
+  fill: none;
+  stroke: var(--adv-line);
+  stroke-width: 1;
+}
+
+.adv-explore-shape {
+  fill: var(--adv-lantern);
+  fill-opacity: 0.35;
+  stroke: var(--adv-lantern);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+.adv-explore-dot {
+  fill: var(--adv-lantern);
+}
+
+.adv-explore-label {
+  fill: var(--adv-ink);
+  font-size: 11px;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.adv-explore-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.adv-explore-rows li {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr) 4em;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+}
+
+.adv-explore-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--adv-soft);
+  overflow: hidden;
+}
+
+.adv-explore-bar span {
+  display: block;
+  height: 100%;
+  background: var(--adv-lantern);
+}
+
+.adv-explore-row-count {
+  text-align: right;
+  color: var(--adv-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.adv-explore-actions {
+  display: flex;
+  justify-content: flex-end;
+}

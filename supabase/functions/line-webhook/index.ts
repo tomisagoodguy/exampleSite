@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, dailyMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, voteMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, dailyMessage, exploreMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, voteMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -38,6 +38,7 @@ import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderS
 import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
+import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
@@ -962,6 +963,16 @@ async function replyLightUp(db: SupabaseClient, replyToken: string, today: strin
   }
 }
 
+/** 「探索」：📊 探索等級與 10 類探索度；只讀，讀失敗回一句話 */
+async function replyExplore(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
+  try {
+    await replyMessage(replyToken, exploreMessage(await exploreView(db, today)), [WISH_LIST_BUTTON]);
+  } catch (err) {
+    console.error('[line-webhook] 探索等級讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '探索等級暫時讀不到，等一下再傳一次「探索」');
+  }
+}
+
 async function onText(
   replyToken: string,
   actor: string,
@@ -981,6 +992,7 @@ async function onText(
   if (parsed.type === 'route') await reply(replyToken, routeText(await planRoute(db, parsed.names, actor, today)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
+  if (parsed.type === 'explore') await replyExplore(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'night_check') await replyNightCheck(db, replyToken, actor);
   if (parsed.type === 'vote') await replyVote(db, replyToken, actor);
