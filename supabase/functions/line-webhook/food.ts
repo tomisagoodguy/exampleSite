@@ -526,12 +526,14 @@ function toRestaurant(
   if (!p.displayName || !p.location) return null;
   const at = { lat: p.location.latitude, lng: p.location.longitude };
   const name = p.displayName.text;
+  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
   const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
+  const googleLists = pickDisplayLists(googleHit?.list_names);
   const listHit = forcedListed ?? matchListed(listed, name, at);
-  // Google 收藏在這附近沒對到，名單店已經連好的收藏清單也算（兩邊顯示一樣）
-  const googleLists = pickDisplayLists(googleHit?.list_names?.length ? googleHit.list_names : listHit?.google_lists);
-  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at)) || listHit?.place_id != null;
   const hours = hoursOn(p, when.date, today);
+  // 名單店在資料庫已經連好破關地圖地點和 Google 收藏：這附近沒對到時也算，兩邊顯示一樣
+  const linkedInMap = inDatingMap || listHit?.place_id != null;
+  const linkedLists = googleLists.length ? googleLists : pickDisplayLists(listHit?.google_lists);
   return {
     name,
     type: p.primaryTypeDisplayName?.text ?? null,
@@ -541,9 +543,9 @@ function toRestaurant(
     km: km(origin, at.lat, at.lng),
     hours,
     fit: openFit(hours, when),
-    saved: inDatingMap || googleLists.length > 0,
-    inDatingMap,
-    googleLists,
+    saved: linkedInMap || linkedLists.length > 0,
+    inDatingMap: linkedInMap,
+    googleLists: linkedLists,
     listBadges: listHit?.badges ?? [],
     listRank: listHit?.rank ?? 0,
     url: placeUrl(name, p.id),
