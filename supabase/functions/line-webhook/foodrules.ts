@@ -206,6 +206,25 @@ export const LIST_ORDER: ListKey[] = ['michelin', 'bib', 'bowl500', 'plate500', 
 
 export const isListKey = (v: unknown): v is ListKey => typeof v === 'string' && hasKey(LISTS, v);
 
+/**
+ * 「🏅 專家說好吃的」：六份名單一起看，不用先挑哪一份。
+ * 按鈕、待定位意圖、網頁都用 'expert' 這個代號，名單本身還是上面六份
+ */
+export type ListPick = ListKey | 'expert';
+
+export const EXPERT = { label: '🏅 專家說好吃的', short: '專家推薦' } as const;
+
+export const isListPick = (v: unknown): v is ListPick => v === 'expert' || isListKey(v);
+
+/** 名單的顯示名稱與整理頁；專家推薦是六份合起來，沒有單一整理頁 */
+export function listInfo(l: ListPick): { label: string; short: string; url: string | null } {
+  return l === 'expert' ? { ...EXPERT, url: null } : LISTS[l];
+}
+
+/** 一般找吃的結果下面「附近也有專家名單店」的範圍與家數 */
+export const NEAR_LIST_KM = 1;
+export const NEAR_LIST_MAX = 3;
+
 /** 名單店沒有 Google 地點代碼時的連結：用店名＋地址查 */
 export const shopSearchUrl = (name: string, address?: string | null): string =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${name} ${address ?? ''}`.trim())}`;

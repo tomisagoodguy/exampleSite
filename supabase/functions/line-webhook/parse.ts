@@ -1,6 +1,6 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
 import type { FoodKind, PriceTier } from './food.ts';
-import type { ListKey, Meal } from './foodrules.ts';
+import type { ListPick, Meal } from './foodrules.ts';
 import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
@@ -33,7 +33,7 @@ export type Parsed =
   | { type: 'month' }
   | { type: 'balance' }
   | { type: 'food_ask'; meal?: Meal }
-  | { type: 'food_list'; list: ListKey }
+  | { type: 'food_list'; list: ListPick }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
   | { type: 'food_blind'; kind?: FoodKind; price?: PriceTier; meal?: Meal }
   | { type: 'mid_ask'; price?: PriceTier }
@@ -87,7 +87,7 @@ function mealCommands(): Record<string, Parsed> {
 }
 
 /** 直接點名單：「米其林」「附近必比登」「500碗」 */
-const LIST_WORDS: Record<string, ListKey> = {
+const LIST_WORDS: Record<string, ListPick> = {
   米其林: 'michelin',
   米其林餐廳: 'michelin',
   必比登: 'bib',
@@ -97,6 +97,11 @@ const LIST_WORDS: Record<string, ListKey> = {
   黃仁勳: 'jensen',
   黃仁勳吃過: 'jensen',
   黃仁勳美食: 'jensen',
+  // 六份名單一起看
+  專家推薦: 'expert',
+  專家說好吃的: 'expert',
+  專家名單: 'expert',
+  名單推薦: 'expert',
 };
 
 function listCommands(): Record<string, Parsed> {

@@ -325,8 +325,11 @@ export interface WebFoodReply {
   when: string;
   meal: string | null;
   label: string;
-  list: { key: string; label: string; url: string } | null;
+  /** 專家推薦（六份一起）沒有單一整理頁，url 是 null */
+  list: { key: string; label: string; url: string | null } | null;
   items: WebFoodItem[];
+  /** 附近 1 公里內、上面沒列到的專家名單店；舊版 LINE bot 沒有這個欄位 */
+  nearListed?: { name: string; badge: string; km: number; hours: string | null; url: string }[];
   next: number;
   total: number;
   notice: string | null;

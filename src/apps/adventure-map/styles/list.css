@@ -5170,6 +5170,20 @@ button.adv-ach-place small {
   color: var(--adv-muted);
 }
 
+/* 「只看一份名單」平常收起來，「🏅 專家說好吃的」是六份一起 */
+.adv-ff-onelist {
+  margin-top: 4px;
+}
+
+.adv-ff-onelist summary {
+  cursor: pointer;
+  margin: 0 0 6px;
+}
+
+.adv-ff-near .adv-ff-item {
+  border-style: dashed;
+}
+
 .adv-ff-sources a,
 .adv-ff-listlink a {
   color: var(--adv-ink);
