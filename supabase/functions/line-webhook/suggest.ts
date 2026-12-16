@@ -6,6 +6,7 @@ import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideDay } from './tripplan-core.ts';
+import { guideHasNope, isNoped } from './reactions.ts';
 import {
   contextWeights,
   dateContext,
@@ -245,6 +246,8 @@ export function toCandidates(
     if (tagged.length && !hit.length) return [];
     if (!hit.length && guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
+    // 有人按 👎 的地點：整條路線不推（網頁 💞 適合我們排最後）
+    if (guideHasNope(guide)) return [];
     const candidate = toCandidate(guide, origin);
     if (!candidate) return [];
     if (candidate.doneShare < 1) return [{ ...candidate, occasions: hit }];
@@ -324,7 +327,7 @@ export function buildMultiTrips(guides: GuideRow[]): RawMultiTrip[] {
     });
   }
 
-  const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g))));
+  const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g)) || guideHasNope(g)));
   const base = safe.length ? safe : all;
   // 整趟都去過的不再推；全部都去過才留著，至少有東西可看
   const fresh = base.filter((t) => !t.allDone);
@@ -553,7 +556,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status,area,visit_date,updated_at))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,reactions,status,area,visit_date,updated_at))';
 
 export async function fetchGuides(
   db: SupabaseClient,
@@ -580,7 +583,7 @@ async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, h
   const { lat, lng } = c.spot;
   const { data, error } = await db
     .from('dating_map_places')
-    .select('id,name,category,lat,lng,is_indoor,liked_by,status')
+    .select('id,name,category,lat,lng,is_indoor,liked_by,reactions,status')
     .eq('is_indoor', true)
     .neq('status', 'done')
     .in('category', ['food', 'cafe', 'museum', 'shop', 'diy'])
@@ -594,7 +597,7 @@ async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, h
   const inGuide = new Set(c.guide.stops.map((s) => s.place?.id));
   const near = ((data ?? []) as Place[])
     .filter(isLocated)
-    .filter((p) => !inGuide.has(p.id))
+    .filter((p) => !inGuide.has(p.id) && !isNoped(p))
     .map((place) => ({ place, km: distanceKm(c.spot, place) }))
     .filter((x) => x.km <= BACKUP_KM)
     .sort((a, b) => a.km - b.km)

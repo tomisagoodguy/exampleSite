@@ -7,6 +7,7 @@ import type { AchievementCategory, LedgerCategory } from './data';
 import type { TasteBundle } from './pairtaste';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
 import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
+import { isNoped, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
 const key = (window as any).DATING_MAP_SUPABASE_KEY as string;
@@ -429,9 +430,17 @@ export interface WebLinkResolved {
   options: WebLinkOption[];
 }
 
+/** 📋 貼文字拆出來的名稱；existing 是網站上已經有的同名地點 */
+export interface WebPasteItem {
+  name: string;
+  existing: { id: number; name: string; status: string } | null;
+}
+
 /** 🔗 貼連結收藏：請 LINE bot 用同一套解析（resolve）與存法（save）；失敗丟錯 */
 export async function webLink(passphrase: string, person: string, body: { action: 'resolve'; url: string }): Promise<WebLinkResolved>;
 export async function webLink(passphrase: string, person: string, body: { action: 'save'; pick: WebLinkPick }): Promise<{ text: string; placeId: number | null; created: boolean }>;
+export async function webLink(passphrase: string, person: string, body: { action: 'paste'; text: string }): Promise<{ items: WebPasteItem[] }>;
+export async function webLink(passphrase: string, person: string, body: { action: 'paste-save'; names: string[] }): Promise<{ text: string; lines: string[]; saved: number; nameOnly: number }>;
 export async function webLink(passphrase: string, person: string, body: unknown): Promise<any> {
   const headers = new Headers({ 'Content-Type': 'application/json' });
   headers.set('x-dating-map-pass', passphrase);
@@ -456,14 +465,15 @@ export async function fetchNearbyData(foodBox: Box, placeBox: Box): Promise<{ li
       .limit(300),
     supabase
       .from('dating_map_places')
-      .select('id,name,category,lat,lng,status,liked_by')
+      .select('id,name,category,lat,lng,status,liked_by,reactions')
       .gte('lat', placeBox.south).lte('lat', placeBox.north)
       .gte('lng', placeBox.west).lte('lng', placeBox.east)
       .limit(800),
   ]);
   if (placesRes.error) throw placesRes.error;
   const listed = ((listedRes.data ?? []) as { badges: string[] | null }[]).map((r) => ({ ...r, badges: r.badges ?? [] }));
-  const places = (placesRes.data ?? []) as { id: number; lat: number | null; lng: number | null }[];
+  // 有人按 👎 的不推（跟 LINE nearby-db.ts 一樣）
+  const places = ((placesRes.data ?? []) as { id: number; lat: number | null; lng: number | null; reactions?: unknown }[]).filter((p) => !isNoped(p));
   const byId = new Map(places.map((p) => [p.id, p]));
   const guides = new Map<number, { id: number; title: string; duration: string; stops: { lat: number | null; lng: number | null }[] }>();
   if (places.length) {
@@ -894,6 +904,19 @@ export async function toggleLike(passphrase: string, id: number, identity: Ident
     p_passphrase: passphrase,
     p_id: id,
     p_identity: identity,
+  });
+
+  if (error) throw error;
+  return data as PlaceEntry;
+}
+
+/** 投表情（🔥 超想去／💸 太貴／👎 不要）；同一種再按一次＝取消。跟 LINE「超想去 XX」同一支 RPC */
+export async function setReaction(passphrase: string, id: number, identity: Identity, reaction: Reaction): Promise<PlaceEntry> {
+  const { data, error } = await supabase.rpc('dating_map_set_reaction', {
+    p_passphrase: passphrase,
+    p_id: id,
+    p_identity: identity,
+    p_reaction: reaction,
   });
 
   if (error) throw error;

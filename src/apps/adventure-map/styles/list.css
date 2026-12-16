@@ -125,6 +125,94 @@
   color: var(--adv-on-flat);
 }
 
+/* ─── 表情投票：🔥 超想去、💸 太貴、👎 不要；手機一排三顆，每顆至少 44px 高 ─── */
+.adv-react-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.adv-react-btn {
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.adv-react-btn small {
+  font-size: 0.72rem;
+  opacity: 0.85;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adv-react-btn--on.adv-react-btn--fire {
+  background: var(--adv-coral-l);
+}
+
+.adv-react-btn--on.adv-react-btn--pricey {
+  background: var(--adv-bamboo);
+  color: var(--adv-on-flat);
+}
+
+.adv-react-btn--on.adv-react-btn--nope {
+  background: var(--adv-ink);
+  color: var(--adv-card);
+}
+
+.adv-react-hint {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  color: var(--adv-muted);
+}
+
+.adv-row-react {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.adv-row-detail .adv-react-row {
+  margin-top: 8px;
+}
+
+.adv-tripmap__pop-react {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.adv-tripmap__pop-react button {
+  font: inherit;
+  font-size: 0.8rem;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  cursor: pointer;
+}
+
+.adv-tripmap__pop-react button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 /* 提案卡：定案跟按讚同一列，其餘操作收在右上「⋯」；沒有拖曳把手，⋯ 靠右上角 */
 .adv-like-row .adv-confirm-btn {
   flex-shrink: 0;

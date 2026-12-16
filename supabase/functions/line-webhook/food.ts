@@ -13,6 +13,7 @@ import {
   type GooglePlace,
 } from './hours.ts';
 import { ORIGIN } from './suggest.ts';
+import { isNoped } from './reactions.ts';
 import { boxAround, fetchListed, matchListed, type ListedShop } from './foodlists.ts';
 
 import {
@@ -364,6 +365,8 @@ interface SavedPlaceRow {
   name: string;
   lat: number;
   lng: number;
+  /** 表情投票；有 👎 的店不推 */
+  reactions?: unknown;
 }
 
 interface GoogleSavedRow {
@@ -456,7 +459,7 @@ function box([lat, lng]: [number, number], radius: number) {
 async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
   const { data, error } = await db
     .from('dating_map_places')
-    .select('name,lat,lng')
+    .select('name,lat,lng,reactions')
     .in('category', ['food', 'cafe'])
     .gte('lat', area.south).lte('lat', area.north)
     .gte('lng', area.west).lte('lng', area.east)
@@ -526,7 +529,10 @@ function toRestaurant(
   if (!p.displayName || !p.location) return null;
   const at = { lat: p.location.latitude, lng: p.location.longitude };
   const name = p.displayName.text;
-  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
+  const hits = datingMapSaved.filter((s) => matchesSaved(s, name, at));
+  // 破關地圖上有人按 👎 的店：找吃的、盲抽都不推
+  if (hits.some((s) => isNoped(s))) return null;
+  const inDatingMap = hits.length > 0;
   const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
   const googleLists = pickDisplayLists(googleHit?.list_names);
   const listHit = forcedListed ?? matchListed(listed, name, at);

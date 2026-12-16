@@ -5,6 +5,7 @@ import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
 import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
+import { parseReactionCommand, type Reaction } from './reactions.ts';
 import { parsePickInput } from './pick.ts';
 import { parseDayRequest, parseRouteRequest, type DayRequest } from './dayplan-parse.ts';
 import { futureDate } from './checkup-date.ts';
@@ -51,6 +52,7 @@ export type Parsed =
   | { type: 'transit' }
   | { type: 'food_lists' }
   | { type: 'wish'; a: WishAction; q: string }
+  | { type: 'react'; r: Reaction; q: string }
   | { type: 'rain_check' }
   | { type: 'duel' }
   | { type: 'taste_report'; who: 'baby' | 'self' }
@@ -488,6 +490,9 @@ export function parseText(text: string, today: string): Parsed | null {
   // 在記帳之前比，「想去101」才不會被當成 101 元
   const wish = parseWish(trimmed);
   if (wish) return wish;
+  // 😀 表情投票：「超想去 XX」「太貴 XX」「不要 XX」（reactions.ts）
+  const react = parseReactionCommand(trimmed);
+  if (react && !NOT_A_NAME.test(react.q)) return { type: 'react', r: react.r, q: react.q };
   const midOrBlind = parseMidOrBlindFood(trimmed);
   if (midOrBlind) return midOrBlind;
   const pick = parsePickInput(trimmed);

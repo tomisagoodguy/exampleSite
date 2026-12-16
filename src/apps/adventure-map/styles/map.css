@@ -2093,3 +2093,46 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-lt-badges {
   font-size: 0.85rem;
 }
+
+/* 📋 貼文拆地點：一列一個，整列可點（手機至少 44px 高） */
+.adv-lt-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+.adv-lt-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  cursor: pointer;
+}
+
+.adv-modal .adv-lt-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+}
+
+.adv-lt-check span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.adv-lt-check small {
+  color: var(--adv-ink-soft, inherit);
+}
+
+.adv-lt-paste-save {
+  width: 100%;
+  min-height: 48px;
+}

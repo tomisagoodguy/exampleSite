@@ -121,7 +121,7 @@ export interface SwapResult {
   reset: { id: number; sort_order: number | null }[];
 }
 
-const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,status';
+const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,reactions,status';
 const isOutdoor = (p: Place) => p.is_indoor !== true;
 
 // ───────────────────────── 純邏輯（可單獨測） ─────────────────────────

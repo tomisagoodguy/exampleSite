@@ -6,6 +6,7 @@ import { badgeLine, listedNearStops } from './foodlists.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ACT_RULE, CATEGORY_ACT, hhmm, type Act, type DayRequest } from './dayplan-parse.ts';
 import { getSavedLocation } from './food.ts';
+import { guideHasNope, isNoped } from './reactions.ts';
 import { HoursLookup, spansText } from './hours.ts';
 import { directionsUrl, legMinutes, onTheWay, orderStops, roadKm, routeKm, WALK_KM, type Detour, type LatLng, type RouteStop } from './route.ts';
 import { distanceKm, isWet, ORIGIN, summarizeWeather, type DayWeather } from './suggest.ts';
@@ -438,7 +439,7 @@ async function fetchDayWeather(at: LatLng, date: string): Promise<DayWeather | n
   }
 }
 
-const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,status,area,stale_reason';
+const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,reactions,status,area,stale_reason';
 const GUIDE_COLUMNS = `id,title,duration,occasions,stops:dating_map_guide_stops(seq,label,cost,tip,must_try,place:dating_map_places(${PLACE_COLUMNS}))`;
 const PAGE = 1000;
 
@@ -454,7 +455,8 @@ export async function fetchPlanPlaces(db: SupabaseClient): Promise<PlanPlace[]> 
       .order('id')
       .range(from, from + PAGE - 1);
     if (error) throw error;
-    out.push(...((data ?? []) as PlanPlace[]));
+    // 有人按 👎 的不排進行程
+    out.push(...((data ?? []) as PlanPlace[]).filter((p) => !isNoped(p)));
     if (!data || data.length < PAGE) return out;
   }
 }
@@ -462,7 +464,9 @@ export async function fetchPlanPlaces(db: SupabaseClient): Promise<PlanPlace[]> 
 async function fetchPlanGuides(db: SupabaseClient): Promise<PlanGuide[]> {
   const { data, error } = await db.from('dating_map_guides').select(GUIDE_COLUMNS).in('duration', ['half', 'day']).order('id');
   if (error) throw error;
-  return ((data ?? []) as unknown as PlanGuide[]).map((g) => ({ ...g, stops: [...g.stops].sort((a, b) => a.seq - b.seq) }));
+  return ((data ?? []) as unknown as PlanGuide[])
+    .filter((g) => !guideHasNope(g))
+    .map((g) => ({ ...g, stops: [...g.stops].sort((a, b) => a.seq - b.seq) }));
 }
 
 const taipeiToday = (now: Date) => new Date(now.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
@@ -608,7 +612,7 @@ export async function planRoute(db: SupabaseClient, names: string[], actor: stri
     .not('lat', 'is', null)
     .limit(500);
   if (wishErr) console.error('[line-webhook] 順路清單查詢失敗', wishErr.message);
-  const wish = ((wishRows ?? []) as PlanPlace[]).filter(usable);
+  const wish = ((wishRows ?? []) as PlanPlace[]).filter((p) => usable(p) && !isNoped(p));
   const onWay = picked.length
     ? onTheWay(picked, wish, { start, exclude: new Set(picked.map((p) => p.id)), score: (p) => (p.liked_by?.length ? 1 : 0) })
     : [];

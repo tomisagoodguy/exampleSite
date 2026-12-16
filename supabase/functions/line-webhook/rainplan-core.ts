@@ -4,6 +4,7 @@
  * 純函式，不碰資料庫與網路；LINE 另外在上面疊營業時間檢查與照口味抽一條（一次只推一條），網頁列出前幾名。
  */
 import { ORIGIN, distanceKm, isDone, isLocated, type Candidate, type LocatedPlace, type Place } from './ranking.ts';
+import { guideHasNope, isNoped } from './reactions.ts';
 
 /** 備案懶人包最遠一站離行程中心幾公里內 */
 export const B_GUIDE_KM = 15;
@@ -72,6 +73,8 @@ export function rainGuideOk(c: Candidate, exclude: RainExclude = {}): boolean {
   if (g.trip_key || (g.duration !== 'half' && g.duration !== 'day')) return false;
   if (c.km > B_GUIDE_KM || c.indoorShare < B_INDOOR_SHARE) return false;
   if (exclude.guideIds?.includes(g.id)) return false;
+  // 有人按 👎 的站
+  if (guideHasNope(g)) return false;
   const stops = g.stops.map((s) => s.place).filter(isLocated);
   return !stops.length || !stops.every((p) => isDone(p) || Boolean(exclude.placeIds?.has(p.id)));
 }
@@ -93,7 +96,8 @@ export function rainPlaceOk(p: Place, exclude: RainExclude = {}): p is LocatedPl
     p.is_indoor === true &&
     B_PLACE_STATUSES.includes(p.status ?? '') &&
     B_PLACE_CATEGORIES.includes(p.category) &&
-    !exclude.placeIds?.has(p.id)
+    !exclude.placeIds?.has(p.id) &&
+    !isNoped(p)
   );
 }
 

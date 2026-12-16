@@ -29,6 +29,8 @@ export interface PlaceEntry {
   visit_date?: string;
   sort_order?: number;
   liked_by?: string[];
+  /** 表情投票 {人: 'fire' | 'pricey' | 'nope'}（🔥 超想去、💸 太貴、👎 不要）；👎 的地點推薦都不推 */
+  reactions?: Record<string, string> | null;
   added?: string;
   created_at?: string;
   /** 資料列最後更新時間；沒填去過日期時，季節路線隔年回訪拿它當去過的時間 */

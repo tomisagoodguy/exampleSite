@@ -3,6 +3,7 @@
  * 網頁直接 import 這支（src/apps/adventure-map/pairtaste.ts），改這裡兩邊一起變；不要在網頁另抄一份。
  * 按讚、想做清單、節慶期間、兩人喜好、省錢月份加分；去過一部分、距離、最近推過扣分
  */
+import { reactionScore } from './reactions.ts';
 import { guideFeatures, pairGuideTaste, personGuideTaste, type PersonTaste } from './taste.ts';
 
 export type SuggestKind = 'any' | 'in' | 'near' | 'far' | 'act' | 'calm' | 'multi';
@@ -23,6 +24,8 @@ export interface Place {
   updated_at?: string | null;
   /** 網頁的多次造訪紀錄（LINE 沒讀） */
   visits?: { date: string }[] | null;
+  /** 表情投票 {人: 'fire'|'pricey'|'nope'}；👎 的路線由呼叫端排除，🔥／💸 在 candidateScore 加減分 */
+  reactions?: unknown;
 }
 
 /** 想做清單裡的（網站「提案中」或已排進行程） */
@@ -281,7 +284,8 @@ export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: Ra
     (c.wish.length ? WISH_BOOST : 0) +
     (c.occasions.length ? OCCASION_BOOST : 0) +
     tasteScore(c, ctx) +
-    thriftyTerm -
+    thriftyTerm +
+    reactionScore(c.guide, ctx?.thrifty) -
     c.doneShare * DONE_PENALTY -
     distPenalty -
     recentPenalty(ctx?.recent?.get(c.guide.id))
