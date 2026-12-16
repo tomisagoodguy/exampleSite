@@ -46,6 +46,18 @@ group by domain, author;
 
 grant select on public.dating_map_guide_source_stats to anon, authenticated;
 
+-- 常打不開的網站：30 天內 2 次以上打不開、而且一篇都沒讀到過。每日收集開頭讀它，這些網站直接跳過；
+-- 30 天後紀錄過期會自動再試一次，不用人工解除。
+create or replace view public.dating_map_guide_blocked_domains
+with (security_invoker = true) as
+select domain, count(*)::int as failed, max(tried_on) as last_failed
+from public.dating_map_guide_articles
+where tried_on >= current_date - 30
+group by domain
+having count(*) >= 2 and bool_and(coalesce(reason, '') ~ '^(打不開|連不上)');
+
+revoke all on public.dating_map_guide_blocked_domains from anon, authenticated;
+
 -- 既有自動整理的懶人包補成已收紀錄
 insert into public.dating_map_guide_articles (url, domain, title, tried_on, result, guide_id)
 select g.source_url,
