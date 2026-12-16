@@ -63,6 +63,7 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
   OFFLINE_WAIT_MS,
   clearOfflineSnapshot,
@@ -90,6 +91,8 @@ import {
   type Occasion,
   fetchTasteBundle,
   fetchSavedGuides,
+  fetchFeedbackLogs,
+  answerFeedback,
   fetchWebText,
   askWeb,
   fetchWeatherAlerts,
@@ -571,6 +574,7 @@ class DatingMapApp {
       if (root) root.dataset.activeTab = tab;
       if (tab === 'guides') {
         this.renderTaste();
+        this.renderFeedback();
         this.renderHelper();
       }
       // 已經捲過看板頂端才拉回看板開頭；還在上方就不動，避免每次換頁都重看一次 Hero
@@ -718,6 +722,8 @@ class DatingMapApp {
       this.identity = identity;
       storeIdentity(identity);
       this.updateIdentityBadge();
+      // 回饋卡列的是「這個身分」還沒答的
+      this.renderFeedback(true);
     });
   }
 
@@ -806,6 +812,7 @@ class DatingMapApp {
     );
     this.renderOccasion();
     this.renderTaste();
+    this.renderFeedback();
     this.renderHelper();
     renderAchievements(
       this.achievements,
@@ -1652,6 +1659,62 @@ class DatingMapApp {
   private applySaved({ byGuide, rows }: Awaited<ReturnType<typeof fetchSavedGuides>>): void {
     const label = (p: string) => (p === '小黃' ? '寶寶' : p);
     setGuideSaved(byGuide, savedPicks(rows.slice(0, 40), this.identity ?? '', new Date(), label));
+  }
+
+  /**
+   * 懶人包分頁的「📝 週末去了嗎？」：補答 LINE 週一問過的出遊回饋、看最近的回饋（feedback.ts，用到才載入）。
+   * 哪些要答跟 LINE「回饋」同一支 feedbackPending；5 分鐘內不重讀，回答後立刻重讀
+   */
+  private feedbackLoadedAt = 0;
+  private feedbackLoading = false;
+  private renderFeedback(force = false) {
+    const mount = document.getElementById('adv-feedback-mount');
+    if (!mount) return;
+    if (document.getElementById('adv-app-root')?.dataset.activeTab !== 'guides') return;
+    if (this.feedbackLoading || (!force && Date.now() - this.feedbackLoadedAt <= TASTE_TTL_MS)) return;
+    if (!this.guides.length) return;
+    this.feedbackLoading = true;
+    const today = todayTaipei();
+    const titles = new Map(this.guides.map((g) => [g.id, g.title]));
+    const titleOf = (id: number) => titles.get(Number(id)) ?? null;
+    Promise.all([import('./feedback'), fetchFeedbackLogs(today)])
+      .then(([ui, rows]) => {
+        this.feedbackLoadedAt = Date.now();
+        const person = this.identity;
+        ui.renderFeedbackCard(
+          mount,
+          {
+            pending: person ? feedbackPending(rows, today, person, titleOf) : [],
+            history: feedbackHistory(rows, titleOf),
+            needIdentity: !person && rows.length > 0,
+          },
+          (item, rating) => this.answerFeedback(item.log_id, item.title, rating)
+        );
+      })
+      .catch((err) => {
+        console.warn('載入出遊回饋失敗', err);
+        mount.hidden = true;
+      })
+      .finally(() => {
+        this.feedbackLoading = false;
+      });
+  }
+
+  private async answerFeedback(logId: number, title: string, rating: FeedbackRating): Promise<boolean> {
+    const person = await this.ensureIdentity();
+    if (!person) return false;
+    try {
+      const saved = await this.withPassphrase((pw) => answerFeedback(pw, logId, rating, person));
+      if (saved == null) return false;
+      showToast(`記下了：${saved || title} ${feedbackEmoji(rating)}`);
+      vibrate(10);
+      this.renderFeedback(true);
+      return true;
+    } catch (err) {
+      console.warn('寫入回饋失敗', err);
+      showToast('沒記到，等一下再按一次');
+      return false;
+    }
   }
 
   /** 懶人包分頁頂部「🤖 小幫手」：用到才載入，按鈕送 LINE 同名指令，回同一段文字 */

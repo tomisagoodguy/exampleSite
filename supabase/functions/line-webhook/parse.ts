@@ -9,6 +9,7 @@ import { parsePickInput } from './pick.ts';
 import { parseDayRequest, parseRouteRequest, type DayRequest } from './dayplan-parse.ts';
 import { futureDate } from './checkup-date.ts';
 import { parseRecall } from './recall.ts';
+import { parseTripRequest, type TripRequest } from './tripplan.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -60,6 +61,9 @@ export type Parsed =
   | { type: 'checkup'; date: string | null }
   | { type: 'offline'; date: string | null }
   | { type: 'tripnext' }
+  | { type: 'trip_plan'; req: TripRequest }
+  | { type: 'trip_help' }
+  | { type: 'feedback' }
   | { type: 'recall'; q: string }
   | { type: 'year_ago' }
   | { type: 'travel_news' }
@@ -245,6 +249,10 @@ const COMMANDS: Record<string, Parsed> = {
   這週末投票: { type: 'vote' },
   // 📴 離線行程（offline.ts）：今天起第一個有計畫的日子寫成一則文字，留在聊天室沒訊號也看得到
   // 🎒 出遊當天：今天走到哪、下一站（網頁旅途中首頁同一套）
+  // 📝 出遊回饋：補答週一問過的、看最近的回饋（網頁懶人包分頁的回饋卡同一份）
+  回饋: { type: 'feedback' },
+  出遊回饋: { type: 'feedback' },
+  週末回饋: { type: 'feedback' },
   下一站: { type: 'tripnext' },
   今天行程: { type: 'tripnext' },
   今天走到哪: { type: 'tripnext' },
@@ -454,6 +462,9 @@ export function parseWish(trimmed: string): Parsed | null {
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 「連假 3天 預算20000」：要在記帳之前比，結尾的預算數字才不會被當成一筆帳
+  const trip = parseTripRequest(trimmed, today);
+  if (trip) return 'help' in trip ? { type: 'trip_help' } : { type: 'trip_plan', req: trip };
   // 「離線行程 明天」「存行程 12/20」
   const offline = /^(?:離線行程|存行程)\s*(.+)$/.exec(trimmed);
   if (offline) {

@@ -56,6 +56,24 @@ export function peopleOn(bundle: TasteBundle, date: string): PersonTaste[] {
   }));
 }
 
+/** 網頁的地點轉成 LINE 的 Place（含去過的日期，季節路線隔年回訪用） */
+export function toPlace(p: PlaceEntry): Place {
+  return {
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    lat: p.lat,
+    lng: p.lng,
+    is_indoor: p.is_indoor ?? null,
+    liked_by: p.liked_by ?? null,
+    status: p.status,
+    area: p.area ?? null,
+    visit_date: p.visit_date ?? null,
+    updated_at: p.updated_at ?? null,
+    visits: p.visits ?? null,
+  };
+}
+
 /** 網頁的懶人包轉成 LINE 算分吃的 GuideRow；沒連到地點的站 place 是 null */
 export function toGuideRow(guide: Guide, placeById: ReadonlyMap<number, PlaceEntry>): GuideRow {
   return {
@@ -70,20 +88,7 @@ export function toGuideRow(guide: Guide, placeById: ReadonlyMap<number, PlaceEnt
     occasions: guide.occasions,
     stops: guide.stops.map((s): Stop => {
       const p = s.place_id != null ? placeById.get(s.place_id) : undefined;
-      const place: Place | null = p
-        ? {
-            id: p.id,
-            name: p.name,
-            category: p.category,
-            lat: p.lat,
-            lng: p.lng,
-            is_indoor: p.is_indoor ?? null,
-            liked_by: p.liked_by ?? null,
-            status: p.status,
-            area: p.area ?? null,
-          }
-        : null;
-      return { seq: s.seq, label: s.label, time_text: s.time_text, transit: s.transit, tip: s.tip, must_try: s.must_try, cost: s.cost, place };
+      return { seq: s.seq, label: s.label, time_text: s.time_text, transit: s.transit, tip: s.tip, must_try: s.must_try, cost: s.cost, place: p ? toPlace(p) : null };
     }),
   };
 }

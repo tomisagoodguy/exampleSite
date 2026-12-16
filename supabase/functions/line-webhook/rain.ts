@@ -7,9 +7,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { HoursLookup, type HoursTarget } from './hours.ts';
 import {
   MONTH_SEASON,
-  ORIGIN,
   activeOccasionKeys,
-  distanceKm,
   fetchGuides,
   fetchOccasions,
   fetchTaste,
@@ -27,12 +25,19 @@ import {
   type LocatedPlace,
   type Place,
 } from './suggest.ts';
+import {
+  B_PICKS,
+  B_PLACE_CATEGORIES,
+  B_PLACE_STATUSES,
+  rainDayShape,
+  rainGuidePool,
+  rainPlaceOrder,
+  type LatLng,
+} from './rainplan-core.ts';
 
-/** B 計畫懶人包離原行程中心最遠幾公里（以最遠一站算） */
-export const B_GUIDE_KM = 15;
-/** 找不到懶人包時，室內地點離任一戶外站幾公里內 */
-const B_PLACE_KM = 3;
-const B_PLACES_MAX = 3;
+// 挑備案的規則（距離、室內比例、分類、排序）跟網頁共用 rainplan-core.ts
+export { B_GUIDE_KM } from './rainplan-core.ts';
+const B_PLACES_MAX = B_PICKS;
 /** 一次檢查最多查幾個地點的營業時間 */
 const HOURS_BUDGET = 8;
 /** 雨停的那一小時：降雨機率低於這個、雨量低於 DRY_MM */
@@ -55,6 +60,8 @@ export interface OutingPlan {
   /** 有座標的戶外站 */
   outdoor: LocatedPlace[];
   indoorShare: number;
+  /** 找室內地點時量距離的點（戶外站，沒有就有座標的站） */
+  around: LatLng[];
   /** 查天氣與找 B 計畫的中心：戶外站的平均座標 */
   anchor: { lat: number; lng: number };
   anchorLabel: string;
@@ -116,7 +123,6 @@ export interface SwapResult {
 
 const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,status';
 const isOutdoor = (p: Place) => p.is_indoor !== true;
-const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 
 // ───────────────────────── 純邏輯（可單獨測） ─────────────────────────
 
@@ -213,17 +219,8 @@ export function decodeUndo(raw: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** 行程裡那天的地點：室內比例、戶外站、中心點 */
-function shapePlaces(places: Place[]) {
-  const located = places.filter(isLocated);
-  const outdoor = located.filter(isOutdoor);
-  const center = outdoor.length ? outdoor : located;
-  const indoorShare = places.length ? 1 - places.filter(isOutdoor).length / places.length : 1;
-  const anchor = center.length
-    ? { lat: mean(center.map((p) => p.lat)), lng: mean(center.map((p) => p.lng)) }
-    : { lat: ORIGIN.lat, lng: ORIGIN.lng };
-  return { outdoor, indoorShare, anchor, anchorLabel: center.length ? (center.length === 1 ? center[0].name : '原行程') : '士林' };
-}
+/** 行程裡那天的地點：室內比例、戶外站、中心點（跟網頁共用） */
+const shapePlaces = rainDayShape;
 
 // ───────────────────────── 讀資料 ─────────────────────────
 
@@ -363,14 +360,10 @@ interface RankInputs {
 async function findGuide(plan: OutingPlan, inputs: RankInputs, budget: HoursBudget): Promise<Candidate | null> {
   const season = MONTH_SEASON[Number(plan.date.slice(5, 7)) - 1];
   const keys = activeOccasionKeys(inputs.occasions ?? [], [plan.date]);
-  const pool = toCandidates(inputs.guides, season, keys, plan.anchor).filter(
-    (c) =>
-      (c.guide.duration === 'half' || c.guide.duration === 'day') &&
-      c.km <= B_GUIDE_KM &&
-      c.indoorShare >= 0.5 &&
-      !plan.guideIds.includes(c.guide.id) &&
-      occasionDateOk(c.guide, inputs.occasions, plan.date)
-  );
+  const pool = rainGuidePool(toCandidates(inputs.guides, season, keys, plan.anchor), {
+    guideIds: plan.guideIds,
+    placeIds: new Set(plan.places.map((p) => p.id)),
+  }).filter((c) => occasionDateOk(c.guide, inputs.occasions, plan.date));
   if (!pool.length) return null;
   const { sample } = sampleCandidates(pool, { kind: 'in', shown: [] }, Math.random, { taste: inputs.taste });
   let fallback: { c: Candidate; closed: number } | null = null;
@@ -386,7 +379,7 @@ async function findGuide(plan: OutingPlan, inputs: RankInputs, budget: HoursBudg
 
 /** 沒有合適的懶人包時：戶外站附近 3 公里內的室內地點，分類盡量不重複，去過的與排在別天的不推 */
 async function findPlaces(db: SupabaseClient, plan: OutingPlan, budget: HoursBudget): Promise<{ place: LocatedPlace; km: number }[]> {
-  const around = plan.outdoor.length ? plan.outdoor : [{ ...plan.anchor }];
+  const around = plan.around;
   const lats = around.map((p) => p.lat);
   const lngs = around.map((p) => p.lng);
   const pad = 0.03;
@@ -394,9 +387,8 @@ async function findPlaces(db: SupabaseClient, plan: OutingPlan, budget: HoursBud
     .from('dating_map_places')
     .select(PLACE_COLUMNS)
     .eq('is_indoor', true)
-    // 只挑願望清單／提案中的：去過的不推，已排在別天的也不搶
-    .in('status', ['idea', 'proposed'])
-    .in('category', ['museum', 'cafe', 'shop', 'diy', 'food'])
+    .in('status', B_PLACE_STATUSES)
+    .in('category', B_PLACE_CATEGORIES)
     .gte('lat', Math.min(...lats) - pad).lte('lat', Math.max(...lats) + pad)
     .gte('lng', Math.min(...lngs) - pad).lte('lng', Math.max(...lngs) + pad)
     .limit(500);
@@ -404,16 +396,7 @@ async function findPlaces(db: SupabaseClient, plan: OutingPlan, budget: HoursBud
     console.error('[line-webhook] 雨天備案地點查詢失敗', error.message);
     return [];
   }
-  const inPlan = new Set(plan.places.map((p) => p.id));
-  const near = ((data ?? []) as Place[])
-    .filter(isLocated)
-    .filter((p) => !inPlan.has(p.id))
-    .map((place) => ({ place, km: Math.min(...around.map((o) => distanceKm(o, place))) }))
-    .filter((x) => x.km <= B_PLACE_KM)
-    // 想做清單裡的先、再看距離
-    .sort((a, b) => Number(b.place.status === 'proposed') - Number(a.place.status === 'proposed') || a.km - b.km);
-  const seen = new Set<string>();
-  const varied = [...near.filter((x) => !seen.has(x.place.category) && seen.add(x.place.category)), ...near];
+  const varied = rainPlaceOrder((data ?? []) as Place[], around, { placeIds: new Set(plan.places.map((p) => p.id)) });
   const picked: { place: LocatedPlace; km: number }[] = [];
   for (const x of varied) {
     if (picked.length >= B_PLACES_MAX) break;
