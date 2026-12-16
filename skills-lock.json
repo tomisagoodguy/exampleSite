@@ -9,12 +9,6 @@
       "source": "tt-a1i/archify",
       "sourceType": "github"
     },
-    "backup": {
-      "source": "fdjkgh580/claude-trip-skills",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/backup/SKILL.md",
-      "computedHash": "a639ad82370f5ae20748456fc063e3bfb8ee7a7d26daa618fc724b925d179d65"
-    },
     "build-personalized-travel-guide-open-source": {
       "source": "TokenHungryMash/personalized-travel-guide-skill",
       "sourceType": "github",
