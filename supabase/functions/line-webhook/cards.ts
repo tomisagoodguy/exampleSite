@@ -1,7 +1,7 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
 import { nearLine, type NearShop } from './foodlists.ts';
-import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
-import { LISTS, LIST_ORDER, MEALS, MEAL_ORDER, fitText, kindsFor, resolveWhen, taipeiClock, whenText, type Meal } from './foodrules.ts';
+import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type NearListed, type PriceTier, type Restaurant } from './food.ts';
+import { EXPERT, LISTS, LIST_ORDER, MEALS, MEAL_ORDER, fitText, kindsFor, listInfo, resolveWhen, taipeiClock, whenText, type Meal } from './foodrules.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
 import { aqiLevel } from './aqi.ts';
@@ -693,7 +693,8 @@ export function foodMenu(
   }
   const kinds = when.meal ? kindsFor(when.meal) : (Object.keys(FOOD) as FoodKind[]);
   const buttons: Flex[] = kinds.map((k) => button(FOOD[k].label, { ...base, s: 'food', c: k }, C.sky));
-  buttons.push(button('🏅 米其林・名單', { ...base, s: 'lists' }, C.green));
+  // 米其林、必比登、500碗…六份名單併成一顆；要只看一份，在結果卡片按「只看一份名單」
+  buttons.push(button(EXPERT.label, { ...base, s: 'food', l: 'expert' }, C.green));
   buttons.push(
     button(
       '🎲 隨便盲抽',
@@ -711,16 +712,16 @@ export function foodMenu(
   };
 }
 
-/** 🏅 挑美食名單：每份名單一顆按鈕，下面附名單整理頁連結 */
+/** 🏅 只看一份名單：每份名單一顆按鈕（最上面是六份一起看），下面附名單整理頁連結 */
 export function listMenu({ c, p, n, d, pr, m }: Pick<FoodStep, 'c' | 'p' | 'n' | 'd' | 'pr' | 'm'>, now: Date = new Date()): Message {
   const when = resolveWhen(now, m, d);
   const base = foodBase({ c, p, n, d, pr, m });
   return {
     type: 'flex',
-    altText: '🏅 要找哪份名單上的店？',
+    altText: '🏅 只看哪一份名單？',
     contents: bubble(
       [
-        text('🏅 要找哪份名單上的店？', { weight: 'bold', size: 'lg' }),
+        text('🏅 只看哪一份名單？', { weight: 'bold', size: 'lg' }),
         text(`${placeHeading(n)}・${whenText(when, taipeiClock(now).date)}有開的`, { color: C.soft, margin: 'sm' }),
         ...LIST_ORDER.map((k) =>
           text(`${LISTS[k].label}：看整份名單`, {
@@ -733,6 +734,7 @@ export function listMenu({ c, p, n, d, pr, m }: Pick<FoodStep, 'c' | 'p' | 'n' |
         ),
       ],
       [
+        button(`${EXPERT.label}（全部）`, { ...base, s: 'food', l: 'expert' }, C.green),
         ...LIST_ORDER.map((k) => button(LISTS[k].label, { ...base, s: 'food', l: k }, C.sky)),
         button('🍴 改挑種類', { ...base, s: 'eat' }, C.yellow),
       ],
@@ -792,7 +794,8 @@ export const restaurantHours = (r: Restaurant, result: Pick<FoodResult, 'when'>)
   fitText(r.fit, result.when, r.hours.state === 'open' ? spansText(r.hours.spans) : null);
 
 export function foodMessage(step: FoodStep, result: FoodResult): Message {
-  const list = step.l ? LISTS[step.l] : null;
+  const list = step.l ? listInfo(step.l) : null;
+  const expert = step.l === 'expert';
   const label = list ? list.label : FOOD[step.c].label;
   const when = whenText(result.when, result.todayDate);
   const priceShort = !list && step.pr ? PRICE_TIER[step.pr].short : null;
@@ -811,7 +814,9 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
   const again: OutingStep = { ...noList, s: 'eat' };
   const pickList: OutingStep = { ...noList, s: 'lists' };
   const pickPrice: OutingStep = { ...noList, s: 'price' };
-  const listLink = list ? [uriButton(`📖 整份${list.short}名單`, list.url, C.green)] : undefined;
+  const listLink = list?.url ? [uriButton(`📖 整份${list.short}名單`, list.url, C.green)] : undefined;
+  /** 專家推薦是六份一起，換成「只看一份」；單一份名單是「換名單」 */
+  const listSwitch = button(expert ? '🏅 只看一份名單' : '🏅 換名單', pickList, C.sky);
   if (!result.items.length) {
     const { pr: _pr, ...anyPrice } = base;
     const msg = list
@@ -828,11 +833,12 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
           text(label, { weight: 'bold', size: 'lg' }),
           text(msg, { margin: 'sm' }),
           text('上面的早午晚餐可以換個時段再找', { size: 'xs', color: C.soft, margin: 'sm' }),
+          ...nearListedRows(result.nearListed),
         ],
         [
           ...(priceShort ? [button('✨ 不限價位', anyPrice)] : []),
           button('🕒 換時段・換一種', again, priceShort ? C.sky : C.yellow),
-          ...(list ? [button('🏅 換名單', pickList, C.sky)] : []),
+          ...(list ? [listSwitch] : []),
         ],
         'mega',
         listLink
@@ -866,15 +872,41 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
       ...(!list && result.items.some((r) => r.listBadges.length)
         ? [text('🏅 名單店排前面：米其林、必比登、黃仁勳吃過、500碗／盤／甜', { size: 'xxs', color: C.soft, margin: 'xs' })]
         : []),
+      ...(expert ? [text('專家名單：米其林、必比登、黃仁勳吃過、500碗／盤／甜', { size: 'xxs', color: C.soft, margin: 'xs' })] : []),
+      ...nearListedRows(result.nearListed),
     ], [
       ...(more ? [button(`🔄 再 ${FOOD_PAGE} 家`, { ...base, o: result.next })] : []),
       ...(list
-        ? [button('🏅 換名單', pickList, C.sky)]
+        ? [listSwitch]
         : [button(priceShort ? `💰 ${priceShort}` : '💰 價位', pickPrice, priceShort ? C.green : C.sky)]),
       button('🕒 換時段・換一種', again, C.sky),
     ], 'giga', listLink),
   };
 }
+
+/** 「附近也有專家名單店」：一般找吃的結果下面，最多 3 家，整列點開 Google 地圖 */
+function nearListedRows(near: NearListed[] | undefined): Flex[] {
+  if (!near?.length) return [];
+  return [
+    line,
+    text(`🏅 附近 1 公里也有專家說好吃的`, { weight: 'bold', size: 'sm', color: C.lantern, margin: 'lg' }),
+    ...near.map((x) =>
+      mapRow([
+        text(x.badge, { size: 'xs', color: C.lantern, weight: 'bold' }),
+        text(x.name, { weight: 'bold', size: 'sm', maxLines: 2 }),
+        text([distance(x.km), x.hours].filter(Boolean).join('・'), { color: C.soft, size: 'xs', margin: 'xs' }),
+      ], x.url)
+    ),
+    ...(near.some((x) => !x.hours) ? [text('沒寫營業時間的是還沒查過，出發前看一下', { size: 'xxs', color: C.soft, margin: 'sm' })] : []),
+  ];
+}
+
+/** 盲抽卡片上的一行：「🏅 附近也有：阿明豬心冬粉（必比登）300 公尺」 */
+export const nearListedLine = (near: NearListed[]): string =>
+  `🏅 附近也有專家名單：${near
+    .slice(0, 2)
+    .map((x) => `${x.name}（${x.badge.replace(/^\p{Extended_Pictographic}️?\s*/u, '')}）${distance(x.km)}`)
+    .join('、')}`;
 
 /** 附近美食單家盲抽卡片：幫選擇困難的兩個人直接決定一家 */
 export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date = new Date()): Message {
@@ -955,6 +987,7 @@ export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date
       ],
       { backgroundColor: C.yellow, cornerRadius: 'lg', paddingAll: 'lg', margin: 'lg' }
     ),
+    ...(result.nearListed?.length ? [text(nearListedLine(result.nearListed), { size: 'xs', color: C.lantern, margin: 'md' })] : []),
     text('評分、價位與營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }),
   ];
 

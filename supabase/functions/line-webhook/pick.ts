@@ -5,6 +5,7 @@ import {
   PRICE_TIER,
   findFood,
   type FoodKind,
+  type NearListed,
   type PriceTier,
   type Restaurant,
 } from './food.ts';
@@ -47,6 +48,8 @@ export interface BlindResult {
   next: number;
   total: number;
   notice: string | null;
+  /** 附近 1 公里內的專家名單店（米其林、必比登、500碗…），沒有是空陣列 */
+  nearListed?: NearListed[];
 }
 
 type Flex = Record<string, unknown>;
@@ -445,6 +448,7 @@ export async function findBlindFood(
     next,
     total: res.total,
     notice: res.notice,
+    nearListed: res.nearListed.filter((x) => x.name !== chosen.name),
   };
 }
 

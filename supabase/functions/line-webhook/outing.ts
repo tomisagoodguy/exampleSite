@@ -2,7 +2,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { blindFoodMessage, detailText, foodMenu, foodMessage, listMenu, multiTripMessage, planMessage, plansMessage, priceMenu, storyText, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
-import { isListKey, isMeal } from './foodrules.ts';
+import { isListPick, isMeal } from './foodrules.ts';
 import { listedNearStops, listedNearText } from './foodlists.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuideStories } from './stories.ts';
@@ -41,7 +41,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
       (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0 &&
       (d.pr === undefined || Object.hasOwn(PRICE_TIER, String(d.pr))) &&
       (d.m === undefined || isMeal(d.m)) &&
-      (d.l === undefined || isListKey(d.l)) &&
+      (d.l === undefined || isListPick(d.l)) &&
       (d.any === undefined || d.any === 1) &&
       (d.clr === undefined || d.clr === 1)
     );

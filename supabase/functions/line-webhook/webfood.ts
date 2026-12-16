@@ -3,14 +3,14 @@ import { restaurantHours } from './cards.ts';
 import { foodAt, isValidCoord, type FoodResult, type FoodStep } from './food.ts';
 import {
   FOOD,
-  LISTS,
   isFoodKind,
-  isListKey,
+  isListPick,
+  listInfo,
   isMeal,
   isPriceTier,
   whenText,
   type FoodKind,
-  type ListKey,
+  type ListPick,
   type Meal,
   type PriceTier,
 } from './foodrules.ts';
@@ -34,8 +34,11 @@ export interface WebFoodReply {
   when: string;
   meal: Meal | null;
   label: string;
-  list: { key: ListKey; label: string; url: string } | null;
+  /** 整理頁網址：專家推薦是六份一起，沒有單一整理頁（null） */
+  list: { key: ListPick; label: string; url: string | null } | null;
   items: WebFoodItem[];
+  /** 附近 1 公里內、上面沒列到的專家名單店（跟 LINE 卡片下面那一段一樣） */
+  nearListed: { name: string; badge: string; km: number; hours: string | null; url: string }[];
   next: number;
   total: number;
   notice: string | null;
@@ -52,7 +55,7 @@ export function webFoodStep(body: unknown): FoodStep | null {
   const lng = Number(b.lng);
   if (!isValidCoord(lat, lng)) return null;
   const kind: FoodKind | undefined = isFoodKind(b.kind) ? b.kind : undefined;
-  const list: ListKey | undefined = isListKey(b.list) ? b.list : undefined;
+  const list: ListPick | undefined = isListPick(b.list) ? b.list : undefined;
   if (!kind && !list) return null;
   const meal: Meal | undefined = isMeal(b.meal) ? b.meal : undefined;
   const price: PriceTier | undefined = !list && isPriceTier(b.price) ? b.price : undefined;
@@ -63,7 +66,7 @@ export function webFoodStep(body: unknown): FoodStep | null {
 }
 
 export function webFoodReply(step: FoodStep, result: FoodResult): WebFoodReply {
-  const list = step.l ? { key: step.l, label: LISTS[step.l].label, url: LISTS[step.l].url } : null;
+  const list = step.l ? { key: step.l, label: listInfo(step.l).label, url: listInfo(step.l).url } : null;
   return {
     when: whenText(result.when, result.todayDate),
     meal: result.when.meal,
@@ -82,6 +85,7 @@ export function webFoodReply(step: FoodStep, result: FoodResult): WebFoodReply {
       saved: r.saved,
       url: r.url,
     })),
+    nearListed: result.nearListed.map((x) => ({ ...x, km: Math.round(x.km * 100) / 100 })),
     next: result.next,
     total: result.total,
     notice: result.notice,

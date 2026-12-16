@@ -5,6 +5,7 @@
 import type { WebFoodQuery, WebFoodReply } from './supabase';
 import { esc, openModal } from './ui';
 import {
+  EXPERT,
   FOOD,
   LISTS,
   LIST_ORDER,
@@ -14,7 +15,7 @@ import {
   mealOf,
   taipeiClock,
   type FoodKind,
-  type ListKey,
+  type ListPick,
   type Meal,
 } from '../../../supabase/functions/line-webhook/foodrules';
 
@@ -26,7 +27,25 @@ export interface FoodFinderOptions {
   find: (query: WebFoodQuery) => Promise<WebFoodReply | { failure: string } | null>;
 }
 
-type FoodPick = { kind: FoodKind } | { list: ListKey };
+type FoodPick = { kind: FoodKind } | { list: ListPick };
+
+const kmText = (km: number) => (km < 1 ? `${Math.round(km * 1000)} 公尺` : `${km.toFixed(1)} 公里`);
+
+/** 「附近 1 公里也有專家說好吃的」：跟 LINE 找吃的卡片下面那一段一樣 */
+function nearListedHtml(near: NonNullable<WebFoodReply['nearListed']>): string {
+  if (!near.length) return '';
+  const rows = near
+    .map(
+      (x) => `<li class="adv-ff-item">
+        <a class="adv-ff-name" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name)}</a>
+        <div class="adv-ff-badges">${esc(x.badge)}</div>
+        <div class="adv-ff-meta">${esc([kmText(x.km), x.hours ?? ''].filter(Boolean).join('・'))}</div>
+      </li>`
+    )
+    .join('');
+  const hint = near.some((x) => !x.hours) ? '<p class="adv-modal-hint">沒寫營業時間的是還沒查過，出發前看一下。</p>' : '';
+  return `<p class="adv-ff-head"><b>🏅 附近 1 公里也有專家說好吃的</b></p><ul class="adv-ff-list adv-ff-near">${rows}</ul>${hint}`;
+}
 
 const chip = (attr: string, value: string, label: string, active: boolean) =>
   `<button type="button" class="adv-guide-season${active ? ' is-active' : ''}" ${attr}="${value}" aria-pressed="${active}">${esc(label)}</button>`;
@@ -50,11 +69,15 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
     <div class="adv-gf-toggles" id="adv-ff-meals"></div>
     <label>想吃什麼</label>
     <div class="adv-gf-toggles" id="adv-ff-kinds"></div>
-    <label>特別名單</label>
-    <div class="adv-gf-toggles" id="adv-ff-lists">${LIST_ORDER.map((k) => chip('data-ff-list', k, LISTS[k].label, false)).join('')}</div>
-    <p class="adv-modal-hint adv-ff-sources">名單整理頁：${LIST_ORDER.map(
-      (k) => `<a href="${esc(LISTS[k].url)}" target="_blank" rel="noopener">${esc(LISTS[k].short)}</a>`
-    ).join('・')}</p>
+    <label>專家名單</label>
+    <div class="adv-gf-toggles" id="adv-ff-lists">${chip('data-ff-list', 'expert', EXPERT.label, false)}</div>
+    <details class="adv-ff-onelist">
+      <summary class="adv-modal-hint">只看一份名單</summary>
+      <div class="adv-gf-toggles">${LIST_ORDER.map((k) => chip('data-ff-list', k, LISTS[k].label, false)).join('')}</div>
+      <p class="adv-modal-hint adv-ff-sources">名單整理頁：${LIST_ORDER.map(
+        (k) => `<a href="${esc(LISTS[k].url)}" target="_blank" rel="noopener">${esc(LISTS[k].short)}</a>`
+      ).join('・')}</p>
+    </details>
     <div class="adv-tp-results" id="adv-ff-results" aria-live="polite"></div>
     <div class="adv-modal-actions">
       <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-ff-close">關閉</button>
@@ -97,11 +120,12 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
   const renderReply = (reply: WebFoodReply) => {
     const head = `<p class="adv-ff-head"><b>${esc(reply.label)}</b>・${esc(at.label)}附近・${esc(reply.when)}</p>`;
     const notice = reply.notice ? `<p class="adv-modal-hint">${esc(reply.notice)}</p>` : '';
-    const listLink = reply.list
+    const listLink = reply.list?.url
       ? `<p class="adv-ff-listlink"><a href="${esc(reply.list.url)}" target="_blank" rel="noopener">📖 看整份${esc(reply.list.label)}名單</a></p>`
       : '';
+    const near = nearListedHtml(reply.nearListed ?? []);
     if (!reply.items.length) {
-      results.innerHTML = `${head}${notice}<p class="adv-modal-hint">附近那個時間沒找到有開的店，換一餐或換一種看看。</p>${listLink}`;
+      results.innerHTML = `${head}${notice}<p class="adv-modal-hint">附近那個時間沒找到有開的店，換一餐或換一種看看。</p>${near}${listLink}`;
       return;
     }
     const rows = reply.items
@@ -109,7 +133,7 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
         const meta = [
           r.rating != null ? `⭐ ${r.rating.toFixed(1)}（${r.reviews}）` : '',
           r.price ?? '',
-          r.km < 1 ? `${Math.round(r.km * 1000)} 公尺` : `${r.km.toFixed(1)} 公里`,
+          kmText(r.km),
           r.type ?? '',
         ]
           .filter(Boolean)
@@ -126,12 +150,12 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
       reply.next > 0
         ? `<div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-ff-next="${reply.next}">再看 ${Math.min(5, reply.total - reply.next)} 家</button></div>`
         : '';
-    results.innerHTML = `${head}${notice}<ol class="adv-ff-list">${rows}</ol>${more}${listLink}`;
+    results.innerHTML = `${head}${notice}<ol class="adv-ff-list">${rows}</ol>${more}${near}${listLink}`;
   };
 
   const search = async () => {
     if (!pick) {
-      results.innerHTML = '<p class="adv-modal-hint">選一種想吃的，或點一份名單。</p>';
+      results.innerHTML = '<p class="adv-modal-hint">選一種想吃的，或點「專家說好吃的」。</p>';
       return;
     }
     const mine = ++run;
@@ -195,7 +219,7 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
       renderKinds();
       markLists();
     } else if (el.dataset.ffList) {
-      pick = { list: el.dataset.ffList as ListKey };
+      pick = { list: el.dataset.ffList as ListPick };
       renderKinds();
       markLists();
     } else if (el.dataset.ffNext) {
@@ -209,5 +233,5 @@ export function openFoodFinder(opts: FoodFinderOptions): void {
 
   renderMeals();
   renderKinds();
-  results.innerHTML = '<p class="adv-modal-hint">選一種想吃的，或點一份名單。</p>';
+  results.innerHTML = '<p class="adv-modal-hint">選一種想吃的，或點「專家說好吃的」。</p>';
 }

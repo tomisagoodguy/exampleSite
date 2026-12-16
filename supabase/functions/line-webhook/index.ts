@@ -19,7 +19,7 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { LISTS, MEALS, type ListKey, type Meal } from './foodrules.ts';
+import { MEALS, listInfo, type ListPick, type Meal } from './foodrules.ts';
 import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
@@ -498,7 +498,7 @@ async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: st
 }
 
 /** 直接點名單（「米其林」「500碗」）：有近期定位直接找附近有開的名單店，否則記下名單並問定位 */
-async function handleFoodList(db: SupabaseClient, replyToken: string, actor: string, list: ListKey): Promise<void> {
+async function handleFoodList(db: SupabaseClient, replyToken: string, actor: string, list: ListPick): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   if (recent) {
     const message = await outingMessage(db, foodAt('cafe', [recent.lat, recent.lng], recent.label, undefined, undefined, list));
@@ -508,7 +508,7 @@ async function handleFoodList(db: SupabaseClient, replyToken: string, actor: str
   await setPendingFood(db, actor, { mode: 'list', list });
   await reply(
     replyToken,
-    `📍 要找哪裡附近的「${LISTS[list].short}」？\n點下面分享目前位置，只列現在有開的店`,
+    `📍 要找哪裡附近的「${listInfo(list).short}」？\n點下面分享目前位置，只列現在有開的店`,
     [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome('cafe', 1, undefined, list))]
   );
 }

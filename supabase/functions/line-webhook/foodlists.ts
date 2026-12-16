@@ -41,7 +41,7 @@ export function boxAround(at: { lat: number; lng: number }, radiusKm: number): B
   return { south: at.lat - dLat, north: at.lat + dLat, west: at.lng - dLng, east: at.lng + dLng };
 }
 
-/** 一個框裡有座標的名單店（最多 limit 家，分數高的先）；給 list 就只要那份名單上的 */
+/** 一個框裡有座標的名單店（最多 limit 家，分數高的先）；給 list 就只要那份名單上的（'expert' 是全部） */
 export async function fetchListed(db: SupabaseClient, area: Box, limit = 500, list?: string): Promise<ListedShop[]> {
   let query = db
     .from('dating_map_food_list_spots')
@@ -49,7 +49,8 @@ export async function fetchListed(db: SupabaseClient, area: Box, limit = 500, li
     .not('lat', 'is', null)
     .gte('lat', area.south).lte('lat', area.north)
     .gte('lng', area.west).lte('lng', area.east);
-  if (list) query = query.contains('list_keys', [list]);
+  // 'expert'＝六份名單一起看，不篩
+  if (list && list !== 'expert') query = query.contains('list_keys', [list]);
   const { data, error } = await query.order('rank', { ascending: false }).limit(limit);
   if (error) {
     console.error('[line-webhook] 美食名單查詢失敗', error.message);
