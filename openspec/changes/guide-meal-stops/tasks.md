@@ -15,4 +15,4 @@
 
 ## 4. 上線
 
-- [ ] 4.1 CLAUDE.md 記載吃飯站規則、端點與額度，推上 main 並以該 SHA 部署 `line-webhook`；以正式站 bundle 內容與 `/web-meal` 回應驗證 [after: 3.2]
+- [x] 4.1 CLAUDE.md 記載吃飯站規則、端點與額度，推上 main 並以該 SHA 部署 `line-webhook`；以正式站 bundle 內容與 `/web-meal` 回應驗證 [after: 3.2]
