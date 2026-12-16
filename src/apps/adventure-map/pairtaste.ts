@@ -14,6 +14,7 @@ import {
   type PersonTaste,
   type TastePersonRow,
 } from '../../../supabase/functions/line-webhook/taste';
+import { isFired, nopedStops } from '../../../supabase/functions/line-webhook/reactions';
 import {
   activeOccasionKeys,
   candidateScore,
@@ -66,6 +67,7 @@ export function toPlace(p: PlaceEntry): Place {
     lng: p.lng,
     is_indoor: p.is_indoor ?? null,
     liked_by: p.liked_by ?? null,
+    reactions: p.reactions ?? null,
     status: p.status,
     area: p.area ?? null,
     visit_date: p.visit_date ?? null,
@@ -123,6 +125,8 @@ export interface GuideRank {
 
 /** 沒有座標的懶人包 LINE 不會推；網頁仍列出，排在有座標的後面 */
 const UNLOCATED_SCORE = -10;
+/** 有人按 👎 的站：LINE 不推，網頁仍列出但排到最後 */
+const NOPE_SCORE = -20;
 
 /**
  * 網頁「💞 適合我們」的排序：直接用 LINE ranking.ts 的 toCandidate＋candidateScore
@@ -149,13 +153,15 @@ export function rankGuides(
     const row = toGuideRow(g, placeById);
     const fit = pair.some((p) => p.confidence > 0) ? pairGuideTaste(guideFeatures(row), pair) : 0;
     const base = toCandidate(row);
+    const nope = nopedStops(row);
     const hit = (row.occasions ?? []).filter((k) => active.has(k));
     const badges = [
       ...occasionBadges(row, rows, opts.date),
       ...(row.stops.some((s) => isWish(s.place)) ? ['📝 想做清單'] : []),
       ...(opts.thrifty && isCheapGuide(row) ? [THRIFTY_BADGE] : []),
+      ...(nope.length ? [`👎 ${nope[0]}${nope.length > 1 ? ` 等 ${nope.length} 站` : ''}`] : row.stops.some((s) => isFired(s.place)) ? ['🔥 超想去'] : []),
     ];
-    const score = base ? candidateScore({ ...base, occasions: hit }, 'any', ctx) : UNLOCATED_SCORE + fit;
+    const score = nope.length ? NOPE_SCORE + fit : base ? candidateScore({ ...base, occasions: hit }, 'any', ctx) : UNLOCATED_SCORE + fit;
     out.set(g.id, { score, fit, badges });
   }
   return out;

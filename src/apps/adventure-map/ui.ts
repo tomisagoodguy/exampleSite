@@ -27,6 +27,7 @@ import { photoStripHTML } from './photos';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
+import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
 import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
 
@@ -174,6 +175,8 @@ export interface CardActions {
   onMarkDone: (place: PlaceEntry) => void;
   onReopen: (place: PlaceEntry) => void;
   onToggleLike: (place: PlaceEntry) => void;
+  /** 投表情（🔥／💸／👎）；同一種再按一次取消 */
+  onReaction?: (place: PlaceEntry, reaction: Reaction) => void;
   onEdit: (place: PlaceEntry) => void;
   onDelete: (place: PlaceEntry) => void;
   onReschedule: (place: PlaceEntry) => void;
@@ -238,15 +241,34 @@ function canNavigate(place: PlaceEntry): boolean {
   return (place.lat != null && place.lng != null) || Boolean(place.address || place.mrt_station);
 }
 
+/** 表情投票列：🔥 超想去、💸 太貴、👎 不要；按的人是網頁目前的身分，跟 LINE「超想去 XX」同一份資料。手機一排三顆、每顆 44px 高 */
+function reactionRowHTML(place: PlaceEntry): string {
+  const buttons = REACTION_KEYS.map((r) => {
+    const who = whoReacted(place, r);
+    const info = REACTION_INFO[r];
+    return `<button type="button" class="adv-react-btn adv-react-btn--${r}${who.length ? ' adv-react-btn--on' : ''}" data-action="reaction" data-reaction="${r}" data-id="${place.id}" aria-pressed="${who.length > 0}">
+      <span>${info.emoji} ${info.label}</span>${who.length ? `<small>${who.map((w) => esc(w)).join('、')}</small>` : ''}
+    </button>`;
+  }).join('');
+  const hint = whoReacted(place, 'nope').length ? '<p class="adv-react-hint">👎 之後去哪玩、排行程、找吃的都不會推這個</p>' : '';
+  return `<div class="adv-react-row">${buttons}</div>${hint}`;
+}
+
+/** 剛投過表情的清單列：重畫後保持展開 */
+let keepDetailOpenId: number | null = null;
+
 function ideaRow(place: PlaceEntry, addedText = ''): string {
   const config = CATEGORY_CONFIG[place.category];
   const hasNote = Boolean(place.note);
+  const summary = reactionSummary(place);
+  const open = keepDetailOpenId === place.id;
   return `
     <div class="adv-row-wrap" data-place="${place.id}">
       <div class="adv-row" style="--cat-color:${config?.color || '#999'}">
         <span class="adv-row-dot" title="${config?.label || place.category}"></span>
-        <div class="adv-row-main" ${hasNote ? `data-action="expand" data-id="${place.id}"` : ''}>
+        <div class="adv-row-main" data-action="expand" data-id="${place.id}">
           <span class="adv-row-name">${place.name}</span>
+          ${summary ? `<span class="adv-row-react">${esc(summary)}</span>` : ''}
           ${metaLine(place) ? `<span class="adv-row-meta">${metaLine(place)}</span>` : ''}
           ${addedText ? `<span class="adv-row-added">${addedText}</span>` : ''}
         </div>
@@ -255,7 +277,7 @@ function ideaRow(place: PlaceEntry, addedText = ''): string {
         <button class="adv-row-delete" data-action="delete" data-id="${place.id}" title="刪除">🗑</button>
       </div>
       ${staleBannerHTML(place, true)}
-      ${hasNote ? `<div class="adv-row-detail" hidden>${noteHTML(place.note as string)}</div>` : ''}
+      <div class="adv-row-detail"${open ? '' : ' hidden'}>${hasNote ? `<div>${noteHTML(place.note as string)}</div>` : ''}${reactionRowHTML(place)}</div>
     </div>
   `;
 }
@@ -282,6 +304,7 @@ function proposedCard(place: PlaceEntry): string {
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
       ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
+      ${reactionRowHTML(place)}
       <div class="adv-like-row">
         ${likeButtons}
         <button class="adv-card-btn adv-card-btn--primary adv-confirm-btn" data-action="confirm" data-id="${place.id}">✅ 定案</button>
@@ -359,6 +382,10 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'done') actions.onMarkDone(place);
       else if (action === 'reopen') actions.onReopen(place);
       else if (action === 'like') actions.onToggleLike(place);
+      else if (action === 'reaction') {
+        if (el.closest('.adv-row-wrap')) keepDetailOpenId = place.id;
+        actions.onReaction?.(place, (el as HTMLElement).dataset.reaction as Reaction);
+      }
       else if (action === 'edit') actions.onEdit(place);
       else if (action === 'delete') actions.onDelete(place);
       else if (action === 'reschedule') actions.onReschedule(place);

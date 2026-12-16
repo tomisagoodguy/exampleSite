@@ -1,3 +1,4 @@
+import { REACTION_INFO, REACTION_KEYS, reactionSummary, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { PlaceEntry } from '../../shared/types';
@@ -79,6 +80,8 @@ export interface TripMapOptions {
   stops: TripStop[];
   /** 按「想去」：回傳更新後的地點，失敗或取消回傳 null */
   onToggleLike: (place: PlaceEntry) => Promise<PlaceEntry | null>;
+  /** 投表情（🔥／💸／👎）：回傳更新後的地點 */
+  onReaction?: (place: PlaceEntry, reaction: Reaction) => Promise<PlaceEntry | null>;
   /** 在這個地點記一筆公帳（帶入這趟與地點）；表單蓋在地圖上，記完回到地圖 */
   onAddExpense: (place: PlaceEntry) => void;
 }
@@ -250,7 +253,8 @@ export function openTripMap(opts: TripMapOptions): void {
         <div class="adv-tripmap__pop-meta">${esc(CATEGORY_CONFIG[p.category]?.label || p.category)} · ${esc(district(p))}${status ? ` · ${status}` : ''}</div>
         ${near ? `<div class="adv-tripmap__pop-near">${esc(near)}</div>` : ''}
         ${p.note ? `<p>${esc(p.note)}</p>` : ''}
-        <div class="adv-tripmap__pop-likes">${likesText(p)}</div>
+        <div class="adv-tripmap__pop-likes">${likesText(p)}${reactionSummary(p) ? `<br>${esc(reactionSummary(p))}` : ''}</div>
+        ${opts.onReaction ? `<div class="adv-tripmap__pop-react">${REACTION_KEYS.map((r) => `<button type="button" data-react-id="${p.id}" data-reaction="${r}">${REACTION_INFO[r].emoji} ${REACTION_INFO[r].label}</button>`).join('')}</div>` : ''}
         <div class="adv-tripmap__pop-actions">
           <button type="button" data-like-id="${p.id}">❤️ 想去／取消</button>
           <button type="button" data-spend-id="${p.id}">💰 記一筆</button>
@@ -280,6 +284,22 @@ export function openTripMap(opts: TripMapOptions): void {
     const spendBtn = e.popup.getElement()?.querySelector<HTMLButtonElement>('[data-spend-id]');
     const sp = spendBtn ? byId.get(Number(spendBtn.dataset.spendId)) : undefined;
     if (spendBtn && sp) spendBtn.addEventListener('click', () => opts.onAddExpense(sp));
+    const popEl: HTMLElement | undefined = e.popup.getElement();
+    popEl?.querySelectorAll<HTMLButtonElement>('[data-react-id]').forEach((rb: HTMLButtonElement) => {
+      const rp = byId.get(Number(rb.dataset.reactId));
+      if (!rp || !opts.onReaction) return;
+      rb.addEventListener('click', async () => {
+        rb.disabled = true;
+        const saved = await opts.onReaction!(rp, rb.dataset.reaction as Reaction);
+        if (!saved) {
+          rb.disabled = false;
+          return;
+        }
+        rp.reactions = saved.reactions ?? {};
+        map.closePopup();
+        draw(false);
+      });
+    });
   });
 
   const showPlace = (p: PlaceEntry) => {

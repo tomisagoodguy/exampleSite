@@ -35,7 +35,10 @@ import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weatherTag, week
 import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { transitReport } from './tdx.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
-import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
+import { isWishStep, runReaction, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
+import { isReactionStep, type ReactionStep } from './reactions.ts';
+import { extractPlaceNames, isPasteStep, looksLikePastedPost, pasteData, pastePrefix, PASTE_MAX, type PasteStep } from './pasteparse.ts';
+import { pasteListText, pasteSavedText, resolvePaste, savePasted } from './paste.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
@@ -51,7 +54,7 @@ import { feedbackHistoryText } from './feedback-core.ts';
 import { offlineReply, tripNextReply } from './offline.ts';
 import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
-import { extractLinks, type LinkCandidate } from './linkparse.ts';
+import { extractLinks, hasLink, type LinkCandidate } from './linkparse.ts';
 import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCandidate, withBadges, type Resolved } from './linkshare.ts';
 import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
@@ -269,7 +272,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -771,6 +774,30 @@ async function onLink(db: SupabaseClient, replyToken: string, actor: string, tex
   return true;
 }
 
+/** 一個地點的 📌 按鈕：按了存這個，剩下的下一輪再給按鈕 */
+function pasteButtons(names: string[]): QuickReplyItem[] {
+  if (!names.length) return [];
+  const all = names.length > 1 ? [button(`✅ 全部收藏 ${names.length} 個`, pasteData(names))] : [];
+  return [...all, ...names.slice(0, PASTE_MAX).map((n) => button(`📌 ${n}`, pasteData([n], names.filter((x) => x !== n))))];
+}
+
+async function onPaste(db: SupabaseClient, replyToken: string, body: string): Promise<void> {
+  const names = extractPlaceNames(body);
+  if (!names.length) {
+    await reply(replyToken, '📋 沒拆出地點名稱\n把部落格、IG 或 ChatGPT 排的行程整段貼在「拆行程」後面，一行一個地點最好認');
+    return;
+  }
+  try {
+    const items = await resolvePaste(db, names);
+    // 去過的不給按鈕
+    const open = items.filter((it) => it.existing?.status !== 'done').map((it) => it.name);
+    await reply(replyToken, pasteListText(items), pasteButtons(open));
+  } catch (err) {
+    console.error('[line-webhook] 拆行程失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '📋 網站暫時讀不到，等一下再貼一次');
+  }
+}
+
 async function onGroupCommand(db: SupabaseClient, replyToken: string, actor: string, type: string, ctx: Ctx): Promise<void> {
   try {
     if (type === 'group_status') {
@@ -1053,9 +1080,24 @@ async function onText(
 ): Promise<void> {
   const today = todayInTaipei();
   const db = dbFor(actor);
+  // 📋 貼文字變行程：「拆行程 ＋整段文字」任何地方都拆；私訊裡貼一整篇行程（拆得出好幾個地點）也自動拆
+  const explicitPaste = pastePrefix(text);
+  if (explicitPaste !== null) {
+    await onPaste(db, replyToken, explicitPaste);
+    return;
+  }
+  const autoPaste = !ctx.group && looksLikePastedPost(text);
+  // 貼文裡夾著連結、但拆得出 3 個以上地點：照貼文拆，不只收連結那一個
+  if (autoPaste && hasLink(text) && extractPlaceNames(text).length >= 3) {
+    await onPaste(db, replyToken, text);
+    return;
+  }
   if (await onLink(db, replyToken, actor, text, ctx)) return;
   const parsed = parseText(text, today);
-  if (!parsed) return;
+  if (!parsed) {
+    if (autoPaste) await onPaste(db, replyToken, text);
+    return;
+  }
 
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
@@ -1096,6 +1138,9 @@ async function onText(
   }
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
+  }
+  if (parsed.type === 'react') {
+    await replyWish(replyToken, await runReaction(db, passphrase(), actor, { r: parsed.r, q: parsed.q }, Object.values(loadUsers())));
   }
   if (parsed.type === 'events') {
     const res = await eventReply(db, parsed.step);
@@ -1190,9 +1235,23 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     await reply(replyToken, saved.text, [WISH_LIST_BUTTON]);
     return;
   }
-  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep;
+  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep | ReactionStep | PasteStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
+    return;
+  }
+  if (isPasteStep(data)) {
+    const res = await savePasted(dbFor(actor), passphrase(), actor, data.n, 'LINE');
+    await reply(replyToken, pasteSavedText(res), [...pasteButtons(data.r ?? []).slice(0, 12), WISH_LIST_BUTTON]);
+    return;
+  }
+  if (isReactionStep(data)) {
+    try {
+      await replyWish(replyToken, await runReaction(dbFor(actor), passphrase(), actor, data, Object.values(loadUsers())));
+    } catch (err) {
+      console.error('[line-webhook] 投表情失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
     return;
   }
   if (isWishStep(data)) {
@@ -2733,7 +2792,7 @@ async function handleWebLink(req: Request): Promise<Response> {
   }
   const actor = decodeWho(req.headers.get('x-dating-map-who'));
   if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
-  let body: { action?: unknown; url?: unknown; pick?: unknown };
+  let body: { action?: unknown; url?: unknown; pick?: unknown; text?: unknown; names?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -2752,6 +2811,18 @@ async function handleWebLink(req: Request): Promise<Response> {
         sure: res.sure ? pickData(res.sure, res.link.url) : null,
         options: res.options.map((c) => ({ label: optionLabel(c), address: c.address, badges: c.badges, pick: pickData(c, res.link.url) })),
       });
+    }
+    // 📋 貼文字變行程：拆名稱、對網站上的地點（不查 Google）
+    if (body?.action === 'paste') {
+      if (typeof body.text !== 'string' || body.text.length > 8000) return webResponse({ error: 'invalid' }, 400);
+      const names = extractPlaceNames(body.text);
+      return webResponse({ items: names.length ? await resolvePaste(db, names) : [] });
+    }
+    if (body?.action === 'paste-save') {
+      const step = { s: 'ps', n: body.names };
+      if (!isPasteStep(step)) return webResponse({ error: 'invalid' }, 400);
+      const res = await savePasted(db, passphrase(), actor, step.n, '網頁');
+      return webResponse({ ...res, text: pasteSavedText(res) });
     }
     if (body?.action === 'save' && isLinkPick(body.pick)) {
       const [c] = await withBadges(db, [pickToCandidate(body.pick)]);

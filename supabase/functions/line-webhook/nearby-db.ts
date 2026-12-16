@@ -1,6 +1,7 @@
 /** 📍 附近有什麼（LINE）：從資料庫讀附近的名單店、地點與懶人包，交給 nearby.ts 挑 */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchListed } from './foodlists.ts';
+import { isNoped } from './reactions.ts';
 import { FOOD_WIDE_KM, GUIDE_KM, nearBox, nearbyPicks, type NearGuide, type NearPlace, type NearPoint, type NearbyPicks } from './nearby.ts';
 
 interface StopRow {
@@ -15,13 +16,14 @@ export async function nearbyFor(db: SupabaseClient, at: NearPoint): Promise<Near
     fetchListed(db, nearBox(at, FOOD_WIDE_KM), 300),
     db
       .from('dating_map_places')
-      .select('id,name,category,lat,lng,status,liked_by')
+      .select('id,name,category,lat,lng,status,liked_by,reactions')
       .gte('lat', box.south).lte('lat', box.north)
       .gte('lng', box.west).lte('lng', box.east)
       .limit(800),
   ]);
   if (placesRes.error) throw placesRes.error;
-  const places = (placesRes.data ?? []) as NearPlace[];
+  // 有人按 👎 的不推
+  const places = ((placesRes.data ?? []) as NearPlace[]).filter((p) => !isNoped(p));
   const byId = new Map(places.map((p) => [p.id, p]));
   let guides: NearGuide[] = [];
   if (places.length) {

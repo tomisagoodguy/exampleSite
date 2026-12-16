@@ -1,3 +1,4 @@
+import { bothWant, REACTION_INFO, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import {
   CATEGORY_CONFIG,
   colorToFade,
@@ -126,6 +127,7 @@ import {
   deletePlace,
   resetToIdea,
   toggleLike,
+  setReaction,
   getStoredPassphrase,
   storePassphrase,
   clearStoredPassphrase,
@@ -163,6 +165,7 @@ import {
   fetchCountyStamps,
   stampCounty,
   unstampCounty,
+  IDENTITIES,
 } from './supabase';
 
 /** 成就分頁上次看的冊子，只記在各自的裝置上 */
@@ -781,6 +784,7 @@ class DatingMapApp {
       onMarkDone: (p) => this.markDone(p),
       onReopen: (p) => this.changeStatus(p, 'confirmed'),
       onToggleLike: (p) => this.toggleLike(p),
+      onReaction: (p, r) => void this.reactPlace(p, r),
       onEdit: (p) => this.editPlace(p),
       onDelete: (p) => this.deletePlace(p),
       onReschedule: (p) => this.reschedulePlace(p),
@@ -1270,6 +1274,11 @@ class DatingMapApp {
         if (!saved) return null;
         this.allPlaces = this.allPlaces.map((p) => (p.id === saved.id ? { ...p, liked_by: saved.liked_by } : p));
         this.renderAll();
+        return saved;
+      },
+      onReaction: async (place, reaction) => {
+        const saved = await this.reactPlace(place, reaction, false);
+        if (saved) this.renderAll();
         return saved;
       },
       onAddExpense: (place) => this.addExpense({ trip_slug: trip.slug, place_id: place.id }),
@@ -2292,6 +2301,27 @@ class DatingMapApp {
       await this.refresh();
       flyCard(from, place.id, 'itinerary', true);
     }
+  }
+
+  /** 投表情（🔥 超想去／💸 太貴／👎 不要），跟 LINE 同一支 RPC；refresh=false 時只更新記憶體裡那一筆 */
+  private async reactPlace(place: PlaceEntry, reaction: Reaction, refresh = true): Promise<PlaceEntry | null> {
+    const identity = await this.ensureIdentity();
+    if (!identity) return null;
+    const saved = await this.withPassphrase((pw) => setReaction(pw, place.id, identity, reaction));
+    if (!saved) return null;
+    const mine = (saved.reactions ?? {})[identity];
+    const info = REACTION_INFO[reaction];
+    const both = reaction === 'fire' && mine === 'fire' && bothWant(saved, IDENTITIES);
+    showToast(
+      both
+        ? `💞 你們都想去「${place.name}」！排個日子吧`
+        : mine === reaction
+          ? `${info.emoji} ${info.label}：${place.name}${reaction === 'nope' ? '（之後不推）' : ''}`
+          : `已取消 ${info.emoji}`,
+    );
+    this.allPlaces = this.allPlaces.map((p) => (p.id === saved.id ? { ...p, reactions: saved.reactions, liked_by: saved.liked_by } : p));
+    if (refresh) await this.refresh();
+    return saved;
   }
 
   private async toggleLike(place: PlaceEntry) {

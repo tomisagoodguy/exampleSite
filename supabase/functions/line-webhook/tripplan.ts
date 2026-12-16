@@ -89,7 +89,7 @@ export const TRIP_USAGE = [
 ].join('\n');
 
 const PAGE = 1000;
-const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,status,area,visit_date,updated_at';
+const PLACE_COLUMNS = 'id,name,category,lat,lng,is_indoor,liked_by,reactions,status,area,visit_date,updated_at';
 
 /** 全部地點（住宿提示、雨天備案附近室內點、去過的縣市都要用；和網頁 allPlaces 同範圍） */
 async function fetchAllPlaces(db: SupabaseClient): Promise<Place[]> {

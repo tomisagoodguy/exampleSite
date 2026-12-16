@@ -124,7 +124,7 @@ function toCandidate(p: FoundPlace): LinkCandidate | null {
   };
 }
 
-async function searchPlaces(
+export async function searchPlaces(
   db: SupabaseClient,
   query: string,
   near?: { lat: number; lng: number },
@@ -234,6 +234,25 @@ export interface SaveResult {
   created: boolean;
 }
 
+/** 網站上已經有的地點：去過的只回一句；其他按 👍、點子移到提案中（轉傳收藏、貼文收藏共用） */
+export async function keepExisting(db: SupabaseClient, pass: string, actor: string, existing: WishPlace, badge = ''): Promise<SaveResult> {
+  if (existing.status === 'done') {
+    return { text: `🏁 ${existing.name} 你們去過了${existing.visit_date ? `（${existing.visit_date.slice(5).replace('-', '/')}）` : ''}${badge}`, placeId: existing.id, created: false };
+  }
+  await ensureLike(db, pass, existing, actor);
+  if (existing.status === 'idea') {
+    const { error } = await db.rpc('dating_map_update', {
+      p_passphrase: pass,
+      p_id: existing.id,
+      p_status: 'proposed',
+      p_proposed_by: existing.proposed_by || actor,
+    });
+    if (error) throw error;
+  }
+  const where = existing.status === 'confirmed' ? '已經排進行程了' : '本來就在想做清單，幫你按了 👍';
+  return { text: `📌 ${existing.name} ${where}${badge}`, placeId: existing.id, created: false };
+}
+
 /** 存進想做清單：已有的按 👍 並移到提案中，沒有就新增（帶座標、地址、縣市區） */
 export async function saveCandidate(
   db: SupabaseClient,
@@ -245,23 +264,7 @@ export async function saveCandidate(
 ): Promise<SaveResult> {
   const badge = c.badges.length ? `\n${badgeLine(c.badges, 3)}（美食名單上的店）` : '';
   const existing = await findExisting(db, c);
-  if (existing) {
-    if (existing.status === 'done') {
-      return { text: `🏁 ${existing.name} 你們去過了${existing.visit_date ? `（${existing.visit_date.slice(5).replace('-', '/')}）` : ''}${badge}`, placeId: existing.id, created: false };
-    }
-    await ensureLike(db, pass, existing, actor);
-    if (existing.status === 'idea') {
-      const { error } = await db.rpc('dating_map_update', {
-        p_passphrase: pass,
-        p_id: existing.id,
-        p_status: 'proposed',
-        p_proposed_by: existing.proposed_by || actor,
-      });
-      if (error) throw error;
-    }
-    const where = existing.status === 'confirmed' ? '已經排進行程了' : '本來就在想做清單，幫你按了 👍';
-    return { text: `📌 ${existing.name} ${where}${badge}`, placeId: existing.id, created: false };
-  }
+  if (existing) return await keepExisting(db, pass, actor, existing, badge);
 
   const { data, error } = await db.rpc('dating_map_propose', {
     p_passphrase: pass,

@@ -11,6 +11,7 @@
  * 懶人包用 LINE 的 GuideRow（各站帶地點）；網頁用 pairtaste.ts toGuideRow 轉。
  */
 import { occasionActiveOn, type GuideRow, type OccasionRow, type Place } from './ranking.ts';
+import { guideHasNope } from './reactions.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideFeatures, pairGuideTaste, type PersonTaste } from './taste.ts';
 import { RAIN_CHANCE } from './weather-rules.ts';
@@ -426,7 +427,8 @@ export function guideInfo(guide: GuideRow, transport: TripTransportPref): GuideI
     indoorShare: linked.length ? linked.filter((p) => p.is_indoor === true).length / linked.length : 0,
     span: guideSpan(guide),
     stopCost,
-    risky: NOT_CASUAL.test(riskText(guide)),
+    // 要申請入山之類的，或有人按 👎 的站：都不排進長假
+    risky: NOT_CASUAL.test(riskText(guide)) || guideHasNope(guide),
   };
 }
 
