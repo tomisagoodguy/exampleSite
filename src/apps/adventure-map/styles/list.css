@@ -5178,6 +5178,23 @@ button.adv-ach-place small {
 .adv-ff-onelist summary {
   cursor: pointer;
   margin: 0 0 6px;
+  /* 手機上整行好點：至少 44px 高 */
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  list-style-position: inside;
+}
+
+.adv-ff-onelist summary::before {
+  content: '▸ ';
+}
+
+.adv-ff-onelist[open] summary::before {
+  content: '▾ ';
+}
+
+.adv-ff-onelist summary::-webkit-details-marker {
+  display: none;
 }
 
 .adv-ff-near .adv-ff-item {
