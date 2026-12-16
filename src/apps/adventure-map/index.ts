@@ -97,6 +97,7 @@ import {
   fetchWebText,
   askWeb,
   fetchWeatherAlerts,
+  fetchGuideMeals,
   type WebTextRequest,
   type WebAskRequest,
   type WebReply,
@@ -812,6 +813,10 @@ class DatingMapApp {
         onReact: (g, action) => this.reactToGuide(g, action),
         onEdit: (g) => this.editGuide(g),
         onDelete: (g) => this.deleteGuide(g),
+        loadMeals: (g) => {
+          const pw = getStoredPassphrase();
+          return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
+        },
       }
     );
     this.renderOccasion();

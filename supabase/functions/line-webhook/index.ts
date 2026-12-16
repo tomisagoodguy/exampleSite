@@ -20,7 +20,7 @@ import {
   type PriceTier,
 } from './food.ts';
 import { MEALS, listInfo, type ListPick, type Meal } from './foodrules.ts';
-import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
+import { DETECTIVE_PERSON, ORIGIN, fetchGuide, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
 import { checkRain, decodeKeep, decodeSwap, encodeSwap, decodeUndo, encodeUndo, fetchAreaForecast, keepPlan, needsPlanB, rainRecipients, recordSwap, swapToPlanB, undoSwap, type RainCheck } from './rain.ts';
@@ -43,6 +43,7 @@ import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
+import { fetchMealStops } from './mealdb.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 import { planDay, planRoute } from './dayplan.ts';
@@ -2363,6 +2364,23 @@ async function webAuth(req: Request): Promise<{ actor: string; body: Record<stri
   }
 }
 
+/** 網頁展開懶人包時的吃飯站：跟 LINE 卡片同一套，但只用快取的營業時間，不花 Google 額度。body { guide } */
+async function handleWebMeal(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const guideId = Number(auth.body.guide);
+  if (!Number.isInteger(guideId) || guideId <= 0) return webResponse({ error: 'invalid' }, 400);
+  try {
+    const db = dbFor(auth.actor);
+    const guide = await fetchGuide(db, guideId);
+    const now = new Date();
+    return webResponse({ meals: guide ? await fetchMealStops(db, guide, weekendDates(now)[0], { lookups: 0, now }) : [] });
+  } catch (err) {
+    console.error('[line-webhook] 網頁吃飯站失敗', err instanceof Error ? err.message : 'unknown');
+    return webResponse({ error: 'failed' }, 500);
+  }
+}
+
 async function handleWebMatch(req: Request): Promise<Response> {
   const auth = await webAuth(req);
   if (auth instanceof Response) return auth;
@@ -2911,6 +2929,7 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/web-food')) return handleWebFood(req);
+  if (pathname.endsWith('/web-meal')) return handleWebMeal(req);
   if (pathname.endsWith('/web-text')) return handleWebText(req);
   if (pathname.endsWith('/web-ask')) return handleWebAsk(req);
   if (pathname.endsWith('/web-weather')) return handleWebWeather(req);

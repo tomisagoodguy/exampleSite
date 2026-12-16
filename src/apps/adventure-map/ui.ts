@@ -28,6 +28,7 @@ import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
 import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
+import { mealLines, type MealStop } from '../../../supabase/functions/line-webhook/mealstop';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
 import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
 
@@ -905,6 +906,46 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
   `;
 }
 
+/** 🍴 吃飯站：路線沒排吃的時，從自己的美食資料庫順路插一家；不編號，文字跟 LINE 卡片同一份 */
+function guideMealHTML(meal: MealStop): string {
+  const { title, note, hours } = mealLines(meal);
+  return `
+    <div class="adv-guide-stop adv-guide-meal">
+      <span class="adv-guide-stop-num adv-guide-stop-num--free" aria-hidden="true">🍴</span>
+      <div class="adv-guide-stop-body">
+        <div class="adv-guide-stop-name">${esc(title)}</div>
+        <div class="adv-card-meta">${esc(note)}</div>
+        <div class="adv-card-meta">${esc(hours)}</div>
+      </div>
+      <a class="adv-card-btn adv-card-btn--icon adv-guide-stop-nav" href="${esc(meal.url)}" target="_blank" rel="noopener" title="在地圖看 ${esc(meal.name)}">🗺️</a>
+    </div>`;
+}
+
+/** 這次開著頁面讀過的吃飯站；鍵含站序，改過路線就重讀 */
+const guideMeals = new Map<string, Promise<MealStop[]>>();
+
+/** 展開懶人包時才讀吃飯站並插進時間軸；讀不到就只有原本的站，下次展開再試 */
+async function showGuideMeals(guide: Guide, load: GuideHandlers['loadMeals']): Promise<void> {
+  const key = `${guide.id}:${guide.stops.map((s) => `${s.place_id ?? s.label}@${s.time_text ?? ''}`).join('|')}`;
+  let pending = guideMeals.get(key);
+  if (!pending) {
+    pending = load(guide);
+    guideMeals.set(key, pending);
+  }
+  let meals: MealStop[];
+  try {
+    meals = await pending;
+  } catch (err) {
+    console.warn('讀取吃飯站失敗', err);
+    guideMeals.delete(key);
+    return;
+  }
+  // 等資料時可能已經重畫過，一律找現在畫面上的那張
+  const timeline = document.querySelector(`#adv-guide-detail-${guide.id} .adv-guide-timeline`);
+  if (!timeline || timeline.querySelector('.adv-guide-meal')) return;
+  meals.forEach((m) => timeline.querySelector(`[data-stop-index="${m.after}"]`)?.insertAdjacentHTML('afterend', guideMealHTML(m)));
+}
+
 /** 加入幾天內算「新的」：卡片標 🆕、排到最前面 */
 const GUIDE_NEW_DAYS = 14;
 
@@ -1142,10 +1183,8 @@ export function focusGuide(id: number): void {
   if (!card) return;
   const head = card.querySelector<HTMLElement>('.adv-guide-head');
   const detail = document.getElementById(`adv-guide-detail-${id}`);
-  if (detail && detail.hidden) {
-    detail.hidden = false;
-    head?.setAttribute('aria-expanded', 'true');
-  }
+  // 走標題的點擊，吃飯站才會一起讀
+  if (detail && detail.hidden) head?.click();
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1250,6 +1289,8 @@ export interface GuideHandlers {
   onReact: (guide: Guide, action: 'like' | 'save' | 'pick') => void;
   onEdit: (guide: Guide) => void;
   onDelete: (guide: Guide) => void;
+  /** 🍴 展開時讀這條的吃飯站 */
+  loadMeals: (guide: Guide) => Promise<MealStop[]>;
 }
 
 /** 懶人包：別人怎麼排一日行程，每一站都對應到單一座標的地點 */
@@ -1291,6 +1332,7 @@ export function renderGuides(
     const detail = document.getElementById(id);
     if (detail) detail.hidden = false;
   });
+  guides.filter((g) => openIds.has(`adv-guide-detail-${g.id}`)).forEach((g) => void showGuideMeals(g, handlers.loadMeals));
 
   mount.querySelectorAll('[data-guide-action]').forEach((el) => {
     const btn = el as HTMLElement;
@@ -1328,6 +1370,7 @@ export function renderGuides(
       if (!detail) return;
       detail.hidden = !detail.hidden;
       btn.setAttribute('aria-expanded', `${!detail.hidden}`);
+      if (!detail.hidden) void showGuideMeals(guide, handlers.loadMeals);
     });
   });
 

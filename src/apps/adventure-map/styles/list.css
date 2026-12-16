@@ -1732,6 +1732,18 @@ body.adv-tripmap-open {
   border: 2px dashed var(--adv-ink);
 }
 
+/* 🍴 吃飯站：自動插的，底色跟原本的站分開 */
+.adv-guide-meal {
+  margin: 4px 0;
+}
+
+.adv-guide-meal .adv-guide-stop-body {
+  padding: 6px 10px;
+  border: 2px dashed var(--adv-soft);
+  border-radius: 12px;
+  background: var(--adv-chip);
+}
+
 .adv-guide-stop-body {
   flex: 1;
   min-width: 0;

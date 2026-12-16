@@ -30,6 +30,7 @@ import type { LightUpView } from './lightup.ts';
 import { axisCountText, axisPercent, nextStepText, POINTS_RULE_TEXT, type ExploreResult } from './explore-rules.ts';
 import { SITE_URL } from './richmenu.ts';
 import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
+import { mealLines, type MealStop } from './mealstop.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 import { FEEDBACK_OPTIONS, type FeedbackItem } from './feedback-core.ts';
 
@@ -217,6 +218,16 @@ function stopRow(s: Stop, index: number, date: string, hours: HoursLookup): Flex
   ], place && mapUrl(place));
 }
 
+/** 吃飯站：不編號，跟前後的站分得出來 */
+function mealRow(m: MealStop): Flex {
+  const { title, note: from, hours } = mealLines(m);
+  return mapRow([
+    text(title, { weight: 'bold', color: C.coral }),
+    text(from, { size: 'xs', color: C.soft, margin: 'xs' }),
+    text(hours, { size: 'xs', color: m.open === 'open' ? C.soft : C.coral, margin: 'xs' }),
+  ], m.url);
+}
+
 /** 天氣小卡內容：降雨、體感、風；有氣象署特報與空品時各加一行 */
 export function weatherLines(w: DayWeather, head: string): { text: string; warn: boolean } {
   const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
@@ -274,7 +285,10 @@ export function planBubble(
   } else {
     body.push(note('🌡 這次查不到天氣，出門前看一下', C.coralBg));
   }
-  body.push(line, ...guide.stops.map((s, i) => stopRow(s, i, date, hours)), line);
+  body.push(line, ...guide.stops.flatMap((s, i) => [
+    stopRow(s, i, date, hours),
+    ...(plan.meals ?? []).filter((m) => m.after === i).map(mealRow),
+  ]), line);
   // 📖 景點故事：卡片只放第一個有故事那站的一句鉤子，完整故事按「📖 聽故事」
   const storied = plan.stories?.stops ?? [];
   if (storied.length) {

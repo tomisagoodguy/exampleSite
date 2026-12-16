@@ -2,6 +2,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
+import { MEAL_LOOKUPS, fetchMealStops } from './mealdb.ts';
+import type { MealStop } from './mealstop.ts';
 import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
@@ -629,6 +631,8 @@ export interface Plan {
   stories?: GuideStories | null;
   /** 偏好偵探線索夠時的一行，例如「🕵️ 寶寶最近偏好：⛰️ 山・☕ 咖啡甜點」 */
   tasteHint?: string;
+  /** 🍴 路線沒排吃的時插的吃飯站（mealstop.ts） */
+  meals?: MealStop[];
 }
 
 /** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
@@ -887,8 +891,12 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   ];
   const finalNotice = [originNotice, note].filter(Boolean).join('；') || null;
   const tasteHint = tasteHintLine(personRows, displayName(DETECTIVE_PERSON), guideFeatures(picked.candidate.guide)) ?? undefined;
-  const [backup, stories] = await Promise.all([fetchBackup(db, picked, hours), fetchGuideStories(db, picked.candidate.guide)]);
-  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, ...(tasteHint ? { tasteHint } : {}) };
+  const [backup, stories, meals] = await Promise.all([
+    fetchBackup(db, picked, hours),
+    fetchGuideStories(db, picked.candidate.guide),
+    fetchMealStops(db, picked.candidate.guide, picked.date, { lookups: MEAL_LOOKUPS, now }),
+  ]);
+  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, meals, ...(tasteHint ? { tasteHint } : {}) };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -971,8 +979,12 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
     const badges = occasionBadges(candidate.guide, occasions ?? [], date);
-    const [backup, stories] = await Promise.all([fetchBackup(db, option, hours), fetchGuideStories(db, candidate.guide)]);
-    return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories };
+    const [backup, stories, meals] = await Promise.all([
+      fetchBackup(db, option, hours),
+      fetchGuideStories(db, candidate.guide),
+      fetchMealStops(db, candidate.guide, date, { lookups: MEAL_LOOKUPS, now }),
+    ]);
+    return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories, meals };
   }));
 }
 

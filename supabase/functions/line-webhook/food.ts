@@ -365,6 +365,7 @@ interface SavedPlaceRow {
   name: string;
   lat: number;
   lng: number;
+  category?: string;
   /** 表情投票；有 👎 的店不推 */
   reactions?: unknown;
 }
@@ -456,10 +457,10 @@ function box([lat, lng]: [number, number], radius: number) {
   return { south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng };
 }
 
-async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
+export async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
   const { data, error } = await db
     .from('dating_map_places')
-    .select('name,lat,lng,reactions')
+    .select('name,lat,lng,category,reactions')
     .in('category', ['food', 'cafe'])
     .gte('lat', area.south).lte('lat', area.north)
     .gte('lng', area.west).lte('lng', area.east)
@@ -471,7 +472,7 @@ async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Pro
   return (data ?? []) as SavedPlaceRow[];
 }
 
-async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<GoogleSavedRow[]> {
+export async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<GoogleSavedRow[]> {
   const { data, error } = await db
     .from('dating_map_google_saved')
     .select('name,lat,lng,list_names,food_kinds')
@@ -485,14 +486,14 @@ async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>
   return (data ?? []) as GoogleSavedRow[];
 }
 
-function matchesSaved(saved: { name: string; lat: number; lng: number }, name: string, at: { lat: number; lng: number }): boolean {
+export function matchesSaved(saved: { name: string; lat: number; lng: number }, name: string, at: { lat: number; lng: number }): boolean {
   const away = km(saved, at.lat, at.lng);
   if (away <= SAVED_KM && nameMatch(saved.name, name) >= 0.5) return true;
   return away <= SAME_SPOT_KM && sameSpotMatch(saved.name, name);
 }
 
 /** 優先呈現自訂分類清單名，預設清單（如「想去的地方」）放後面 */
-function pickDisplayLists(raw: string[] | null | undefined): string[] {
+export function pickDisplayLists(raw: string[] | null | undefined): string[] {
   if (!raw?.length) return [];
   const unique = [...new Set(raw.map((s) => s.trim()).filter(Boolean))];
   const custom = unique.filter((s) => !GENERIC_GOOGLE_LISTS.has(s));
@@ -799,7 +800,7 @@ interface ShopGoogleRow {
   checked_at: string;
 }
 
-async function readShopGoogle(db: SupabaseClient, ids: number[]): Promise<Map<number, ShopGoogleRow>> {
+export async function readShopGoogle(db: SupabaseClient, ids: number[]): Promise<Map<number, ShopGoogleRow>> {
   if (!ids.length) return new Map();
   const { data, error } = await db.from('dating_map_food_shop_google').select('shop_id,google_id,place,checked_at').in('shop_id', ids);
   if (error) {

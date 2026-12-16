@@ -1,4 +1,5 @@
 import type { WebReply } from '../../../supabase/functions/line-webhook/webview';
+import type { MealStop } from '../../../supabase/functions/line-webhook/mealstop';
 import type { SavedRow } from '../../../supabase/functions/line-webhook/saved';
 import { FEEDBACK_HISTORY_DAYS, FEEDBACK_LOG_COLUMNS, type FeedbackLogRow, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import { createClient } from '@supabase/supabase-js';
@@ -531,6 +532,12 @@ async function postLine(path: string, passphrase: string, person: string, body: 
 export async function askWeb(passphrase: string, person: string, req: WebAskRequest): Promise<WebReply[]> {
   const data = await postLine('/web-ask', passphrase, person, req);
   return Array.isArray(data.replies) ? (data.replies as WebReply[]) : [];
+}
+
+/** 懶人包的 🍴 吃飯站：跟 LINE 推薦卡同一套挑法（只用快取的營業時間，不查 Google） */
+export async function fetchGuideMeals(passphrase: string, person: string, guideId: number): Promise<MealStop[]> {
+  const data = await postLine('/web-meal', passphrase, person, { guide: guideId });
+  return Array.isArray(data.meals) ? (data.meals as MealStop[]) : [];
 }
 
 /** 氣象署特報（大雨、豪雨、颱風），順序同 spots；查不到回 null */
