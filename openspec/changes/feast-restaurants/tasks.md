@@ -33,5 +33,5 @@
 
 ## 7. 試用後調整
 
-- [ ] 7.1 平常日也能挑、結果一次列完（Requirement: Feast date selection；Requirement: Same feast results on web and LINE）：預設平常日，網頁打開就列全部，LINE 選類型後一次回覆所有店。驗證：`feast_test.ts` 80 家全部出現且每則不超過 LINE 上限；正式站看過 [after: 6.2]
-- [ ] 7.2 補 Threads 網友推薦的店（Requirement: Feast result details）：每週的 Threads 抓取只有旅遊關鍵字，先用有整理 Threads 推薦的公開報導，逐家用 Google 地圖核對。驗證：SQL 查 8 家新店都有 https 來源與查證日期 [after: 6.2]
+- [x] 7.1 平常日也能挑、結果一次列完（Requirement: Feast date selection；Requirement: Same feast results on web and LINE）：預設平常日，網頁打開就列全部，LINE 選類型後一次回覆所有店。驗證：`feast_test.ts` 80 家全部出現且每則不超過 LINE 上限；正式站看過 [after: 6.2]
+- [x] 7.2 補 Threads 網友推薦的店（Requirement: Feast result details）：每週的 Threads 抓取只有旅遊關鍵字，先用有整理 Threads 推薦的公開報導，逐家用 Google 地圖核對。驗證：SQL 查 8 家新店都有 https 來源與查證日期 [after: 6.2]
