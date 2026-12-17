@@ -31,6 +31,7 @@ import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
 import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import { mealLines, type MealStop } from '../../../supabase/functions/line-webhook/mealstop';
+import { guideStopHonest } from '../../../supabase/functions/line-webhook/honest';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
 import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
 
@@ -881,6 +882,8 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
   const config = place ? CATEGORY_CONFIG[place.category] : undefined;
   const color = config?.color || 'var(--adv-muted)';
   const meta = place ? metaLine(place) : '';
+  // 🧭 誠實提醒：跟 LINE「📖 詳細」同一支（honest.ts），只看這站的原文與地點名稱、分類
+  const honest = guideStopHonest({ ...stop, place: place ? { name: place.name, category: place.category } : null });
 
   return `
     ${stop.transit && index > 0 ? `<div class="adv-guide-transit">${esc(stop.transit)}</div>` : ''}
@@ -899,6 +902,7 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
           ${stop.cost ? `<span class="adv-guide-chip">💰 ${esc(stop.cost)}</span>` : ''}
         </div>` : ''}
         ${stop.tip ? `<div class="adv-guide-stop-tip">💡 ${esc(stop.tip)}</div>` : ''}
+        ${honest.length ? `<div class="adv-guide-stop-honest" title="誠實提醒：實際可能跟想的不一樣">🧭 ${honest.map((n) => `<span>${esc(n.text)}</span>`).join('')}</div>` : ''}
         ${story ? storyHTML(story) : ''}
       </div>
       ${hasCoords(place)

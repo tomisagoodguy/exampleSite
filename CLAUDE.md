@@ -321,6 +321,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 **🩺 行程健檢／📔 回憶／📰 旅遊快訊**（2026-12-14 起，LINE 文字指令，都只讀不寫；想法來自 ai-travel-planner、TravelMemo、travel-radar 三個 repo）：
 - `健檢`／`行程健檢`（最近一個有排的日子）、`健檢 12/20`／`健檢 週六`（`line-webhook/checkup.ts`）：行程裡那天 `confirmed` 的地點照 `sort_order` 從 10:00 排時間（停留分鐘沿用 `dayplan-parse.ts` `ACT_RULE`、路程用 `route.ts`），對 Google 營業時間（只查 food／cafe／shop／museum／diy，最多 8 站）、`stale_reason`、單段車程、站數與總路程、換順序能省幾公里、天氣。結果分 ❌ 問題／⚠️ 要注意／💡 建議／❔ 沒驗證；**查不到的一律列沒驗證，不當作沒問題**。2026-12-17 起另外照 trip-review skill 的審查清單補：日落（`sunsetMinutes`，scenery／walk 戶外站離日落不到 15 分才到就提醒，名字有夜景／夜市等不算）、國定連假（`holidayOf` 讀 `lightup-rules.ts` `LONG_WEEKENDS`，春節多一句小店休息）、週一博物館沒查到營業時間、中午／晚上整段跨過卻沒排 food、標題下一行「🌇 日落・💰 兩人約 N 元（照 `ACT_RULE` 估）」。都是純計算，不多叫 API、不推播；網頁 🤖 小幫手打同一支 `checkupReply`，不用另外改前端
+- **🧭 誠實提醒**（2026-12-17 起，`line-webhook/honest.ts`，想法來自 `travel-guide-html` skill 的 Honest Calibration）：主動點出實際跟想的不一樣的地方。只看手上的文字：地點名稱與分類、地點 `note`、懶人包 `tip`／`must_try`／`cost`、美食名單徽章（`foodlists.ts` `badgesByPlace`，用名單店的 `place_id`）。規則：要預約／免費但要預約（同一句才算）／DIY 多半要預約／米其林要訂位；排隊（文字或必比登、黃仁勳、500 徽章）假日多抓 30 分、平日 15 分，「不接受訂位」改成現場排；老街夜市花季樂園等假日多抓 20 分、平日不提；scenery／walk 名字有步道古道瀑布等多抓 5 成（上限 45 分）；一站合計最多 60 分。`dayKind`＝週六日或 `LONG_WEEKENDS` 算假日。寫了「不用預約」「免預約」就不提預約。用在：🩺 健檢（排時間時加上、多一段「🧭 誠實提醒」，`note` 已加進讀取欄位）、一句話排一天（`applyHonest`，停留時間加上、卡片每站多一行 🧭；備註只讀排進去的站）、懶人包每站（網頁 `ui.ts` `guideStopHTML` 與 LINE「📖 詳細」`detailText` 都用 `guideStopHonest`，沒有日期所以不多抓）。純計算、不推播、不寫資料庫；關鍵字判斷，偶爾會誤判（例如「等湯屋候位時來散步」）
 - `回憶 樂成宮`／`上次去樂成宮`／`樂成宮那天去了哪`、`一年前的今天`（`line-webhook/recall.ts`）：用 `done` 地點的 `visit_date` 找那天還去了哪（照 `sort_order`）與公帳那天的支出。地點沒有多次造訪紀錄，只能回答最近一次
 - `旅遊快訊`／`國旅優惠`（`line-webhook/travelnews.ts`）：當場抓 4 組 Google 新聞 RSS 查詢（國旅優惠、新景點、交通、訂票平台），只收近 7 天、排除出國新聞、跨媒體去重，每組最多 3 則；沒有資料表、沒有排程
 
@@ -627,7 +628,7 @@ pipe 左右必須有空格，separator 使用 `---`：
 | 新目的地查資料（景點、吃、交通住宿、在地情報、預算） | `travel-planner`（含 5 個子 skill） | `trip-research` 做同樣的事，預設用 travel-planner |
 | 出國、比飯店機票、查當地語言資料 | `travel-agent` | 它開的 trip 資料夾不要 commit |
 | 查證營業時間、公休、票價、有沒有歇業 | `travel-itinerary-book` 的 `research-and-factcheck.md` 查證流程 | 它的 Interests 段是原作者的口味（歷史、風土、美術），換成兩人的（`taste.ts`、❤️／🔥 紀錄）；它產的 HTML 手冊不用 |
-| 排好後審查 | 🩺 行程健檢（`checkup.ts`），`trip-review` 的 22 項清單補人工看 | 健檢已涵蓋營業時間、順路、太滿、天氣、日落、國定連假、週一博物館、沒排吃的、花費估算 |
+| 排好後審查 | 🩺 行程健檢（`checkup.ts`），`trip-review` 的 22 項清單補人工看 | 健檢已涵蓋營業時間、順路、太滿、天氣、日落、國定連假、週一博物館、沒排吃的、花費估算、🧭 誠實提醒（預約、排隊、假日人多、步道多抓時間） |
 | 寫旅行介紹頁 | `trip-planner-picturebook`（本機 `~/.claude/skills/`） | 照「旅行介紹頁」那段的規則 |
 | 行前清單 | 介紹頁的「出發前待辦」，內容可參考 `trip-pack` | 不另外產檔 |
 | 要很多次對話才排得完的長途旅行 | `trip-planner` | 它的 CLAUDE.md／memory 檔放在 repo 外 |

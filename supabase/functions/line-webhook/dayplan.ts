@@ -2,7 +2,8 @@
  * 一句話排出一天：用懶人包、願望清單與地點資料，排出最多 3 套行程，核對天氣與營業時間。
  * 只讀資料，不寫入；排版在 dayplan-cards.ts，文字解析在 dayplan-parse.ts。
  */
-import { badgeLine, listedNearStops } from './foodlists.ts';
+import { badgeLine, badgesByPlace, listedNearStops } from './foodlists.ts';
+import { dayKind, honestExtra, honestNotes, type DayKind, type HonestNote } from './honest.ts';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ACT_RULE, CATEGORY_ACT, hhmm, type Act, type DayRequest } from './dayplan-parse.ts';
 import { getSavedLocation } from './food.ts';
@@ -51,6 +52,10 @@ export interface PlanStop {
   costFrom: 'guide' | 'estimate';
   /** 懶人包的必點／小提醒 */
   hint: string | null;
+  /** 懶人包這站的原文（小提醒、必點、花費），誠實提醒會看 */
+  texts?: string[];
+  /** 🧭 誠實提醒；minutes 已經加上多抓的時間 */
+  honest?: HonestNote[];
 }
 
 export interface DraftPlan {
@@ -172,7 +177,43 @@ function toStop(place: PlanPlace, act: Act, guideStop?: PlanGuideStop): PlanStop
     cost: fromGuide ?? rule.cost,
     costFrom: fromGuide != null ? 'guide' : 'estimate',
     hint: guideStop?.must_try || guideStop?.tip || null,
+    texts: [guideStop?.tip, guideStop?.must_try, guideStop?.cost].filter((t): t is string => !!t),
   };
+}
+
+/** 加上誠實提醒：要排隊、假日人多、步道比官方久的站，待的時間多抓（honest.ts，跟健檢同一支） */
+export function applyHonest(
+  stops: PlanStop[],
+  day: DayKind,
+  notes: ReadonlyMap<number, string | null> = new Map(),
+  badges: ReadonlyMap<number, string[]> = new Map()
+): PlanStop[] {
+  return stops.map((s) => {
+    const honest = honestNotes(
+      {
+        name: s.place.name,
+        category: s.place.category,
+        texts: [...(s.texts ?? []), notes.get(s.place.id)],
+        badges: badges.get(s.place.id),
+        baseMinutes: s.minutes,
+      },
+      day
+    );
+    return honest.length ? { ...s, minutes: s.minutes + honestExtra(honest), honest } : s;
+  });
+}
+
+/** 排進去的站的地點備註（全部地點不讀備註，太大） */
+async function fetchNotes(db: SupabaseClient, ids: number[]): Promise<Map<number, string | null>> {
+  const out = new Map<number, string | null>();
+  if (!ids.length) return out;
+  const { data, error } = await db.from('dating_map_places').select('id,note').in('id', ids);
+  if (error) {
+    console.error('[line-webhook] 排一天讀備註失敗', error.message);
+    return out;
+  }
+  for (const r of (data ?? []) as { id: number; note: string | null }[]) out.set(r.id, r.note);
+  return out;
 }
 
 /** 一站一站算時間：從起始時間開始，每站待預估的時間，加上站與站之間的交通 */
@@ -481,7 +522,14 @@ export async function planDay(db: SupabaseClient, req: DayRequest, actor: string
   const weatherAt = nearHits[0] ?? origin;
   const weather = await fetchDayWeather(weatherAt, req.date);
 
-  const drafts = buildPlans(req, guides, places, { origin, wet: weather ? isWet(weather) : null, rng: Math.random });
+  const built = buildPlans(req, guides, places, { origin, wet: weather ? isWet(weather) : null, rng: Math.random });
+  const stopPlaces = [...new Map(built.flatMap((d) => d.stops.map((s) => [s.place.id, s.place] as const))).values()];
+  const [notes, badges] = await Promise.all([
+    fetchNotes(db, stopPlaces.map((p) => p.id)),
+    badgesByPlace(db, stopPlaces).catch(() => new Map<number, string[]>()),
+  ]);
+  const day = dayKind(req.date);
+  const drafts = built.map((d) => ({ ...d, stops: applyHonest(d.stops, day, notes, badges) }));
   const hours = new HoursLookup(db, taipeiToday(now));
   let looked = 0;
   const plans: DayPlan[] = [];
