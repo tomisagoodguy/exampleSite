@@ -358,7 +358,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - 地圖上按「❤️ 想去」走原本的 `dating_map_toggle_like`，跟清單卡片的按讚是同一個欄位 `liked_by`
 - **介紹頁每一站的「🍴 附近吃的／👀 附近可以逛的」**：`html` 裡每站 `<h3>` 後面放 `<div class="near" data-near="地點id,…">`（沒有地點的站，例如飯店，用 `data-near-latlng="lat,lng"`），頁尾 `<script src="/adventure-map/trip-near.js" defer>`。`static/adventure-map/trip-near.js` 用同一組密碼即時讀 `dating_map_places`，分兩組列出 500 公尺內的 `food` / `cafe`，以及 `museum` / `walk` / `shop` / `diy` / `scenery`（排除行程站與帶 `data-place-id` 的備案）；吃的沒有就提示最近一家（3 公里內），逛的沒有就不顯示。改 `html` 時別把這些 placeholder 弄掉；用 SQL `replace()` 前先確認目標字串只出現一次
 - **備案框**（每站的 `<div class="alt">`）：手寫推薦的店／景點，每個 `<li data-place-id="地點id">`。**只要在當天行程附近就列，不要因營業時間跟行程對不上就移到「下次再去」**，在說明裡標清楚幾點關、晚上是否已關，讓兩人當天自己換
-- **新增旅行、排行程、寫介紹頁一律先調用 `trip-planner-picturebook` skill**（2026-11-15 起，`~/.claude/skills/trip-planner-picturebook/`）：收資料清單、防歇業查證、今天模式＋天氣（每趟必做）、桌面／手機截圖閘門都在裡面；放進破關地圖時仍守本節的 `dating_map_docs`／密碼／class 規則，版面以下方台南為底
+- **新增旅行、排行程、寫介紹頁一律先調用 `trip-planner-picturebook` skill**（2026-11-15 起，`~/.claude/skills/trip-planner-picturebook/`；整段流程與其他旅遊 skill 的分工見下方「旅遊 skill 怎麼選」）：收資料清單、防歇業查證、今天模式＋天氣（每趟必做）、桌面／手機截圖閘門都在裡面；放進破關地圖時仍守本節的 `dating_map_docs`／密碼／class 規則，版面以下方台南為底
 - **台南這趟的版面＝之後每趟旅行的預設風格**（2026-10-24 改成日系繪本風，**只用淺色、沒有夜間按鈕**；Huninn 字型、和紙白 `#FFFCF6`、3px 墨灰 `#3E3A39` 框、大圓角、珊瑚粉／山吹黃／水色／若竹綠四色平塗，插圖是 `html` 內的 SVG，題材換成該目的地的地標、交通、風景）。新增旅行時複製台南的頭尾改內容即可；女友想去的點標 `💕 寶寶要去的`，文字裡也稱「寶寶」，不要寫「女友」：頂端固定 `<header class="topbar">`（匯出按鈕會插進來）→ 首頁插圖＋出發倒數 → `.datetabs` 日期切換 → 「路線示意圖」`<details id="mapbox">` → 三個 `section.day`。這些都在 `<!-- Day 1 -->` 前面的頁首與 `<footer>` 之後的腳本裡，**中間的行程內容沒動**，之後改版也照這樣只換頭尾，用 `replace()` 補細節
   - 日期切換只是對 `section.day` 加 `.is-off`（`display:none`），**不要改用 `hidden` 屬性**：`trip-export.js` 轉 Markdown 會跳過 `hidden` 元素，那幾天就不會出現在文字檔；列印時 CSS 會把三天全部攤開
   - 「必去」徽章由頁尾腳本自動加在 `.stop.key` 的 `<h3>` 前；交通標籤直接寫在 `html`：`<p class="rides"><span class="ride ride--moto">🛵 機車 1.2 公里</span></p>`（`moto`／`walk`／`taxi`／`bike`／`boat`／`train`），移動列寫在 `.stop.move` 的 `<h3>` 裡
@@ -616,6 +616,36 @@ pipe 左右必須有空格，separator 使用 `---`：
 - **不知道密碼也能測 UI**：Playwright 用 `add_init_script` 預設 localStorage `dating_map_passphrase`（順便設 `dating_map_identity`、`adv-intro-dismissed`），再 `page.route('**/rest/v1/**')` 回假資料（`rpc/dating_map_check_passphrase` 回 `true`，各表回 JSON 陣列），`**/realtime/**` 直接 abort；用 `uv run --with playwright python -I` 跑獨立腳本。桌面寬切公帳點 `[data-desk-target="ledger"]`，`[data-mode-target]` 是手機底部列，桌面上隱藏、點不到
 
 ---
+
+## 旅遊 skill 怎麼選（2026-12-17）
+
+`.claude/skills/` 裡的旅遊 skill 觸發詞大量重疊（說「行程」「排行程」會同時命中好幾個），在這個 repo 照下表挑，不讓它們自己搶：
+
+| 情境 | 用哪個 | 注意 |
+| --- | --- | --- |
+| 新目的地查資料（景點、吃、交通住宿、在地情報、預算） | `travel-planner`（含 5 個子 skill） | `trip-research` 做同樣的事，預設用 travel-planner |
+| 出國、比飯店機票、查當地語言資料 | `travel-agent` | 它開的 trip 資料夾不要 commit |
+| 查證營業時間、公休、票價、有沒有歇業 | `travel-itinerary-book` 的 `research-and-factcheck.md` 查證流程 | 它的 Interests 段是原作者的口味（歷史、風土、美術），換成兩人的（`taste.ts`、❤️／🔥 紀錄）；它產的 HTML 手冊不用 |
+| 排好後審查 | 🩺 行程健檢（`checkup.ts`），`trip-review` 的 22 項清單補人工看 | 健檢已涵蓋營業時間、順路、太滿、天氣、日落、國定連假、週一博物館、沒排吃的、花費估算 |
+| 寫旅行介紹頁 | `trip-planner-picturebook`（本機 `~/.claude/skills/`） | 照「旅行介紹頁」那段的規則 |
+| 行前清單 | 介紹頁的「出發前待辦」，內容可參考 `trip-pack` | 不另外產檔 |
+| 要很多次對話才排得完的長途旅行 | `trip-planner` | 它的 CLAUDE.md／memory 檔放在 repo 外 |
+
+不要用的：
+- `trip`／`trip-plan`／`trip-go`／`trip-pack` 這套流程：會在目前目錄（＝repo 根目錄）開 `1-目的地-日期/` 資料夾、寫 `current-trip`、另建記帳檔，資料進不了破關地圖和公帳。只拿 `trip-review`、`trip-pack` 的清單當參考；`.gitignore` 已擋這兩種路徑
+- `travel-guide-html`、`travel-guidebook`、`build-personalized-travel-guide-open-source`：做獨立的 HTML／PDF 旅遊手冊，跟旅行介紹頁＋`trip-export.js`（存 PDF／文字檔）重疊
+- `itinerary-optimizer`：只是一段通用提示；順路交給 `route.ts` `orderStops` 與健檢
+- 2026-12-17 已移除與這個專案無關的 `weekend-city-trip`（中國城市）、`travel-operations`（航空公司系統）、`tour-guiding-service-plan`（導遊服務計畫）、`travel-health`（健康紀錄）
+
+### 新旅行一條龍（使用者說「要去 OO」「排 OO 的旅行」時照這個跑）
+
+1. 先看破關地圖已有的：同縣市懶人包（`dating_map_guides`，含 `🧳全台收藏`）、願望清單地點、`done` 地點、👎 的地點，以及長假規劃器／LINE「連假 N天」的方案；有現成的先拿來改
+2. 研究：`travel-planner` 平行跑五個子 skill，只補現成資料沒有的
+3. 查證：照 `travel-itinerary-book` 的查證流程，每站至少兩個來源核對營業時間、公休、票價、歇業
+4. 排程：寫成懶人包（每天一條、同一個 `trip_key`、`sort_order` 連號、`source_url` 填 `/adventure-map/<slug>/`），排進行程後跑 🩺 健檢，有 ❌ 先改
+5. 介紹頁：`trip-planner-picturebook` 寫 `dating_map_docs.html`（日系繪本風、稱「寶寶」、`.near`／`.alt`／`trip-export.js` 照上面的規則），複製載入頁資料夾
+6. 結果只進資料庫（懶人包、地點、旅行卡片），網頁與 LINE 讀同一份，不另寫一套演算法；不新增推播；版面先看手機
+7. 寫資料庫（SQL、RPC）與部署前先問使用者
 
 ## 架構圖（archify skill）
 
