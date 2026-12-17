@@ -4,6 +4,7 @@ import { ACT_RULE, hhmm } from './dayplan-parse.ts';
 import { isWishPlace, type DayPlan, type DayPlanResult, type RouteResult, type TimedStop } from './dayplan.ts';
 import { extraText, legText } from './route.ts';
 import { isWet } from './suggest.ts';
+import { honestLine } from './honest.ts';
 
 type Flex = Record<string, unknown>;
 
@@ -77,6 +78,7 @@ function stopRow(s: TimedStop, i: number): Flex {
   else if (s.hours?.info) lines.push(text(s.hours.info, { size: 'xs', color: C.soft }));
   else if (CHECKED_CATEGORIES.has(s.place.category)) lines.push(text('營業時間沒查到，出門前看一下', { size: 'xs', color: C.soft }));
   if (s.hint) lines.push(text(`💡 ${clip(s.hint, 40)}`, { size: 'xs', color: C.soft }));
+  if (s.honest?.length) lines.push(text(honestLine(s.honest), { size: 'xs', color: C.coral }));
   return column(lines, { margin: 'md', spacing: 'xs' });
 }
 

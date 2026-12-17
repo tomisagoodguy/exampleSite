@@ -166,3 +166,23 @@ export async function listedNearStops(
 /** 一站附近的名單店寫成一行：「🍜 附近名單：阿明豬心冬粉（必比登）300 公尺」 */
 export const nearLine = (picks: NearShop[]): string =>
   `🍜 附近名單：${picks.map(({ shop, km: d }) => `${shop.name}（${badgeLine(shop.badges, 1).replace(/^\p{Extended_Pictographic}️?\s*/u, '')}）${meters(d)}`).join('、')}`;
+
+/**
+ * 破關地圖地點在美食名單上的徽章（名單店匯入時已用 place_id 連好地點，見 #42）：給誠實提醒判斷要不要訂位、排隊。
+ * 只查吃的、喝的；沒連到或查失敗就是空的，不讓整則回覆失敗
+ */
+export async function badgesByPlace(db: SupabaseClient, places: { id: number; category: string }[]): Promise<Map<number, string[]>> {
+  const ids = [...new Set(places.filter((p) => p.category === 'food' || p.category === 'cafe').map((p) => p.id))];
+  const out = new Map<number, string[]>();
+  if (!ids.length) return out;
+  const { data, error } = await db.from('dating_map_food_list_spots').select('place_id,badges').in('place_id', ids);
+  if (error) {
+    console.error('[line-webhook] 名單徽章查詢失敗', error.message);
+    return out;
+  }
+  for (const row of (data ?? []) as { place_id: number | null; badges: string[] | null }[]) {
+    if (row.place_id == null || !row.badges?.length) continue;
+    out.set(row.place_id, [...new Set([...(out.get(row.place_id) ?? []), ...row.badges])]);
+  }
+  return out;
+}

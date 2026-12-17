@@ -1773,6 +1773,23 @@ body.adv-tripmap-open {
   margin-top: 2px;
 }
 
+/* 🧭 誠實提醒（honest.ts）：一句一塊，手機上自動換行，不用小於 0.8rem 的字 */
+.adv-guide-stop-honest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--adv-coral-deep);
+}
+
+.adv-guide-stop-honest span + span::before {
+  content: '・';
+  color: var(--adv-muted);
+}
+
 .adv-guide-stop-extra {
   display: flex;
   flex-wrap: wrap;

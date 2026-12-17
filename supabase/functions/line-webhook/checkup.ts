@@ -6,6 +6,7 @@
  * 2026-12-17 補上 trip-review skill（fdjkgh580/claude-trip-skills）審查清單裡國內一日行程用得到的幾項：
  * 日落（看風景的站排太晚）、國定連假（人多、營業時間可能不準）、週一博物館沒查到營業時間、
  * 中午／晚上沒排吃的、整天花費估算。都是純計算，不多查 API、不推播。
+ * 2026-12-17 加 🧭 誠實提醒（honest.ts）：要預約、假日排隊、人多、步道比官方久，排時間時自動多抓。
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ACT_RULE, CATEGORY_ACT } from './dayplan-parse.ts';
@@ -14,6 +15,8 @@ import { HoursLookup, spansText, type DayHours, type Span } from './hours.ts';
 import { fetchAreaForecast, type AreaForecast } from './rain.ts';
 import { legMinutes, orderStops, roadKm, type LatLng, type RouteStop } from './route.ts';
 import { isWet } from './suggest.ts';
+import { dayKind, honestExtra, honestNotes, type DayKind, type HonestNote } from './honest.ts';
+import { badgesByPlace } from './foodlists.ts';
 import { shortDate, utcDay, weekdayText } from './checkup-date.ts';
 
 export interface CheckPlace {
@@ -25,9 +28,13 @@ export interface CheckPlace {
   is_indoor: boolean | null;
   stale_reason?: string | null;
   sort_order?: number | null;
+  /** 地點備註（誠實提醒會看） */
+  note?: string | null;
+  /** 美食名單徽章（誠實提醒會看；查不到就沒有） */
+  badges?: string[];
 }
 
-export type Severity = 'error' | 'warn' | 'tip' | 'unverified';
+export type Severity = 'error' | 'warn' | 'honest' | 'tip' | 'unverified';
 
 export interface Finding {
   severity: Severity;
@@ -138,8 +145,13 @@ export function sunsetMinutes(date: string, lat: number, lng: number, tzHours = 
 
 // ───────────────────────── 純邏輯（可單獨測） ─────────────────────────
 
-/** 依目前順序排時間；回傳每站預計幾點到、幾點走，與路上總分鐘、公里 */
-export function schedule(places: CheckPlace[], start = DAY_START) {
+/** 一站的誠實提醒（day＝那天是不是假日） */
+export function placeHonest(p: CheckPlace, day: DayKind): HonestNote[] {
+  return honestNotes({ name: p.name, category: p.category, texts: [p.note], badges: p.badges, baseMinutes: stayMinutes(p) }, day);
+}
+
+/** 依目前順序排時間；回傳每站預計幾點到、幾點走，與路上總分鐘、公里。extraOf 是每站要多抓的分鐘（誠實提醒） */
+export function schedule(places: CheckPlace[], start = DAY_START, extraOf: (p: CheckPlace) => number = () => 0) {
   const rows: { place: CheckPlace; arrive: number; leave: number; legMin: number; legKm: number | null }[] = [];
   let t = start;
   let travel = 0;
@@ -159,7 +171,7 @@ export function schedule(places: CheckPlace[], start = DAY_START) {
     }
     travel += legMin;
     const arrive = t + legMin;
-    const leave = arrive + stayMinutes(p);
+    const leave = arrive + stayMinutes(p) + extraOf(p);
     rows.push({ place: p, arrive, leave, legMin, legKm });
     t = leave;
   });
@@ -238,7 +250,10 @@ export function runCheckup(
   forecastExpected: boolean
 ): Checkup {
   const findings: Finding[] = [];
-  const base = schedule(places);
+  const day = dayKind(date);
+  const honest = new Map(places.map((p) => [p.id, placeHonest(p, day)]));
+  const extraOf = (p: CheckPlace) => honestExtra(honest.get(p.id) ?? []);
+  const base = schedule(places, DAY_START, extraOf);
   const rows: TimelineRow[] = [];
   let shift = 0;
   /** 營業時間沒查到（沒查、查不到、Google 沒寫）的站 */
@@ -247,7 +262,7 @@ export function runCheckup(
   base.rows.forEach((r, i) => {
     const p = r.place;
     const arrive = r.arrive + shift;
-    const stay = stayMinutes(p);
+    const stay = stayMinutes(p) + extraOf(p);
     let mark: TimelineRow['mark'] = '';
     let note: string | null = null;
     if (p.stale_reason) {
@@ -270,6 +285,11 @@ export function runCheckup(
       findings.push({ severity: 'warn', text: `${base.rows[i - 1].place.name} 到 ${p.name} 車程約 ${r.legMin} 分，可以拆成兩天` });
     }
   });
+
+  for (const p of places) {
+    const notes = honest.get(p.id) ?? [];
+    if (notes.length) findings.push({ severity: 'honest', text: `${p.name}：${notes.map((n) => n.text).join('・')}` });
+  }
 
   const noCoords = places.filter((p) => !located(p));
   if (noCoords.length) {
@@ -353,7 +373,7 @@ export function runCheckup(
   return { date, rows, findings, travelMinutes: base.travel, km: Math.round(base.km * 10) / 10, sunset, cost: costEstimate(places) };
 }
 
-const HEAD: Record<Severity, string> = { error: '❌ 問題', warn: '⚠️ 要注意', tip: '💡 建議', unverified: '❔ 沒驗證' };
+const HEAD: Record<Severity, string> = { error: '❌ 問題', warn: '⚠️ 要注意', honest: '🧭 誠實提醒', tip: '💡 建議', unverified: '❔ 沒驗證' };
 
 /** LINE 文字 */
 export function checkupText(c: Checkup, extraUnverified: string | null = null): string {
@@ -371,7 +391,7 @@ export function checkupText(c: Checkup, extraUnverified: string | null = null): 
     ...c.rows.map((r, i) => `${i + 1}. ${clock(r.arrive)} ${r.place.name}${r.mark ? ` ${r.mark}` : ''}${r.hoursNote ? ` ${r.hoursNote}` : ''}`),
   ];
   const findings = extraUnverified ? [...c.findings, { severity: 'unverified' as const, text: extraUnverified }] : c.findings;
-  for (const sev of ['error', 'warn', 'tip', 'unverified'] as Severity[]) {
+  for (const sev of ['error', 'warn', 'honest', 'tip', 'unverified'] as Severity[]) {
     const list = findings.filter((f) => f.severity === sev);
     if (!list.length) continue;
     lines.push('', HEAD[sev], ...list.map((f) => `・${f.text}`));
@@ -382,7 +402,7 @@ export function checkupText(c: Checkup, extraUnverified: string | null = null): 
 
 // ───────────────────────── 讀資料 ─────────────────────────
 
-const COLUMNS = 'id,name,category,lat,lng,is_indoor,stale_reason,sort_order';
+const COLUMNS = 'id,name,category,lat,lng,is_indoor,stale_reason,sort_order,note';
 
 /** 沒指定日期時，找今天以後最近一個有排地點的日子 */
 export async function nextPlannedDate(db: SupabaseClient, today: string): Promise<string | null> {
@@ -409,8 +429,12 @@ export async function checkupReply(db: SupabaseClient, dateArg: string | null, t
     .eq('visit_date', date)
     .order('sort_order', { ascending: true, nullsFirst: false });
   if (error) throw error;
-  const places = (data ?? []) as CheckPlace[];
-  if (!places.length) return `${shortDate(date)}（${weekdayText(date)}）行程裡沒有排地點，傳「健檢」會看最近一個有排的日子`;
+  const rows = (data ?? []) as CheckPlace[];
+  if (!rows.length) return `${shortDate(date)}（${weekdayText(date)}）行程裡沒有排地點，傳「健檢」會看最近一個有排的日子`;
+
+  // 名單店的徽章給誠實提醒看（必比登要排隊、米其林要訂位）；查不到就當沒有
+  const badges = await badgesByPlace(db, rows).catch(() => new Map<number, string[]>());
+  const places = rows.map((p) => (badges.has(p.id) ? { ...p, badges: badges.get(p.id) } : p));
 
   const targets = places
     .filter((p) => !p.stale_reason && HOURS_CATEGORIES.has(p.category) && located(p))
