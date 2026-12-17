@@ -21,12 +21,6 @@
       "skillPath": "itinerary-optimizer/SKILL.md",
       "computedHash": "beeaed0315851aa1c81cae1da0e328b8163e8cd24b2a1331fa941e4305637f48"
     },
-    "tour-guiding-service-plan": {
-      "source": "lionelsimai/claude-skills-collection",
-      "sourceType": "github",
-      "skillPath": "skills/tour-guiding-service-plan/SKILL.md",
-      "computedHash": "f34c8d98ff742345260a385dc2c3d41d5a2f8bcdf2f1f761fb69989e443134f3"
-    },
     "travel-agent": {
       "source": "the-jared/travel-agent",
       "sourceType": "github",
@@ -45,23 +39,11 @@
       "skillPath": "SKILL.md",
       "computedHash": "6ea4089aa96a9ca4154ef50edf5e1e932385eb7133de4a8de96f056b5b55a1e7"
     },
-    "travel-health": {
-      "source": "huifer/wellally-health-skills",
-      "sourceType": "github",
-      "skillPath": "skills/travel-health/SKILL.md",
-      "computedHash": "981777f5bf2bf52260829c33b1af9d1d4ea41be3c4e957cb500de192e8c7ba3f"
-    },
     "travel-itinerary-book": {
       "source": "jechiu16/travel-itinerary-book",
       "sourceType": "github",
       "skillPath": "SKILL.md",
       "computedHash": "30ab183b33f18278ced92731c7496cfe86699fdb82db549b46699aabba262ab2"
-    },
-    "travel-operations": {
-      "source": "tinh2/skills-hub-registry",
-      "sourceType": "github",
-      "skillPath": "analysis/travel-operations/SKILL.md",
-      "computedHash": "1138f96db01d6015382916e563a1414c75e917820f3dfb0ec6b1ad21353f971b"
     },
     "travel-planner": {
       "source": "mistlemma/travel-planner",
@@ -110,12 +92,6 @@
       "sourceType": "github",
       "skillPath": ".claude/skills/trip-review/SKILL.md",
       "computedHash": "be18135d1b1dd5d1d9654e27adc13c1a075b8b6dbde90d32d273c5b3d210f03d"
-    },
-    "weekend-city-trip": {
-      "source": "liangdabiao/weekend-city-trip",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "4622b1ee128a6ab30978714ba26b9e87bf52814003fd04f7ac4fcc5a74e28697"
     }
   }
 }
