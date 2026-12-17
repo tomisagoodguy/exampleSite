@@ -33,6 +33,7 @@ import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, t
 import { mealLines, type MealStop } from './mealstop.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 import { FEEDBACK_OPTIONS, type FeedbackItem } from './feedback-core.ts';
+import { guideStopHonest, honestLine } from './honest.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店、
@@ -1034,6 +1035,8 @@ export function detailText(
     if (s.tip && withTips) lines.push(s.tip);
     if (s.must_try) lines.push(`👍 ${s.must_try}`);
     if (s.cost) lines.push(`💰 ${s.cost}`);
+    const honest = honestLine(guideStopHonest(s));
+    if (honest) lines.push(honest);
     const food = nearFood.get(i);
     if (food?.length) lines.push(nearLine(food));
   });
