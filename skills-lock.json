@@ -9,35 +9,11 @@
       "source": "tt-a1i/archify",
       "sourceType": "github"
     },
-    "build-personalized-travel-guide-open-source": {
-      "source": "TokenHungryMash/personalized-travel-guide-skill",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "1eb96ef1dafbe1b00d4f6114a0be9d8e8570a3eeb32bf5ad8a4ea7ba5b03035b"
-    },
-    "itinerary-optimizer": {
-      "source": "OneWave-AI/claude-skills",
-      "sourceType": "github",
-      "skillPath": "itinerary-optimizer/SKILL.md",
-      "computedHash": "beeaed0315851aa1c81cae1da0e328b8163e8cd24b2a1331fa941e4305637f48"
-    },
     "travel-agent": {
       "source": "the-jared/travel-agent",
       "sourceType": "github",
       "skillPath": "travel-agent/SKILL.md",
       "computedHash": "7a2ec853b8ce6f98769354f3585f9b6c277cb4d9a076fbac8bf52646322070c5"
-    },
-    "travel-guide-html": {
-      "source": "peterc-ntust/travel-guide-html",
-      "sourceType": "github",
-      "skillPath": "travel-guide-html/SKILL.md",
-      "computedHash": "cf5f69cfdcfb7f0a3a3bde3273984c03b73348e4d39acd07f8fa564f2897ab9c"
-    },
-    "travel-guidebook": {
-      "source": "geekjourneyx/travel-guidebook",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "6ea4089aa96a9ca4154ef50edf5e1e932385eb7133de4a8de96f056b5b55a1e7"
     },
     "travel-itinerary-book": {
       "source": "jechiu16/travel-itinerary-book",
@@ -51,29 +27,11 @@
       "skillPath": "SKILL.md",
       "computedHash": "3099028fb60ffe501fecf96e39ecbf5e9d624867b230010987ac198885f1cfc5"
     },
-    "trip": {
-      "source": "fdjkgh580/claude-trip-skills",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/trip/SKILL.md",
-      "computedHash": "a02fb4f193f15437c1af74d28c25413765bfdd4cba086317099bca8b5376a22c"
-    },
-    "trip-go": {
-      "source": "fdjkgh580/claude-trip-skills",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/trip-go/SKILL.md",
-      "computedHash": "e9c82e2a7a5e090788f76e14db17b0724a3a2d6542ecde2896494aae50ed8876"
-    },
     "trip-pack": {
       "source": "fdjkgh580/claude-trip-skills",
       "sourceType": "github",
       "skillPath": ".claude/skills/trip-pack/SKILL.md",
       "computedHash": "aca94840aaba700464428808f99fc2b7e8edeb2a98c3dc05de835a583ecff475"
-    },
-    "trip-plan": {
-      "source": "fdjkgh580/claude-trip-skills",
-      "sourceType": "github",
-      "skillPath": ".claude/skills/trip-plan/SKILL.md",
-      "computedHash": "2b1b6bc803074fc6aa18e4bfc924fbf7c8e98098af2572aa061ad60322a86969"
     },
     "trip-planner": {
       "source": "aliasunder/agent-skills",

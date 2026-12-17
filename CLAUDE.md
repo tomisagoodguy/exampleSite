@@ -633,11 +633,14 @@ pipe 左右必須有空格，separator 使用 `---`：
 | 行前清單 | 介紹頁的「出發前待辦」，內容可參考 `trip-pack` | 不另外產檔 |
 | 要很多次對話才排得完的長途旅行 | `trip-planner` | 它的 CLAUDE.md／memory 檔放在 repo 外 |
 
-不要用的：
-- `trip`／`trip-plan`／`trip-go`／`trip-pack` 這套流程：會在目前目錄（＝repo 根目錄）開 `1-目的地-日期/` 資料夾、寫 `current-trip`、另建記帳檔，資料進不了破關地圖和公帳。只拿 `trip-review`、`trip-pack` 的清單當參考；`.gitignore` 已擋這兩種路徑
+使用時注意：
+- `trip-review`、`trip-pack`、`trip-research` 只當參考清單讀，不要照它們的流程跑：它們要讀 `current-trip` 和 `1-目的地-日期/` 資料夾，會叫你先打 `/trip`、`/trip-plan`、`/trip-go`（都已移除），產出的檔案也進不了破關地圖和公帳。`.gitignore` 仍擋這兩種路徑
+
+2026-12-17 已移除，不要再裝回來（使用者要求時除外）：
+- `trip`、`trip-plan`、`trip-go`：行程寫成本機檔案、另建記帳檔，網頁和 LINE 都讀不到
 - `travel-guide-html`、`travel-guidebook`、`build-personalized-travel-guide-open-source`：做獨立的 HTML／PDF 旅遊手冊，跟旅行介紹頁＋`trip-export.js`（存 PDF／文字檔）重疊
 - `itinerary-optimizer`：只是一段通用提示；順路交給 `route.ts` `orderStops` 與健檢
-- 2026-12-17 已移除與這個專案無關的 `weekend-city-trip`（中國城市）、`travel-operations`（航空公司系統）、`tour-guiding-service-plan`（導遊服務計畫）、`travel-health`（健康紀錄）
+- 與這個專案無關的 `weekend-city-trip`（中國城市）、`travel-operations`（航空公司系統）、`tour-guiding-service-plan`（導遊服務計畫）、`travel-health`（健康紀錄）
 
 ### 新旅行一條龍（使用者說「要去 OO」「排 OO 的旅行」時照這個跑）
 
