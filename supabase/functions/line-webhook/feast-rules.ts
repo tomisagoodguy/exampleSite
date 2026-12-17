@@ -1,5 +1,5 @@
 /**
- * 🥂 過節大餐：節日日期、類型、每人預算、排序與訂位提醒。網頁 feast.ts 與 LINE feast.ts 都直接 import，
+ * 🥂 吃大餐（平常日、過節都能挑）：日期、類型、每人預算、排序與訂位提醒。網頁 feast.ts 與 LINE feast.ts 都直接 import，
  * 兩邊不會各算一套。純模組：不用 Deno 全域、不用 npm:，不查資料
  */
 import { placeUrl, shopSearchUrl, LISTS } from './foodrules.ts';
@@ -35,7 +35,9 @@ export type Budget = keyof typeof BUDGETS;
 export const BUDGET_ORDER = Object.keys(BUDGETS) as Budget[];
 export const isBudget = (v: unknown): v is Budget => typeof v === 'string' && hasKey(BUDGETS, v);
 
-export const FEAST_PAGE = 5;
+export const FEAST_TITLE = '🥂 吃大餐';
+/** 沒選日子＝平常日：不看那天公休，改在店家下面寫固定公休日 */
+export const ANY_DAY = '🍽️ 平常日';
 export const REMIND_DAYS = 21;
 const FEAST_OCCASIONS = ['xmas', 'newyear', 'valentine'];
 const SAME_SHOP_KM = 0.15;
@@ -181,6 +183,8 @@ export interface FeastPick {
   /** 米其林徽章 */
   badges: string[];
   phone: string | null;
+  /** 「週一、週二公休」；沒有固定公休或沒確認是 null */
+  closedText: string | null;
   closedUnknown: boolean;
   /** 精選店的查證日期；名單店沒有逐家查過是 null */
   checkedAt: string | null;
@@ -191,7 +195,7 @@ export interface FeastPick {
 export interface FeastQuery {
   kind: FeastKindPick;
   budget: Budget;
-  /** null＝還沒決定日子，不看公休 */
+  /** null＝平常日，不看公休 */
   date: string | null;
 }
 
@@ -203,6 +207,9 @@ export interface FeastResult {
   /** 那天固定公休而拿掉的店名 */
   closed: string[];
 }
+
+const closedText = (days: number[] | null): string | null =>
+  days?.length ? `${[...days].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => `週${WEEKDAY[d]}`).join('、')}公休` : null;
 
 const money = (n: number): string => n.toLocaleString('en-US');
 
@@ -242,6 +249,7 @@ const fromShop = (s: FeastShop, badges: string[]): FeastPick => ({
   buzz: s.buzz,
   badges,
   phone: s.phone,
+  closedText: closedText(s.closed_weekdays),
   closedUnknown: s.closed_weekdays == null,
   checkedAt: s.checked_at,
   url: placeUrl(s.name, s.google_place_id),
@@ -257,6 +265,7 @@ const fromListed = (l: FeastListed, kinds: FeastKind[]): FeastPick => ({
   buzz: null,
   badges: michelinBadges(l),
   phone: null,
+  closedText: null,
   closedUnknown: true,
   checkedAt: null,
   url: shopSearchUrl(l.name, l.address),

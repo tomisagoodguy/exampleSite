@@ -51,7 +51,7 @@ export type Parsed =
   | { type: 'explore' }
   | { type: 'transit' }
   | { type: 'food_lists' }
-  /** 🥂 過節大餐（feast.ts） */
+  /** 🥂 吃大餐（feast.ts） */
   | { type: 'feast' }
   | { type: 'wish'; a: WishAction; q: string }
   | { type: 'react'; r: Reaction; q: string }
@@ -205,6 +205,9 @@ const COMMANDS: Record<string, Parsed> = {
   名單美食: { type: 'food_lists' },
   附近名單美食: { type: 'food_lists' },
   ...listCommands(),
+  吃大餐: { type: 'feast' },
+  平日大餐: { type: 'feast' },
+  約會餐廳: { type: 'feast' },
   過節大餐: { type: 'feast' },
   節日大餐: { type: 'feast' },
   慶生餐廳: { type: 'feast' },

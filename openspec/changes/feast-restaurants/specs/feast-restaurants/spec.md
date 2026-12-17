@@ -1,12 +1,17 @@
 ## Purpose
 
-Help the couple choose and book a restaurant for birthdays, anniversaries and festivals by date, cuisine type and budget per person, with identical results on the web page and in LINE.
+Help the couple choose and book a nicer restaurant on any ordinary day, birthday, anniversary or festival by date, cuisine type and budget per person, with identical results on the web page and in LINE.
 
 ## ADDED Requirements
 
 ### Requirement: Feast date selection
 
-The system SHALL offer Christmas, New Year's Eve and Valentine's Day using the nearest `dating_map_occasions` row whose end date has not passed, plus every saved birthday or anniversary converted to its next yearly occurrence. Each option SHALL show its date and the number of days left. The web page SHALL also accept any date from today onward.
+The system SHALL default to an ordinary day with no date chosen, and SHALL show results without requiring a date. The system SHALL offer Christmas, New Year's Eve and Valentine's Day using the nearest `dating_map_occasions` row whose end date has not passed, plus every saved birthday or anniversary converted to its next yearly occurrence. Each option SHALL show its date and the number of days left. The web page SHALL also accept any date from today onward.
+
+#### Scenario: Ordinary day
+
+- **WHEN** the user opens the feature without choosing a date
+- **THEN** restaurants are listed without closing-day filtering, and recorded weekly closing days are shown on each entry
 
 #### Scenario: Saved yearly date already passed this year
 
@@ -103,12 +108,12 @@ Each curated result SHALL show the name, district, price or price-not-found labe
 
 ### Requirement: Same feast results on web and LINE
 
-The web page and the LINE bot SHALL produce the same restaurants in the same order for the same date, type and budget. The LINE bot SHALL start the flow on the exact messages `過節大餐`, `節日大餐`, `慶生餐廳`, `生日大餐` and `約會大餐`, and SHALL show at most five restaurants per reply with a control for the next five.
+The web page and the LINE bot SHALL produce the same restaurants in the same order for the same date, type and budget. The LINE bot SHALL start the flow on the exact messages `吃大餐`, `平日大餐`, `約會餐廳`, `過節大餐`, `節日大餐`, `慶生餐廳`, `生日大餐` and `約會大餐`, and SHALL show every match in one reply without paging. The web page SHALL also show every match without paging.
 
 #### Scenario: Start in LINE
 
-- **WHEN** a known user sends `過節大餐`
-- **THEN** the bot replies with the date choices
+- **WHEN** a known user sends `吃大餐`
+- **THEN** the bot replies with the type choices for an ordinary day and a control for choosing a date
 
 #### Scenario: Expense message unaffected
 

@@ -278,7 +278,7 @@ class DatingMapApp {
   private planCheckModule: Promise<typeof import('./plancheck') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
-  /** 🥂 過節大餐存的生日、紀念日 */
+  /** 🥂 吃大餐存的生日、紀念日 */
   private feastSaved: SavedFeastDate[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
   private tasteBundle: TasteBundle | null = null;
@@ -541,7 +541,7 @@ class DatingMapApp {
     });
   }
 
-  /** 🥂 過節大餐：跟 LINE「過節大餐」同一套規則，按下才載入 */
+  /** 🥂 吃大餐：跟 LINE「吃大餐」同一套規則，按下才載入 */
   private setupFeast() {
     document.getElementById('adv-feast-btn')?.addEventListener('click', () => this.openFeast());
   }

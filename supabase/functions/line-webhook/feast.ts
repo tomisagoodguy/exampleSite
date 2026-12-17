@@ -1,11 +1,12 @@
-/** 🥂 過節大餐（LINE）：讀資料、接按鈕；規則都在 feast-rules.ts（網頁共用），卡片在 cards.ts */
+/** 🥂 吃大餐（LINE）：讀資料、接按鈕；規則都在 feast-rules.ts（網頁共用），卡片在 cards.ts */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { feastDateMenu, feastKindMenu, feastBudgetMenu, feastResultMessage, type Message } from './cards.ts';
+import { feastDateMenu, feastKindMenu, feastResultMessage, type Message } from './cards.ts';
 import {
+  BUDGETS,
+  BUDGET_ORDER,
   FEAST_AREA_FILTER,
   FEAST_FAILED,
   FEAST_LIST_COLUMNS,
-  FEAST_PAGE,
   FEAST_SHOP_COLUMNS,
   feastDates,
   isBudget,
@@ -21,7 +22,7 @@ import {
 } from './feast-rules.ts';
 import type { OccasionRow } from './ranking.ts';
 
-/** postback：o 節日鍵（'-' 是還沒決定日子）、k 類型、b 預算、n 從第幾家開始；少哪個就問哪個 */
+/** postback：o 節日鍵（'-' 是平常日）、k 類型、b 預算（沒給＝不限）；n 是舊卡片的頁碼，收下但不用 */
 export interface FeastStep {
   s: 'ft';
   o?: string;
@@ -44,7 +45,7 @@ export function isFeastStep(data: unknown): data is FeastStep {
 }
 
 export interface FeastReply {
-  message: Message;
+  messages: Message[];
   buttons: { label: string; data: FeastStep }[];
 }
 
@@ -52,7 +53,7 @@ export interface FeastReply {
 async function rows<T>(label: string, query: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[] | null> {
   const { data, error } = await query;
   if (error) {
-    console.error(`[line-webhook] 過節大餐：${label}讀取失敗`, error.message);
+    console.error(`[line-webhook] 吃大餐：${label}讀取失敗`, error.message);
     return null;
   }
   return (data ?? []) as T[];
@@ -79,27 +80,21 @@ export async function feastReply(db: SupabaseClient, step: FeastStep, today: str
   const dates = await loadDates(db, today);
   // 日子被刪掉、或舊卡片上的節日已經不在清單裡：重新選
   const day = dates.find((d) => d.key === step.o) ?? null;
-  if (!step.o || (step.o !== NO_DATE && !day)) return { message: feastDateMenu(dates), buttons: [] };
-  if (!step.k) return { message: feastKindMenu(step.o, day), buttons: [] };
-  if (!step.b) return { message: feastBudgetMenu(step.o, step.k, day), buttons: [] };
+  if (!step.o || (step.o !== NO_DATE && !day)) return { messages: [feastDateMenu(dates)], buttons: [] };
+  if (!step.k) return { messages: [feastKindMenu(step.o, day)], buttons: [] };
 
   const [shops, listed] = await Promise.all([loadShops(db), loadListed(db)]);
-  const base = { s: 'ft' as const, o: step.o, k: step.k, b: step.b };
+  const base = { s: 'ft' as const, o: step.o, k: step.k, b: step.b ?? 'any' };
   if (!shops && !listed) {
-    return { message: { type: 'text', text: FEAST_FAILED }, buttons: [{ label: '🔄 再試一次', data: base }] };
+    return { messages: [{ type: 'text', text: FEAST_FAILED }], buttons: [{ label: '🔄 再試一次', data: base }] };
   }
-  const result = pickFeast(shops ?? [], listed ?? [], { kind: step.k, budget: step.b, date: day?.date ?? null });
-  const all = [...result.picks, ...result.unknownPrice];
-  const from = step.n && step.n < all.length ? step.n : 0;
-  const next = from + FEAST_PAGE;
+  const result = pickFeast(shops ?? [], listed ?? [], { kind: step.k, budget: base.b, date: day?.date ?? null });
   return {
-    message: feastResultMessage(result, { day, kind: step.k, budget: step.b, from, missing: missingNote(Boolean(shops), Boolean(listed)) }),
+    messages: feastResultMessage(result, { day, kind: step.k, budget: base.b, missing: missingNote(Boolean(shops), Boolean(listed)) }),
     buttons: [
-      ...(next < all.length ? [{ label: `👉 再看 ${Math.min(FEAST_PAGE, all.length - next)} 家`, data: { ...base, n: next } }] : []),
-      ...(!result.picks.length && step.b !== 'any' ? [{ label: '💰 不限預算', data: { ...base, b: 'any' as const } }] : []),
       { label: '🍴 換類型', data: { s: 'ft', o: step.o } },
-      { label: '💰 換預算', data: { s: 'ft', o: step.o, k: step.k } },
-      { label: '📅 換日子', data: { s: 'ft' } },
+      ...BUDGET_ORDER.filter((b) => b !== base.b).map((b) => ({ label: `💰 ${BUDGETS[b].label}`, data: { ...base, b } })),
+      { label: day ? '📅 換日子' : '📅 要過節？挑日子', data: { s: 'ft' } },
     ],
   };
 }

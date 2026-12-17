@@ -43,7 +43,7 @@ import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
-import { feastReply, isFeastStep, type FeastStep } from './feast.ts';
+import { feastReply, isFeastStep, NO_DATE, type FeastStep } from './feast.ts';
 import { fetchMealStops } from './mealdb.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
@@ -514,10 +514,11 @@ async function foodListsText(
   return given || recent ? text : text + noLocationHint;
 }
 
-/** 🥂 過節大餐：選日子 → 類型 → 每人預算 → 卡片 */
+/** 🥂 吃大餐：選類型就列全部（預設平常日、不限預算），日子和預算在下面的按鈕換 */
 async function replyFeast(db: SupabaseClient, replyToken: string, step: FeastStep): Promise<void> {
   const res = await feastReply(db, step, todayInTaipei());
-  await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
+  const last = res.messages[res.messages.length - 1];
+  await replyMessage(replyToken, last, res.buttons.map((b) => button(b.label, b.data)), res.messages.slice(0, -1));
 }
 
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string, meal?: Meal): Promise<void> {
@@ -1156,7 +1157,7 @@ async function onText(
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
-  if (parsed.type === 'feast') await replyFeast(db, replyToken, { s: 'ft' });
+  if (parsed.type === 'feast') await replyFeast(db, replyToken, { s: 'ft', o: NO_DATE });
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor, parsed.meal);
   if (parsed.type === 'food_list') await handleFoodList(db, replyToken, actor, parsed.list);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);

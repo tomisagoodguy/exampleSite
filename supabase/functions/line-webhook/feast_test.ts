@@ -89,8 +89,8 @@ Deno.test('訂位提醒：21 天內、沒關掉的最近一個', () => {
   assertEquals(bookingReminder([at('2027-12-24')], '2027-12-10', [dismissKey(near)])?.date, '2027-12-24');
 });
 
-Deno.test('五句指令進流程，後面有金額的還是記帳', () => {
-  for (const t of ['過節大餐', '節日大餐', '慶生餐廳', '生日大餐', '約會大餐']) assertEquals(parseText(t, TODAY)?.type, 'feast');
+Deno.test('指令進流程，後面有金額的還是記帳', () => {
+  for (const t of ['吃大餐', '平日大餐', '約會餐廳', '過節大餐', '節日大餐', '慶生餐廳', '生日大餐', '約會大餐']) assertEquals(parseText(t, TODAY)?.type, 'feast');
   const p = parseText('生日大餐 3200', TODAY);
   assert(p && p.type !== 'feast' && JSON.stringify(p).includes('3200'));
 });
@@ -111,11 +111,11 @@ const ask = (step: Omit<FeastStep, 's'>, tables: Record<string, unknown[] | 'fai
   feastReply(fakeDb({ dating_map_occasions: OCC, ...tables }), { s: 'ft', ...step }, TODAY);
 const ALL = { o: 'xmas', k: 'all', b: 'any' } as const;
 
-Deno.test('LINE：日子 → 類型 → 預算 → 一次 5 家，postback 都在 300 字元內', async () => {
-  const shops = Array.from({ length: 7 }, (_, i) => shop(`店${i}`, i ? {} : { phone: '02-1234-5678' }));
+Deno.test('LINE：類型 → 一次列完全部（不分頁），postback 都在 300 字元內', async () => {
+  const shops = Array.from({ length: 80 }, (_, i) => shop(`店${i}`, i ? {} : { phone: '02-1234-5678' }));
   const tables = { dating_map_feast_shops: shops };
   const steps = [await ask({}, tables), await ask({ o: 'xmas' }, tables), await ask({ o: 'xmas', k: 'all' }, tables), await ask(ALL, tables)];
-  assert(JSON.stringify(steps[0].message).includes('12/24（四）'));
+  assert(JSON.stringify(steps[0].messages).includes('12/24（四）'));
   const all = JSON.stringify(steps);
   for (const m of all.matchAll(/"data":"((?:[^"\\]|\\.)*)"/g)) {
     const data: string = JSON.parse(`"${m[1]}"`);
@@ -123,40 +123,55 @@ Deno.test('LINE：日子 → 類型 → 預算 → 一次 5 家，postback 都�
     assert(isFeastStep(JSON.parse(data)), data);
   }
   for (const b of steps.flatMap((s) => s.buttons)) assert(isFeastStep(b.data));
-  const card = JSON.stringify(steps[3].message);
-  assert(card.includes('店4') && !card.includes('店5'));
+  // 沒給預算＝不限，直接出結果
+  assertEquals(JSON.stringify(steps[2].messages), JSON.stringify(steps[3].messages));
+  const card = JSON.stringify(steps[3].messages);
+  for (const s of shops) assert(card.includes(`"text":"${s.name}"`), s.name);
+  // LINE 上限：一次 5 則、一則 12 張、一則 50KB；Quick Reply 13 顆
+  assertEquals(steps[3].messages.length, 2);
+  for (const m of steps[3].messages) {
+    const c = (m as unknown as { contents: { contents: unknown[] } }).contents;
+    assert(c.contents.length <= 12 && new TextEncoder().encode(JSON.stringify(c)).length < 50_000);
+  }
+  assert(steps[3].buttons.length <= 11);
   assertEquals(card.match(/📞 訂位/g)?.length, 2); // 一顆按鈕：顯示文字＋動作標籤
   assert(card.includes('tel:0212345678') && card.includes('節日套餐'));
   assert(card.includes('https://example.com/a&b/%E4%B8%AD'));
-  assertEquals(steps[3].buttons[0].data, { s: 'ft', ...ALL, n: 5 });
-  assert(JSON.stringify((await ask({ ...ALL, n: 5 }, tables)).message).includes('店6'));
+  // 舊卡片的「再看 5 家」按了還是列全部
+  assertEquals(JSON.stringify((await ask({ ...ALL, n: 5 }, tables)).messages), card);
+});
+
+Deno.test('平常日不看公休，改寫固定公休日', async () => {
+  const card = JSON.stringify((await ask({ o: '-', k: 'all' }, { dating_map_feast_shops: [shop('甲', { closed_weekdays: [0, 2, 1] })] })).messages);
+  assert(card.includes('平常日') && card.includes('週一、週二、週日公休') && !card.includes('節日套餐'));
+  assert(JSON.stringify((await ask({ o: '-' }, {})).messages).includes('要過節？挑日子'));
 });
 
 Deno.test('沒有電話就沒有訂位按鈕，地圖還在', async () => {
-  const card = JSON.stringify((await ask(ALL, { dating_map_feast_shops: [shop('甲')] })).message);
+  const card = JSON.stringify((await ask(ALL, { dating_map_feast_shops: [shop('甲')] })).messages);
   assert(!card.includes('訂位"') && card.includes('📍 地圖'));
 });
 
 Deno.test('一份讀不到照樣回另一份並說明；兩份都讀不到才回失敗', async () => {
-  const a = JSON.stringify((await ask(ALL, { dating_map_feast_shops: [shop('甲')], dating_map_food_list_spots: 'fail' })).message);
+  const a = JSON.stringify((await ask(ALL, { dating_map_feast_shops: [shop('甲')], dating_map_food_list_spots: 'fail' })).messages);
   assert(a.includes('甲') && a.includes('米其林名單這次沒讀到'));
-  const b = JSON.stringify((await ask(ALL, { dating_map_feast_shops: 'fail', dating_map_food_list_spots: [listed('乙')] })).message);
+  const b = JSON.stringify((await ask(ALL, { dating_map_feast_shops: 'fail', dating_map_food_list_spots: [listed('乙')] })).messages);
   assert(b.includes('乙') && b.includes('精選店這次沒讀到'));
-  const c = JSON.stringify((await ask(ALL, { dating_map_feast_shops: 'fail', dating_map_food_list_spots: 'fail' })).message);
+  const c = JSON.stringify((await ask(ALL, { dating_map_feast_shops: 'fail', dating_map_food_list_spots: 'fail' })).messages);
   assert(c.includes('暫時讀不到') && !c.includes('沒有符合'));
 });
 
 Deno.test('0 家時給不限預算；節慶表讀不到仍能選存的日子', async () => {
   const none = await ask({ ...ALL, b: 'b3' }, { dating_map_feast_shops: [shop('便宜', { price_min: 1000, price_max: 1000 })] });
-  assert(JSON.stringify(none.message).includes('沒有符合的店'));
-  assertEquals(none.buttons[0].data, { s: 'ft', ...ALL });
+  assert(JSON.stringify(none.messages).includes('沒有符合的店'));
+  assert(none.buttons.some((b) => b.data.b === 'any' && b.label.includes('不限預算')));
   const dates = await ask({}, { dating_map_occasions: 'fail', dating_map_settings: [{ value: [{ key: 'd1', label: '生日', md: '12-20' }] }] });
-  assert(JSON.stringify(dates.message).includes('生日 12/20（日）'));
+  assert(JSON.stringify(dates.messages).includes('生日 12/20（日）'));
 });
 
-Deno.test('不合格的 postback 不收；找吃的選單有過節大餐；節日提醒只在那幾天', () => {
+Deno.test('不合格的 postback 不收；找吃的選單有吃大餐；節日提醒只在那幾天', () => {
   for (const bad of [null, { s: 'ft', k: 'x' }, { s: 'ft', b: 'toString' }, { s: 'ft', o: 5 }, { s: 'ft', n: -1 }, { s: 'ev' }]) assert(!isFeastStep(bad));
-  assert(JSON.stringify(foodMenu({ p: [25.09, 121.52], n: '士林站' })).includes('🥂 過節大餐'));
+  assert(JSON.stringify(foodMenu({ p: [25.09, 121.52], n: '士林站' })).includes('🥂 吃大餐'));
   assertEquals([holidayNote('2026-12-24') !== null, holidayNote('2027-02-14'), holidayNote(null)], [true, null, null]);
   assert(FEAST_SHOP_COLUMNS.includes('google_place_id'));
 });

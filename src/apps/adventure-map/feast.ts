@@ -1,5 +1,5 @@
 /**
- * 🥂 過節大餐：選日子 → 類型 → 每人預算，跟 LINE 打「過節大餐」同一套。
+ * 🥂 吃大餐：平常日或過節 → 類型 → 每人預算，跟 LINE 打「吃大餐」同一套，符合的店一次列完。
  * 規則從 line-webhook/feast-rules 直接 import，網頁只負責讀資料和畫面
  */
 import { esc, openModal } from './ui';
@@ -10,7 +10,8 @@ import {
   FEAST_FAILED,
   FEAST_KINDS,
   FEAST_KIND_ORDER,
-  FEAST_PAGE,
+  FEAST_TITLE,
+  ANY_DAY,
   daysLeftText,
   feastDates,
   feastDay,
@@ -55,6 +56,7 @@ function pickHtml(p: FeastPick, no: number): string {
     <div class="adv-feast-price">💰 ${esc(p.price)}</div>
     ${p.reason ? `<p class="adv-feast-reason">${esc(p.reason)}</p>` : ''}
     ${p.buzz ? `<div class="adv-ff-meta">💬 ${esc(p.buzz)}（討論量，不是評分）</div>` : ''}
+    ${p.closedText ? `<div class="adv-ff-meta">🗓️ ${esc(p.closedText)}</div>` : ''}
     ${p.closedUnknown ? '<div class="adv-ff-hours is-warn">公休日沒確認，訂位時問一下</div>' : ''}
     <div class="adv-feast-actions">
       ${p.phone ? `<a class="adv-modal-btn adv-modal-btn--primary" href="tel:${esc(p.phone.replace(/\D/g, ''))}">📞 訂位 ${esc(p.phone)}</a>` : ''}
@@ -67,20 +69,19 @@ function pickHtml(p: FeastPick, no: number): string {
 export function openFeast(opts: FeastOptions): void {
   let saved = opts.saved;
   let dates = feastDates(opts.occasions, saved, opts.today);
-  let dateKey: string | null = dates.some((d) => d.key === opts.dateKey) ? (opts.dateKey as string) : dates[0]?.key ?? null;
+  let dateKey: string | null = dates.some((d) => d.key === opts.dateKey) ? (opts.dateKey as string) : null;
   /** 「其他日子」自己挑的日期；有值時蓋過 dateKey */
   let custom: string | null = null;
-  let kind: FeastKindPick | null = null;
+  let kind: FeastKindPick = 'all';
   let budget: Budget = 'any';
-  let shown = FEAST_PAGE;
   /** undefined＝還在讀，null＝讀不到 */
   let shops: FeastShop[] | null | undefined;
   let listed: FeastListed[] | null | undefined;
 
   const { root, close } = openModal(`
-    <h3>🥂 過節大餐</h3>
-    ${hint('跟 LINE 打「過節大餐」是同一套。')}
-    <label>要過哪個日子</label>
+    <h3>${FEAST_TITLE}</h3>
+    ${hint('平常日、過節都能挑，跟 LINE 打「吃大餐」同一套。')}
+    <label>哪一天吃</label>
     <div class="adv-gf-toggles" id="adv-feast-dates"></div>
     <label class="adv-feast-other">📅 其他日子<input type="date" id="adv-feast-custom" min="${esc(opts.today)}"></label>
     <details class="adv-ff-onelist" id="adv-feast-manage">
@@ -105,9 +106,10 @@ export function openFeast(opts: FeastOptions): void {
 
   const renderChoices = () => {
     el('dates').innerHTML =
+      chip('data-feast-date', '', ANY_DAY, !custom && !dateKey) +
       dates
         .map((d) => chip('data-feast-date', d.key, `${d.emoji} ${d.label} ${feastDay(d.date)}・${daysLeftText(d.daysLeft)}`, !custom && d.key === dateKey))
-        .join('') || hint('節日這次沒讀到，直接在下面選日期。');
+        .join('');
     customInput.value = custom ?? '';
     const kinds: FeastKindPick[] = ['all', ...FEAST_KIND_ORDER];
     el('kinds').innerHTML = kinds.map((k) => chip('data-feast-kind', k, kindPickLabel(k), k === kind)).join('');
@@ -134,10 +136,6 @@ export function openFeast(opts: FeastOptions): void {
 
   const renderResults = () => {
     const box = el('results');
-    if (!kind) {
-      box.innerHTML = hint('選一種想吃的，或點「都可以」。');
-      return;
-    }
     if (shops === undefined || listed === undefined) {
       box.innerHTML = hint('找店中…');
       return;
@@ -158,11 +156,10 @@ export function openFeast(opts: FeastOptions): void {
       r.closed.length ? `那天公休，先拿掉：${r.closed.join('、')}` : null,
     ].filter((n): n is string => Boolean(n));
     box.innerHTML = `
-      <p class="adv-ff-head"><b>${esc([date ? feastDay(date) : '', kindPickLabel(kind), BUDGETS[budget].label].filter(Boolean).join('・'))}</b><br>${esc(summary)}</p>
+      <p class="adv-ff-head"><b>${esc([date ? feastDay(date) : ANY_DAY, kindPickLabel(kind), BUDGETS[budget].label].filter(Boolean).join('・'))}</b><br>${esc(summary)}</p>
       ${notes.map(hint).join('')}
       ${!r.picks.length && budget !== 'any' ? '<div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--primary" data-feast-any>💰 不限預算</button></div>' : ''}
-      ${all.length ? `<ol class="adv-ff-list">${all.slice(0, shown).map((p, i) => pickHtml(p, i + 1)).join('')}</ol>` : ''}
-      ${shown < all.length ? `<div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-feast-more>再看 ${Math.min(FEAST_PAGE, all.length - shown)} 家</button></div>` : ''}`;
+      ${all.length ? `<ol class="adv-ff-list">${all.map((p, i) => pickHtml(p, i + 1)).join('')}</ol>` : ''}`;
   };
 
   const load = async () => {
@@ -171,7 +168,7 @@ export function openFeast(opts: FeastOptions): void {
     renderResults();
     const orNull = <T>(label: string, p: Promise<T>): Promise<T | null> =>
       p.catch((err: unknown) => {
-        console.error(`過節大餐：${label}讀取失敗`, err);
+        console.error(`吃大餐：${label}讀取失敗`, err);
         return null;
       });
     const [a, b] = await Promise.all([orNull('精選店', fetchFeastShops()), orNull('米其林名單', fetchFeastListed())]);
@@ -189,7 +186,7 @@ export function openFeast(opts: FeastOptions): void {
     }
     saved = done;
     dates = feastDates(opts.occasions, saved, opts.today);
-    if (!dates.some((d) => d.key === dateKey)) dateKey = dates[0]?.key ?? null;
+    if (!dates.some((d) => d.key === dateKey)) dateKey = null;
     renderSaved();
     renderChoices();
     renderResults();
@@ -205,7 +202,6 @@ export function openFeast(opts: FeastOptions): void {
 
   customInput.addEventListener('change', () => {
     custom = customInput.value && customInput.value >= opts.today ? customInput.value : null;
-    shown = FEAST_PAGE;
     renderChoices();
     renderResults();
   });
@@ -217,18 +213,13 @@ export function openFeast(opts: FeastOptions): void {
     if (d.feastRemove) return void store(saved.filter((x) => x.key !== d.feastRemove));
     if (d.feastAdd !== undefined) return addDate();
     if (d.feastRetry !== undefined) return void load();
-    if (d.feastMore !== undefined) {
-      shown += FEAST_PAGE;
-      return renderResults();
-    }
-    if (d.feastDate) {
-      dateKey = d.feastDate;
+    if (d.feastDate !== undefined) {
+      dateKey = d.feastDate || null;
       custom = null;
     } else if (d.feastKind === 'all' || isFeastKind(d.feastKind)) kind = d.feastKind;
     else if (isBudget(d.feastBudget)) budget = d.feastBudget;
     else if (d.feastAny !== undefined) budget = 'any';
     else return;
-    shown = FEAST_PAGE;
     renderChoices();
     renderResults();
   });
