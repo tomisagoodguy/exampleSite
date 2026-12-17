@@ -43,6 +43,7 @@ import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
+import { feastReply, isFeastStep, type FeastStep } from './feast.ts';
 import { fetchMealStops } from './mealdb.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
@@ -273,7 +274,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep | FeastStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -511,6 +512,12 @@ async function foodListsText(
   const label = given ? '你' : recent ? (recent.label === '目前位置' ? '你' : recent.label) : '士林站';
   const { text } = await listedNearText(db, at, label);
   return given || recent ? text : text + noLocationHint;
+}
+
+/** 🥂 過節大餐：選日子 → 類型 → 每人預算 → 卡片 */
+async function replyFeast(db: SupabaseClient, replyToken: string, step: FeastStep): Promise<void> {
+  const res = await feastReply(db, step, todayInTaipei());
+  await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
 }
 
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string, meal?: Meal): Promise<void> {
@@ -1149,6 +1156,7 @@ async function onText(
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
+  if (parsed.type === 'feast') await replyFeast(db, replyToken, { s: 'ft' });
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor, parsed.meal);
   if (parsed.type === 'food_list') await handleFoodList(db, replyToken, actor, parsed.list);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
@@ -1260,6 +1268,10 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     // 打完卡（包括旅途中「🏁 到了」）順手給「下一站」，出遊中不用再打字
     const tail = data.a === 'done' ? [messageButton('🎒 下一站', '下一站')] : [];
     await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), ...tail]);
+    return;
+  }
+  if (isFeastStep(parsedData)) {
+    await replyFeast(dbFor(actor), replyToken, parsedData);
     return;
   }
   if (isEventStep(data)) {

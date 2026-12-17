@@ -51,6 +51,7 @@ import {
   showToast,
   navQuery,
   vibrate,
+  esc,
 } from './ui';
 import { BankData, PersonalSpend, PlaceEntry } from '../../shared/types';
 import { geocodePlace, lookupArea } from './geocode';
@@ -65,6 +66,7 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, parseSavedDates, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
   OFFLINE_WAIT_MS,
@@ -89,6 +91,8 @@ import {
   type EventEntry,
   fetchGuides,
   fetchOccasions,
+  fetchFeastDates,
+  saveFeastDates,
   fetchStories,
   setGuideOccasions,
   type Occasion,
@@ -175,6 +179,17 @@ import {
 
 /** 成就分頁上次看的冊子，只記在各自的裝置上 */
 const ACH_BOOK_KEY = 'adv-ach-book';
+/** 🥂 關掉的訂位提醒：「節日鍵:日期」的陣列 */
+const FEAST_DISMISSED_KEY = 'adv-feast-dismissed';
+
+function readFeastDismissed(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FEAST_DISMISSED_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function readAchBook(): AchievementView {
   try {
@@ -263,6 +278,8 @@ class DatingMapApp {
   private planCheckModule: Promise<typeof import('./plancheck') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
+  /** 🥂 過節大餐存的生日、紀念日 */
+  private feastSaved: SavedFeastDate[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
   private tasteBundle: TasteBundle | null = null;
   private tasteLoadedAt = 0;
@@ -326,7 +343,7 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadFeastDates(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
 
     this.renderAll();
     this.saveOffline();
@@ -337,6 +354,7 @@ class DatingMapApp {
     this.setupSwipe();
     this.setupNextTrip();
     this.setupFoodFinder();
+    this.setupFeast();
     this.setupLineTools();
     this.setupTabBar();
     this.setupRealtime();
@@ -523,6 +541,72 @@ class DatingMapApp {
     });
   }
 
+  /** 🥂 過節大餐：跟 LINE「過節大餐」同一套規則，按下才載入 */
+  private setupFeast() {
+    document.getElementById('adv-feast-btn')?.addEventListener('click', () => this.openFeast());
+  }
+
+  private openFeast(dateKey?: string) {
+    import('./feast')
+      .then((mod) =>
+        mod.openFeast({
+          occasions: this.occasions,
+          saved: this.feastSaved,
+          today: todayTaipei(),
+          dateKey,
+          saveDates: async (dates) => {
+            const done = await this.withPassphrase((pw) => saveFeastDates(pw, dates));
+            if (!done) return null;
+            this.feastSaved = parseSavedDates(done);
+            this.renderFeastRemind();
+            return this.feastSaved;
+          },
+        })
+      )
+      .catch(chunkFailed);
+  }
+
+  /** 生日、紀念日讀不到就當沒存，節日的提醒照常 */
+  private async loadFeastDates() {
+    try {
+      this.feastSaved = parseSavedDates(await fetchFeastDates());
+    } catch (err) {
+      console.warn('讀取生日、紀念日失敗', err);
+      this.feastSaved = [];
+    }
+  }
+
+  /** 🥂 21 天內的節日、生日、紀念日提醒訂位；關掉的記在這台裝置，明年同一天會再出現 */
+  private renderFeastRemind() {
+    const mount = document.getElementById('adv-feast-remind');
+    if (!mount) return;
+    const today = todayTaipei();
+    const dismissed = readFeastDismissed();
+    const day = bookingReminder(feastDates(this.occasions, this.feastSaved, today), today, dismissed);
+    mount.hidden = !day;
+    if (!day) {
+      mount.innerHTML = '';
+      return;
+    }
+    mount.innerHTML = `
+      <span class="adv-feast-remind__text">${esc(`${day.emoji} ${day.label} ${feastDay(day.date)}・${daysLeftText(day.daysLeft)}，餐廳訂了嗎？`)}</span>
+      <button type="button" class="adv-feast-remind__go">🥂 找餐廳</button>
+      <button type="button" class="adv-feast-remind__close" aria-label="關掉這個日子的提醒">✕</button>`;
+    mount.querySelector('.adv-feast-remind__go')?.addEventListener('click', () => this.openFeast(day.key));
+    mount.querySelector('.adv-feast-remind__close')?.addEventListener('click', () => {
+      try {
+        // 過去的日子不用再記
+        const keep = dismissed.filter((k) => k.slice(-10) >= today);
+        localStorage.setItem(FEAST_DISMISSED_KEY, JSON.stringify([...keep, dismissKey(day)]));
+      } catch {
+        // 私密瀏覽模式寫不進去：這次先收起來，重新整理會再出現
+        mount.hidden = true;
+        return;
+      }
+      this.renderFeastRemind();
+    });
+  }
+
   /** 🔗 貼連結收藏、📍 附近有什麼：和 LINE bot 共用算法，用到才載入 */
   private setupLineTools() {
     const load = () => import('./linetools').catch(chunkFailed);
@@ -685,7 +769,7 @@ class DatingMapApp {
       }
       // 對方記了一筆只重讀公帳，不用整頁重抓
       if (table === 'dating_map_ledger' || table === 'dating_map_ledger_categories' || table === 'dating_map_ledger_balances' || table === 'dating_map_settings') {
-        await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings()]);
+        await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadFeastDates()]);
         this.renderAll();
         return;
       }
@@ -825,6 +909,7 @@ class DatingMapApp {
       }
     );
     this.renderOccasion();
+    this.renderFeastRemind();
     this.renderTaste();
     this.renderFeedback();
     this.renderHelper();
@@ -2443,7 +2528,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadFeastDates(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
     this.renderAll();
     this.saveOffline();
   }

@@ -9,6 +9,7 @@ import type { TasteBundle } from './pairtaste';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
 import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
 import { isNoped, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
+import { FEAST_AREA_FILTER, FEAST_LIST_COLUMNS, FEAST_SHOP_COLUMNS, type FeastListed, type FeastShop, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 import { PLAN_LOG_COLUMNS, type OfflineLogRow } from '../../../supabase/functions/line-webhook/offline-core';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
@@ -1295,6 +1296,45 @@ export async function fetchLedgerSettings(): Promise<SettingRow[]> {
 
   if (error) throw error;
   return (data || []) as SettingRow[];
+}
+
+/** 🥂 過節大餐的精選店；增修用 SQL（supabase/sql/seed_feast_shops.sql） */
+export async function fetchFeastShops(): Promise<FeastShop[]> {
+  const { data, error } = await supabase
+    .from('dating_map_feast_shops')
+    .select(FEAST_SHOP_COLUMNS)
+    .eq('hidden', false)
+    .order('sort_order')
+    .order('id');
+  if (error) throw error;
+  return (data || []) as unknown as FeastShop[];
+}
+
+/** 🥂 過節大餐用的米其林名單（雙北、基隆） */
+export async function fetchFeastListed(): Promise<FeastListed[]> {
+  const { data, error } = await supabase
+    .from('dating_map_food_list_spots')
+    .select(FEAST_LIST_COLUMNS)
+    .contains('list_keys', ['michelin'])
+    .or(FEAST_AREA_FILTER)
+    .order('rank', { ascending: false })
+    .limit(1000);
+  if (error) throw error;
+  return (data || []) as unknown as FeastListed[];
+}
+
+/** 存的生日、紀念日（原始值，交給 feast-rules parseSavedDates 檢查） */
+export async function fetchFeastDates(): Promise<unknown> {
+  const { data, error } = await supabase.from('dating_map_settings').select('value').eq('key', 'feast_dates');
+  if (error) throw error;
+  return data?.[0]?.value ?? [];
+}
+
+/** 整組換掉存的日子；回傳資料庫整理後的 */
+export async function saveFeastDates(passphrase: string, dates: SavedFeastDate[]): Promise<unknown> {
+  const { data, error } = await supabase.rpc('dating_map_save_feast_dates', { p_passphrase: passphrase, p_dates: dates });
+  if (error) throw error;
+  return data;
 }
 
 /** 新增（key 為 null，代號由資料庫產生）或修改；回傳代號 */

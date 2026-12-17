@@ -294,7 +294,8 @@ as $$
 declare
   v_n integer;
 begin
-  delete from public.dating_map_food_list_cache;
+  -- 從 REST 寫入時 safeupdate 會擋沒有條件的 delete，所以寫 where true
+  delete from public.dating_map_food_list_cache where true;
 
   with latest as (
     select distinct on (a.shop_id, a.list_key)
@@ -393,7 +394,8 @@ as $$
 begin
   perform public.dating_map_food_relink();
   perform public.dating_map_food_list_refresh();
-  delete from public.dating_map_food_dirty;
+  -- 從 REST 寫入時 safeupdate 會擋沒有條件的 delete，所以寫 where true
+  delete from public.dating_map_food_dirty where true;
   return null;
 end;
 $$;

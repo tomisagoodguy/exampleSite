@@ -6028,3 +6028,123 @@ body.adv-offline-open {
   display: flex;
   justify-content: flex-end;
 }
+
+/* ─── 🥂 過節大餐（feast.ts）與訂位提醒（index.ts renderFeastRemind） ─── */
+.adv-feast-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 8px 8px 8px 14px;
+  border: 2px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+}
+
+.adv-feast-remind[hidden] {
+  display: none;
+}
+
+.adv-feast-remind__text {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+
+.adv-feast-remind__go,
+.adv-feast-remind__close {
+  flex: none;
+  min-height: 44px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  font-family: var(--adv-font);
+  cursor: pointer;
+}
+
+.adv-feast-remind__go {
+  padding: 0 16px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-feast-remind__close {
+  width: 44px;
+  background: transparent;
+  color: var(--adv-ink);
+}
+
+.adv-feast-other input[type="date"] {
+  margin-top: 4px;
+}
+
+.adv-feast-saved {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.adv-feast-saved li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adv-feast-add {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+
+.adv-feast-add input {
+  margin: 0;
+  min-width: 0;
+}
+
+.adv-feast-error {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--adv-coral-deep);
+}
+
+.adv-feast-name {
+  font-size: 1.05rem;
+  color: var(--adv-ink);
+}
+
+.adv-feast-price {
+  margin-top: 4px;
+  color: var(--adv-ink);
+}
+
+.adv-feast-reason {
+  margin: 4px 0;
+  font-size: 0.92rem;
+  color: var(--adv-ink);
+}
+
+.adv-feast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.adv-feast-actions .adv-modal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 44px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.adv-feast-saved .adv-modal-btn {
+  flex: 0 0 auto;
+  padding: 8px 16px;
+}

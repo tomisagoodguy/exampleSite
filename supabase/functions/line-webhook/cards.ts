@@ -34,6 +34,22 @@ import { mealLines, type MealStop } from './mealstop.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
 import { FEEDBACK_OPTIONS, type FeedbackItem } from './feedback-core.ts';
 import { guideStopHonest, honestLine } from './honest.ts';
+import {
+  BUDGETS,
+  BUDGET_ORDER,
+  FEAST_KINDS,
+  FEAST_KIND_ORDER,
+  FEAST_PAGE,
+  daysLeftText,
+  feastDay,
+  holidayNote,
+  kindPickLabel,
+  type Budget,
+  type FeastDate,
+  type FeastKindPick,
+  type FeastPick,
+  type FeastResult,
+} from './feast-rules.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店、
@@ -712,6 +728,7 @@ export function foodMenu(
       C.yellow
     )
   );
+  buttons.push(feastButton(FEAST_TITLE, {}, C.coralBg));
   const full = opts?.showMidMap
     ? uriButton('📍 在 Google 地圖看中間點', mapUrl({ lat: p[0], lng: p[1] }), C.green)
     : undefined;
@@ -1322,5 +1339,91 @@ export function voteMessage(v: VoteState, nameOf: NameOf, me: string | null): Me
     type: 'flex',
     altText: clip(v.status === 'decided' ? resultText(v, nameOf).replace('\n', '，') : `🗳️ ${dayText(v.target_date)} 去哪？「${v.a_title}」還是「${v.b_title}」`, ALT_MAX),
     contents: bubble(body, buttons, 'mega'),
+  };
+}
+
+// ───────────── 🥂 過節大餐（feast.ts；規則在 feast-rules.ts） ─────────────
+
+const FEAST_TITLE = '🥂 過節大餐';
+
+const feastButton = (label: string, step: { o?: string; k?: FeastKindPick; b?: Budget }, bg = C.sky): Flex =>
+  rawPostbackButton(label, JSON.stringify({ s: 'ft', ...step }), bg);
+
+const feastMenu = (title: string, sub: string, buttons: Flex[]): Message => ({
+  type: 'flex',
+  altText: clip(`${FEAST_TITLE}：${title}`, ALT_MAX),
+  contents: bubble([text(`${FEAST_TITLE}`, { weight: 'bold', size: 'lg' }), text(title, { margin: 'sm' }), text(sub, { color: C.soft, size: 'xs', margin: 'sm' })], buttons, 'mega'),
+});
+
+const dayLabel = (day: FeastDate | null): string => (day ? `${day.emoji} ${day.label} ${feastDay(day.date)}` : '📅 還沒決定日子');
+
+export const feastDateMenu = (dates: FeastDate[]): Message =>
+  feastMenu('要過哪個日子？', '生日、紀念日在破關地圖網頁「🥂 過節大餐」裡存，兩個人都看得到', [
+    ...dates.slice(0, 12).map((d) => feastButton(`${d.emoji} ${d.label} ${feastDay(d.date)}`, { o: d.key }, d.daysLeft <= 21 ? C.yellow : C.sky)),
+    feastButton('📅 還沒決定日子', { o: '-' }, C.green),
+  ]);
+
+export const feastKindMenu = (o: string, day: FeastDate | null): Message =>
+  feastMenu('想吃哪一種？', [dayLabel(day), day ? daysLeftText(day.daysLeft) : ''].filter(Boolean).join('・'), [
+    ...FEAST_KIND_ORDER.map((k) => feastButton(FEAST_KINDS[k], { o, k })),
+    feastButton(kindPickLabel('all'), { o, k: 'all' }, C.yellow),
+  ]);
+
+export const feastBudgetMenu = (o: string, k: FeastKindPick, day: FeastDate | null): Message =>
+  feastMenu('一個人預算多少？', `${dayLabel(day)}・${kindPickLabel(k)}・未含服務費`, BUDGET_ORDER.map((b) => feastButton(BUDGETS[b].label, { o, k, b }, b === 'any' ? C.yellow : C.sky)));
+
+function feastBubble(p: FeastPick, size: string): Flex {
+  const link = (s: { title: string; url: string }) =>
+    text(`🔗 ${s.title}`, { size: 'xs', color: C.link, margin: 'sm', decoration: 'underline', action: { type: 'uri', label: clip(s.title, NAME_MAX), uri: encodeURI(decodeURI(s.url)) } });
+  const body: Flex[] = [
+    text(p.name, { weight: 'bold', size: 'lg' }),
+    text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'), { size: 'xs', color: C.soft, margin: 'xs' }),
+    ...(p.badges.length ? [text(p.badges.join('・'), { size: 'xs', color: C.coral, weight: 'bold', margin: 'sm' })] : []),
+    text(`💰 ${p.price}`, { margin: 'md' }),
+    ...(p.reason ? [text(p.reason, { margin: 'md' })] : []),
+    ...(p.buzz ? [text(`💬 ${p.buzz}（討論量，不是評分）`, { size: 'xs', color: C.soft, margin: 'sm' })] : []),
+    ...(p.closedUnknown ? [text('公休日沒確認，訂位時問一下', { size: 'xs', color: C.coral, margin: 'sm' })] : []),
+    line,
+    ...p.sources.map(link),
+    ...(p.checkedAt ? [text(`${p.checkedAt} 查的，訂位時再確認`, { size: 'xxs', color: C.soft, margin: 'sm' })] : []),
+  ];
+  const buttons = [
+    ...(p.phone ? [uriButton('📞 訂位', `tel:${p.phone.replace(/\D/g, '')}`)] : []),
+    uriButton('📍 地圖', p.url, C.green),
+  ];
+  return bubble(body, buttons, size);
+}
+
+export function feastResultMessage(
+  result: FeastResult,
+  opts: { day: FeastDate | null; kind: FeastKindPick; budget: Budget; from: number; missing: string | null },
+): Message {
+  const all = [...result.picks, ...result.unknownPrice];
+  const none = !result.picks.length;
+  const head = [
+    `${dayLabel(opts.day)}・${kindPickLabel(opts.kind)}・${BUDGETS[opts.budget].label}`,
+    none
+      ? `沒有符合的店${opts.budget === 'any' ? '，換個類型看看' : '，可以按下面「💰 不限預算」'}${all.length ? `；下面 ${all.length} 家價格沒查到，先給你參考` : ''}`
+      : `符合的有 ${result.picks.length} 家${result.unknownPrice.length ? `，另外 ${result.unknownPrice.length} 家價格沒查到排後面` : ''}`,
+    result.closed.length ? `那天公休，先拿掉：${result.closed.join('、')}` : '',
+    holidayNote(opts.day?.date ?? null) ?? '',
+    opts.missing ?? '',
+  ].filter(Boolean);
+  if (!all.length) return { type: 'text', text: [FEAST_TITLE, ...head].join('\n') };
+  const page = all.slice(opts.from, opts.from + FEAST_PAGE);
+  const intro = bubble(
+    [
+      text(FEAST_TITLE, { weight: 'bold', size: 'lg' }),
+      ...head.map((h, i) => text(h, { margin: 'md', ...(i ? { size: 'xs' } : {}) })),
+      text(`👉 往左滑看第 ${opts.from + 1}–${opts.from + page.length} 家`, { margin: 'lg', weight: 'bold', color: C.link }),
+    ],
+    [],
+    'mega',
+  );
+  delete intro.footer;
+  return {
+    type: 'flex',
+    altText: clip(`${FEAST_TITLE}：${page.map((p) => p.name).join('、')}`, ALT_MAX),
+    contents: { type: 'carousel', contents: [intro, ...page.map((p) => feastBubble(p, 'mega'))] },
   };
 }
