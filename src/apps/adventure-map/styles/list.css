@@ -764,6 +764,45 @@
   color: var(--adv-on-flat);
 }
 
+/* 📤 傳給朋友：上面是要傳的文字，下面一顆一列的大按鈕（手機好按） */
+.adv-modal.adv-modal--share {
+  max-width: 520px;
+}
+
+.adv-share-hint {
+  font-size: 0.85rem;
+  color: var(--adv-muted);
+  margin: 6px 0 10px;
+}
+
+.adv-share-preview {
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--adv-ink);
+  background: var(--adv-chip);
+  border: 2px solid var(--adv-ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  max-height: 38vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.adv-share-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.adv-share-actions .adv-modal-btn {
+  width: 100%;
+  min-height: 44px;
+}
+
 /* 行程海報 Modal：比一般表單寬，讓預覽看得清楚 */
 .adv-modal.adv-modal--poster {
   max-width: 560px;

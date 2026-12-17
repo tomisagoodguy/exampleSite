@@ -1272,7 +1272,19 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind' || data.s === 'lists';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data, actor);
-    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
+    if (data.s === 'share' && message.type === 'text' && message.text.startsWith('🗺️')) {
+      // 說明另外一則，下面那則只有路線，長按轉傳給朋友就是乾淨的
+      const hint: Message = {
+        type: 'text',
+        text: message.text.includes('🔗')
+          ? '👇 長按下面那則 →「分享」就能傳給朋友。連結只看得到這條路線（住宿那站不列），看不到帳本、收藏和投票'
+          : '👇 長按下面那則 →「分享」就能傳給朋友（分享連結暫時開不了，先傳文字）',
+      };
+      await replyMessage(replyToken, message, [button('🔒 關掉分享連結', { s: 'unshare', g: data.g }), WISH_LIST_BUTTON], [hint]);
+      return;
+    }
+    const shareItems = data.s === 'info' || data.s === 'story' ? [button('📤 傳給朋友', { s: 'share', g: data.g })] : [];
+    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [...shareItems, WISH_LIST_BUTTON]);
     if (data.s === 'like' || data.s === 'save') await notifyMatches(db, actor, data.g);
     return;
   }

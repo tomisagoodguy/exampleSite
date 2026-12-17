@@ -680,6 +680,29 @@ export async function deleteGuide(passphrase: string, id: number): Promise<void>
   if (error) throw error;
 }
 
+/** 📤 開（或拿回原本的）這條懶人包的分享 token；朋友用 /adventure-map/share/?t=<token> 看，不用密碼（change: guide-share） */
+export async function shareGuideLink(passphrase: string, id: number, by: string | null): Promise<string> {
+  const { data, error } = await supabase.rpc('dating_map_share_guide', {
+    p_passphrase: passphrase,
+    p_guide_id: id,
+    p_by: by,
+  });
+
+  if (error) throw error;
+  return String(data ?? '');
+}
+
+/** 🔒 關掉分享連結，舊網址立刻打不開；回傳原本有沒有開 */
+export async function unshareGuideLink(passphrase: string, id: number): Promise<boolean> {
+  const { data, error } = await supabase.rpc('dating_map_unshare_guide', {
+    p_passphrase: passphrase,
+    p_guide_id: id,
+  });
+
+  if (error) throw error;
+  return data === true;
+}
+
 /** 旅行成就；done_date 是手動解鎖，連結地點有任一 status='done' 也算解鎖（前端判斷） */
 export interface Achievement {
   id: number;
