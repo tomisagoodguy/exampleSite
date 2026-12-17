@@ -47,6 +47,7 @@ import {
   openPkModal,
   openSwipeDeckModal,
   openNextTripModal,
+  openShareModal,
   showToast,
   navQuery,
   vibrate,
@@ -77,6 +78,7 @@ import {
 } from './offline';
 import { rankGuides, type TasteBundle } from './pairtaste';
 import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
+import { shareLink, shareText, type ShareGuide } from '../../../supabase/functions/line-webhook/share-core';
 import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
 import type { RainPlanOptions } from './rainplan';
 import {
@@ -114,6 +116,8 @@ import {
   deleteAchievement,
   saveGuide,
   deleteGuide,
+  shareGuideLink,
+  unshareGuideLink,
   saveTrip,
   deleteTrip,
   Achievement,
@@ -813,6 +817,7 @@ class DatingMapApp {
         onReact: (g, action) => this.reactToGuide(g, action),
         onEdit: (g) => this.editGuide(g),
         onDelete: (g) => this.deleteGuide(g),
+        onShare: (g) => void this.shareGuide(g),
         loadMeals: (g) => {
           const pw = getStoredPassphrase();
           return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
@@ -1806,6 +1811,47 @@ class DatingMapApp {
       showToast('已刪除');
       await this.refresh();
     }
+  }
+
+  /** 📤 傳給朋友：開分享連結（開不了就只傳文字），文字跟 LINE「📤 傳給朋友」同一份（share-core.ts） */
+  private async shareGuide(g: Guide) {
+    const pw = getStoredPassphrase();
+    let token: string | null = null;
+    if (pw) {
+      try {
+        token = await shareGuideLink(pw, g.id, this.identity || null);
+      } catch (err) {
+        console.error('開分享連結失敗', err);
+      }
+    }
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const share: ShareGuide = {
+      title: g.title,
+      summary: g.summary,
+      stops: g.stops.map((s) => {
+        const p = s.place_id != null ? placeById.get(s.place_id) : undefined;
+        return {
+          label: s.label,
+          time_text: s.time_text,
+          transit: s.transit,
+          tip: s.tip,
+          must_try: s.must_try,
+          cost: s.cost,
+          place: p ? { name: p.name, category: p.category, lat: p.lat ?? null, lng: p.lng ?? null } : null,
+        };
+      }),
+    };
+    const link = shareLink(token);
+    openShareModal({
+      title: g.title,
+      text: shareText(share, link),
+      link,
+      onUnshare: async () => {
+        const pass = getStoredPassphrase();
+        if (!pass) throw new Error('沒有密碼');
+        return unshareGuideLink(pass, g.id);
+      },
+    });
   }
 
   /** 搜尋框也套用到懶人包：比對標題、摘要、標籤與每一站名稱 */

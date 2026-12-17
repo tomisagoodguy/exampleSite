@@ -1031,6 +1031,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
         <div class="adv-card-actions">
           ${speechSupported ? `<button class="adv-card-btn" data-guide-action="speak" data-guide-id="${guide.id}">🔊 聽導覽</button>` : ''}
           <button class="adv-card-btn" data-guide-action="poster" data-guide-id="${guide.id}">🎨 海報</button>
+          <button class="adv-card-btn" data-guide-action="share" data-guide-id="${guide.id}" title="給朋友一個只看得到這條路線的連結，看不到帳本和收藏">📤 傳給朋友</button>
           ${routeUrl ? `<a class="adv-card-btn" href="${routeUrl}" target="_blank" rel="noopener">🗺️ 整條路線</a>` : ''}
           ${guide.source_url ? `<a class="adv-card-btn adv-card-btn--ghost" href="${esc(guide.source_url)}" target="_blank" rel="noopener">🔗 原文</a>` : ''}
           <button class="adv-card-btn" data-guide-action="like" data-guide-id="${guide.id}" title="跟 LINE 的按鈕一樣，之後多推這類">❤️ 喜歡</button>
@@ -1298,6 +1299,8 @@ export interface GuideHandlers {
   onReact: (guide: Guide, action: 'like' | 'save' | 'pick') => void;
   onEdit: (guide: Guide) => void;
   onDelete: (guide: Guide) => void;
+  /** 📤 傳給朋友：開分享連結＋跟 LINE 同一份文字（share-core.ts） */
+  onShare: (guide: Guide) => void;
   /** 🍴 展開時讀這條的吃飯站 */
   loadMeals: (guide: Guide) => Promise<MealStop[]>;
 }
@@ -1364,6 +1367,10 @@ export function renderGuides(
       }
       if (btn.dataset.guideAction === 'delete') {
         handlers.onDelete(guide);
+        return;
+      }
+      if (btn.dataset.guideAction === 'share') {
+        handlers.onShare(guide);
         return;
       }
       if (btn.dataset.guideAction === 'poster') {
@@ -1433,6 +1440,75 @@ function dayPosterData(dayKey: string, places: PlaceEntry[]): PosterData {
     footnote: null,
     filename: `${safeFilename(dayKey === UNSCHEDULED_KEY ? '未排日期行程' : dayKey)}.png`,
   };
+}
+
+/**
+ * 📤 傳給朋友的面板：上面是要傳的文字（跟 LINE 同一份），下面四顆鈕。
+ * 手機優先：「分享」走系統分享面板直接選 LINE；不支援的瀏覽器改成複製
+ */
+export function openShareModal(opts: {
+  title: string;
+  text: string;
+  link: string | null;
+  onUnshare: () => Promise<boolean>;
+}): void {
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const { root, close } = openModal(`
+    <h3>📤 傳給朋友</h3>
+    <p class="adv-share-hint">${
+      opts.link
+        ? '朋友點連結只看得到這條路線（住宿那站不列），看不到帳本、收藏和投票。'
+        : '分享連結暫時開不了，先傳文字。'
+    }</p>
+    <pre class="adv-share-preview">${esc(opts.text)}</pre>
+    <div class="adv-share-actions">
+      ${canShare ? '<button class="adv-modal-btn adv-modal-btn--primary" data-share="native">📤 分享到 LINE…</button>' : ''}
+      <button class="adv-modal-btn${canShare ? '' : ' adv-modal-btn--primary'}" data-share="text">📋 複製文字</button>
+      ${opts.link ? '<button class="adv-modal-btn" data-share="link">🔗 只複製連結</button>' : ''}
+      ${opts.link ? '<button class="adv-modal-btn adv-modal-btn--ghost" data-share="off">🔒 關掉連結</button>' : ''}
+      <button class="adv-modal-btn adv-modal-btn--ghost" data-share="close">關閉</button>
+    </div>
+  `);
+  root.querySelector('.adv-modal')?.classList.add('adv-modal--share');
+
+  const copy = async (value: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      vibrate(8);
+      showToast(done);
+    } catch {
+      showToast('複製不了，長按上面的文字自己選取');
+    }
+  };
+
+  root.querySelectorAll<HTMLButtonElement>('[data-share]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.share;
+      if (act === 'close') return close();
+      if (act === 'text') return copy(opts.text, '已複製，貼到 LINE 就好');
+      if (act === 'link' && opts.link) return copy(opts.link, '已複製連結');
+      if (act === 'native') {
+        try {
+          await navigator.share({ title: opts.title, text: opts.text });
+        } catch {
+          // 使用者取消分享面板，不需處理
+        }
+        return;
+      }
+      if (act === 'off') {
+        btn.disabled = true;
+        try {
+          const was = await opts.onUnshare();
+          showToast(was ? '🔒 連結關掉了，傳出去的網址打不開了' : '這條本來就沒開連結');
+          close();
+        } catch (err) {
+          console.error('關分享連結失敗', err);
+          showToast('沒關成功，再按一次');
+          btn.disabled = false;
+        }
+      }
+    })
+  );
 }
 
 type PosterMode = 'poster' | 'gantt';

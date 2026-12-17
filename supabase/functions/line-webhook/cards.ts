@@ -43,6 +43,9 @@ export type OutingStep =
   | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen; l?: number }
   | { s: 'info'; g: number }
   | { s: 'story'; g: number }
+  /** 📤 傳給朋友（開分享連結＋乾淨文字）、🔒 關掉分享連結（share-core.ts） */
+  | { s: 'share'; g: number }
+  | { s: 'unshare'; g: number }
   | { s: 'take'; g: number; d: string; l?: number }
   /** 每日推播的 ❤️ 喜歡、📌 收藏（加分線索；收藏另外列在「我的收藏」） */
   | { s: 'like'; g: number; d: string; l?: number }
