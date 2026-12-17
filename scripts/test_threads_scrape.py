@@ -122,16 +122,16 @@ class FilterTest(unittest.TestCase):
         })
 
 
-class ReplyTest(unittest.TestCase):
-    def test_replies_from_others_sorted_without_username(self) -> None:
+class RelatedTest(unittest.TestCase):
+    def test_related_sorted_without_username(self) -> None:
         threads = [[ts.parse_post(i) for i in t] for t in (
             [item("1", "asker", "求推薦慶生餐廳")],
             [item("2", "secretname", "推 甲店\n很好吃", likes=1), item("3", "asker", "謝謝")],
             [item("4", "other", "乙店", likes=9)],
             [item("4", "other", "乙店", likes=9)],
         )]
-        text = ts.reply_texts(threads, threads[0][0])
-        self.assertEqual(text, "【留言】乙店\n【留言】推 甲店 很好吃")
+        text = ts.related_texts(threads, threads[0][0])
+        self.assertEqual(text, "【相關貼文】乙店\n【相關貼文】推 甲店 很好吃")
         self.assertNotIn("secretname", text)
 
     def test_expand_by_replies(self) -> None:

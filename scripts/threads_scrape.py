@@ -166,16 +166,19 @@ def author_continuation(thread: list[dict], main: dict) -> str:
     return "\n\n".join(parts)[:MAX_TEXT]
 
 
-def reply_texts(threads: list[list[dict]], main: dict) -> str:
-    """別人的留言，讚多的在前，一則一行；只留文字，不存留言者帳號。"""
-    replies = {
+def related_texts(threads: list[list[dict]], main: dict) -> str:
+    """貼文頁上別人的貼文，讚多的在前，一則一行；只留文字，不存帳號。
+
+    沒登入時這一區多半是 Threads 配的相關貼文，不是底下的留言，所以不能當成對主文的回覆。
+    """
+    others = {
         p["post_id"]: p
         for thread in threads
         for p in thread
         if p["post_id"] != main["post_id"] and p["username"] != main["username"] and p["text"]
     }
-    ranked = sorted(replies.values(), key=lambda p: p["like_count"], reverse=True)
-    return "\n".join(f"【留言】{' '.join(p['text'].split())}" for p in ranked)[:MAX_TEXT]
+    ranked = sorted(others.values(), key=lambda p: p["like_count"], reverse=True)
+    return "\n".join(f"【相關貼文】{' '.join(p['text'].split())}" for p in ranked)[:MAX_TEXT]
 
 
 def expand_targets(posts: list[dict], cfg: dict) -> list[dict]:
@@ -307,7 +310,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
 
         selected = select_posts(found, cfg["max_posts"])
         for post in expand_targets(selected, cfg):
-            if post["thread_text"] and not cfg.get("with_replies"):
+            if post["thread_text"] and not cfg.get("with_related"):
                 continue
             pause(cfg)
             print(f"📖 展開串文 {post['url']}")
@@ -317,8 +320,8 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
                 if thread and thread[0]["post_id"] == post["post_id"]:
                     post["thread_text"] = author_continuation(thread, thread[0]) or post["thread_text"]
                     break
-            if cfg.get("with_replies"):
-                parts = [post["thread_text"], reply_texts(threads, post)]
+            if cfg.get("with_related"):
+                parts = [post["thread_text"], related_texts(threads, post)]
                 post["thread_text"] = "\n\n".join(p for p in parts if p)[:MAX_TEXT]
         browser.close()
     return selected, pages, empty
