@@ -2,7 +2,7 @@
   "_說明": "scripts/threads_scrape.py 的旅遊抓取清單（美食在 threads_sources_food.json）。量刻意開小（關鍵字＋帳號合計維持 6 頁，要加就先拿掉一個），每頁之間隨機等 15–30 秒，避免被 Threads 擋。accounts 填帳號名稱（不含 @）。keywords 不能有空格：未登入時「台北 一日遊」會回 No results，要寫成「台北一日遊」。",
   "keywords": [
     "台北一日遊",
-    "台北散步",
+    "台北約會景點",
     "基隆一日遊"
   ],
   "accounts": [
