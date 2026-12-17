@@ -1,0 +1,24 @@
+{
+  "_說明": "scripts/threads_scrape.py 的美食抓取清單，給「🥂 吃大餐」找店。每週一跑一次，跟旅遊那份錯開；量的規則一樣：關鍵字＋帳號合計維持 6 頁，要加就先拿掉一個，關鍵字不能有空格。query_prefix 會加在資料庫的 query 前面，懶人包排程靠它略過這些貼文。expand_by=replies 先展開留言多的，with_replies 把別人的留言也存進 thread_text（店名多半在留言裡），不存留言者帳號。",
+  "query_prefix": "美食:",
+  "keywords": [
+    "台北慶生餐廳",
+    "台北約會餐廳",
+    "台北紀念日餐廳",
+    "台北餐酒館",
+    "台北鐵板燒",
+    "台北美食推薦"
+  ],
+  "accounts": [],
+  "max_keywords": 6,
+  "max_accounts": 5,
+  "scrolls": 1,
+  "min_text_length": 20,
+  "min_likes": 5,
+  "max_age_days": 45,
+  "max_posts": 40,
+  "expand_top": 5,
+  "expand_by": "replies",
+  "with_replies": true,
+  "delay_seconds": [15, 30]
+}

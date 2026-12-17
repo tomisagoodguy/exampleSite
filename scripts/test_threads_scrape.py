@@ -122,12 +122,33 @@ class FilterTest(unittest.TestCase):
         })
 
 
+class ReplyTest(unittest.TestCase):
+    def test_replies_from_others_sorted_without_username(self) -> None:
+        threads = [[ts.parse_post(i) for i in t] for t in (
+            [item("1", "asker", "求推薦慶生餐廳")],
+            [item("2", "secretname", "推 甲店\n很好吃", likes=1), item("3", "asker", "謝謝")],
+            [item("4", "other", "乙店", likes=9)],
+            [item("4", "other", "乙店", likes=9)],
+        )]
+        text = ts.reply_texts(threads, threads[0][0])
+        self.assertEqual(text, "【留言】乙店\n【留言】推 甲店 很好吃")
+        self.assertNotIn("secretname", text)
+
+    def test_expand_by_replies(self) -> None:
+        posts = [{"post_id": "a", "reply_count": 1}, {"post_id": "b", "reply_count": 9}]
+        pick = lambda cfg: [p["post_id"] for p in ts.expand_targets(posts, cfg)]  # noqa: E731
+        self.assertEqual(pick({"expand_top": 1}), ["a"])
+        self.assertEqual(pick({"expand_top": 1, "expand_by": "replies"}), ["b"])
+
+
 class ConfigTest(unittest.TestCase):
     def test_real_config_respects_caps(self) -> None:
-        cfg = ts.load_config()
-        self.assertLessEqual(len(cfg["keywords"]), 6)
-        self.assertLessEqual(len(cfg["accounts"]), 5)
-        self.assertGreaterEqual(cfg["delay_seconds"][0], 10)
+        for path in ts.CONFIGS.values():
+            cfg = ts.load_config(path)
+            self.assertLessEqual(len(cfg["keywords"]) + len(cfg["accounts"]), 6)
+            self.assertLessEqual(cfg["expand_top"], 5)
+            self.assertGreaterEqual(cfg["delay_seconds"][0], 10)
+            self.assertFalse([k for k in cfg["keywords"] if " " in k])
 
     def test_urls(self) -> None:
         self.assertEqual(ts.profile_url("@abc"), "https://www.threads.net/@abc")

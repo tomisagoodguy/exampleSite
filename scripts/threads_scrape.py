@@ -2,7 +2,9 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.45"]
 # ///
-"""抓 Threads 旅遊貼文，存進破關地圖的候選表 dating_map_threads_posts，給每週去哪玩排程當點子來源。
+"""抓 Threads 旅遊或美食貼文，存進破關地圖的候選表 dating_map_threads_posts。
+
+旅遊給每日收集懶人包當點子來源；美食給「🥂 吃大餐」找店，店名要人核對過才會放進精選店。
 
 不用登入：用 Playwright 開公開頁面，從頁面內嵌的 JSON（script[type=application/json][data-sjs]）
 取出貼文。做法搬自 Kang-Core 的 services/threads-scraper（scrape_search／scrape_profile／scrape_thread）。
@@ -10,11 +12,12 @@
 用法：
     uv run scripts/threads_scrape.py --dry-run            # 只抓不寫，印出會寫入的貼文
     uv run scripts/threads_scrape.py --dry-run --out posts.json
+    uv run scripts/threads_scrape.py --topic food         # 美食（預設 travel）
     uv run scripts/threads_scrape.py                      # 抓完寫進 Supabase（要 DATING_MAP_PASSPHRASE）
 
 第一次在本機跑要先裝瀏覽器：uv run --with playwright playwright install chromium
 
-抓什麼看 scripts/threads_sources.json：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
+抓什麼看 scripts/threads_sources.json（旅遊）與 threads_sources_food.json（美食）：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
 量刻意開小（Meta 條款不允許自動抓取，量大容易被擋）：每次最多 6 個關鍵字、5 個帳號、
 每頁只捲 1 次，頁與頁之間隨機等 15–30 秒；讚數最高的幾篇另外打開貼文頁，
 把作者自己接在後面的串文補進 thread_text（很多行程是一篇拆成好幾則）。
@@ -39,6 +42,7 @@ from typing import Any, Iterable, Iterator
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).resolve().parent / "threads_sources.json"
+CONFIGS = {"travel": CONFIG, "food": CONFIG.with_name("threads_sources_food.json")}
 BASE = "https://www.threads.com"
 # 開頁面用 .net（會轉址到 .com），與抓得到的 Kang-Core threads-scraper 一致；存進資料庫的網址仍用 BASE
 FETCH_BASE = "https://www.threads.net"
@@ -162,6 +166,25 @@ def author_continuation(thread: list[dict], main: dict) -> str:
     return "\n\n".join(parts)[:MAX_TEXT]
 
 
+def reply_texts(threads: list[list[dict]], main: dict) -> str:
+    """別人的留言，讚多的在前，一則一行；只留文字，不存留言者帳號。"""
+    replies = {
+        p["post_id"]: p
+        for thread in threads
+        for p in thread
+        if p["post_id"] != main["post_id"] and p["username"] != main["username"] and p["text"]
+    }
+    ranked = sorted(replies.values(), key=lambda p: p["like_count"], reverse=True)
+    return "\n".join(f"【留言】{' '.join(p['text'].split())}" for p in ranked)[:MAX_TEXT]
+
+
+def expand_targets(posts: list[dict], cfg: dict) -> list[dict]:
+    """要另外打開的貼文：預設讚最多的幾篇，expand_by=replies 時挑留言最多的。"""
+    by_replies = cfg.get("expand_by") == "replies"
+    ranked = sorted(posts, key=lambda p: p["reply_count"], reverse=True) if by_replies else posts
+    return ranked[: cfg.get("expand_top", 0)]
+
+
 def is_candidate(post: dict, cfg: dict, now: datetime, must_match: list[str] | None = None) -> bool:
     """夠長、夠新、有一點讚；追蹤帳號的貼文另外要提到旅遊相關的字。"""
     text = post.get("text") or ""
@@ -278,21 +301,25 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
                 if kind == "account" and main["username"].lower() != query.lower():
                     continue
                 if is_candidate(main, cfg, now, must):
-                    found.append({**main, "found_by": kind, "query": query, "thread_text": author_continuation(thread, main)})
+                    found.append({**main, "found_by": kind, "query": cfg.get("query_prefix", "") + query, "thread_text": author_continuation(thread, main)})
                     kept += 1
             print(f"  ✓ {sum(len(t) for t in threads)} 則，留 {kept} 篇")
 
         selected = select_posts(found, cfg["max_posts"])
-        for post in selected[: cfg.get("expand_top", 0)]:
-            if post["thread_text"]:
+        for post in expand_targets(selected, cfg):
+            if post["thread_text"] and not cfg.get("with_replies"):
                 continue
             pause(cfg)
             print(f"📖 展開串文 {post['url']}")
             pages += 1
-            for thread in posts_from_datasets(read_datasets(page, post["url"], 0)):
+            threads = posts_from_datasets(read_datasets(page, post["url"], 0))
+            for thread in threads:
                 if thread and thread[0]["post_id"] == post["post_id"]:
-                    post["thread_text"] = author_continuation(thread, thread[0])
+                    post["thread_text"] = author_continuation(thread, thread[0]) or post["thread_text"]
                     break
+            if cfg.get("with_replies"):
+                parts = [post["thread_text"], reply_texts(threads, post)]
+                post["thread_text"] = "\n\n".join(p for p in parts if p)[:MAX_TEXT]
         browser.close()
     return selected, pages, empty
 
@@ -328,11 +355,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="只抓不寫入資料庫")
     ap.add_argument("--out", type=Path, help="把結果另存成 JSON")
-    ap.add_argument("--config", type=Path, default=CONFIG)
+    ap.add_argument("--topic", choices=sorted(CONFIGS), default="travel", help="抓旅遊還是美食")
+    ap.add_argument("--config", type=Path, help="改用別的設定檔（蓋過 --topic）")
     ap.add_argument("--headed", action="store_true", help="顯示瀏覽器視窗（除錯用）")
     args = ap.parse_args()
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config or CONFIGS[args.topic])
     passphrase = None
     if not args.dry_run:
         passphrase = load_passphrase()

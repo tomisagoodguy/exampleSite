@@ -60,7 +60,7 @@ order by start_date;
 
 ### 4.0b Threads 點子（每次都讀，而且排在搜尋網路文章之前，不可以跳過）
 GitHub Actions 每週三晚上會抓 Threads 上的旅遊貼文，存成點子清單（只列 45 天內、還沒在來源記憶表試過的，讚多的在前）：
-`select post_id, url, username, text, thread_text, like_count, image_count, published_at, query, author_tried, author_accepted from dating_map_threads_ideas limit 40;`
+`select post_id, url, username, text, thread_text, like_count, image_count, published_at, query, author_tried, author_accepted from dating_map_threads_ideas where query !~ '^美食:|餐廳$' limit 40;`（美食貼文是給「吃大餐」找店的，不看）
 - 先把整份清單讀過，從裡面挑出最像「一條路線」的，或寫出至少 3 個店名／景點名的近郊清單，有合適的就試，最多 3 篇；一篇都不合適就不用硬試，最後回報寫「Threads 點子 N 篇，沒有合適的」。
 - 這個環境連不到 threads.com，不要打開網址。text 是主文，thread_text 是作者自己接在後面的串文，兩段合起來就是這篇的全文，算「讀到全文」。
 - 每次最多試 3 篇，算在這次的篇數裡（近郊和 4.8 全台收藏都可以用）。author_accepted ≥ 1 的帳號優先；author_tried ≥ 3 而且 author_accepted = 0 的帳號跳過。
