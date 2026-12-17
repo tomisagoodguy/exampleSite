@@ -28,6 +28,9 @@ const FILTER_ORDER: EventFilter[] = ['all', 'exhibition', 'market', 'season', 'm
 const INITIAL_LIMIT = 8;
 
 let showAll = false;
+/** 說明展開中的活動，重畫後保持展開 */
+const openSummaries = new Set<number>();
+let summaryObserver: ResizeObserver | null = null;
 
 /** 票價篩選：all 不限／free 免費／paid 需購票（is_free 為 false 的都算需購票） */
 type PriceFilter = 'all' | 'free' | 'paid';
@@ -235,7 +238,8 @@ export function renderRecentEvents(
                 const line = eventTasteLine(ev, eventTaste, exploreId);
                 return line ? `<p class="adv-ev-item__taste">${escapeHtml(line)}</p>` : '';
               })()}
-              ${ev.summary ? `<p class="adv-ev-item__summary">${escapeHtml(ev.summary)}</p>` : ''}
+              ${ev.summary ? `<p class="adv-ev-item__summary${openSummaries.has(ev.id) ? ' is-open' : ''}" id="adv-ev-sum-${ev.id}">${escapeHtml(ev.summary)}</p>
+              <button type="button" class="adv-ev-item__more" data-ev-sum="${ev.id}" aria-controls="adv-ev-sum-${ev.id}" aria-expanded="${openSummaries.has(ev.id)}"${openSummaries.has(ev.id) ? '' : ' hidden'}>${openSummaries.has(ev.id) ? '收起' : '看全文'}</button>` : ''}
               <div class="adv-ev-item__actions">
                 ${url ? `<a class="adv-ev-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">🔗 詳情</a>` : ''}
                 ${mHref ? `<a class="adv-ev-btn" href="${escapeHtml(mHref)}" target="_blank" rel="noopener">📍 地圖</a>` : ''}
@@ -292,6 +296,8 @@ export function renderRecentEvents(
     renderRecentEvents(events, search, filter, sort, origin, handlers);
   });
 
+  setupSummaryToggles(mount);
+
   const byId = new Map(visible.map((e) => [e.id, e]));
   mount.querySelectorAll<HTMLButtonElement>('[data-ev-idea]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -309,6 +315,31 @@ export function renderRecentEvents(
     btn.addEventListener('click', () => {
       const ev = byId.get(Number(btn.dataset.evDel));
       if (ev) handlers.onDeleteEvent(ev);
+    });
+  });
+}
+
+/** 說明超過兩行才出現「看全文」；分頁藏著時量不到高度，所以用 ResizeObserver 等顯示或改寬度再量 */
+function setupSummaryToggles(mount: HTMLElement): void {
+  summaryObserver?.disconnect();
+  summaryObserver = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const btn = target.nextElementSibling;
+      if (!(btn instanceof HTMLButtonElement) || target.clientHeight === 0) continue;
+      if (!target.classList.contains('is-open')) btn.hidden = target.scrollHeight <= target.clientHeight + 1;
+    }
+  });
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-sum]').forEach((btn) => {
+    const text = btn.previousElementSibling;
+    if (!text) return;
+    summaryObserver?.observe(text);
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.evSum);
+      const open = text.classList.toggle('is-open');
+      if (open) openSummaries.add(id);
+      else openSummaries.delete(id);
+      btn.textContent = open ? '收起' : '看全文';
+      btn.setAttribute('aria-expanded', String(open));
     });
   });
 }

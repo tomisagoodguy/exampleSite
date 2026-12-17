@@ -4729,6 +4729,29 @@ button.adv-ach-place small {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.adv-ev-item__summary.is-open {
+  display: block;
+  overflow: visible;
+}
+
+.adv-ev-item__more {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 4px 8px 4px 0;
+  border: 0;
+  background: none;
+  color: var(--adv-coral-deep);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.adv-ev-item__more[hidden] {
+  display: none;
 }
 
 .adv-ev-item__actions {
