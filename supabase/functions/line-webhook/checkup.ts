@@ -3,9 +3,13 @@
  * 想法參考 JackyTsai70113/ai-travel-planner 的 itinerary validator：
  * 結果分「❌ 問題／⚠️ 要注意／💡 建議／❔ 沒驗證」，查不到的明確列成沒驗證，不當作沒問題。
  * 只讀不寫；營業時間用 hours.ts（Google，每次最多 HOURS_BUDGET 個），路程用 route.ts 的直線估算，天氣用 rain.ts。
+ * 2026-12-17 補上 trip-review skill（fdjkgh580/claude-trip-skills）審查清單裡國內一日行程用得到的幾項：
+ * 日落（看風景的站排太晚）、國定連假（人多、營業時間可能不準）、週一博物館沒查到營業時間、
+ * 中午／晚上沒排吃的、整天花費估算。都是純計算，不多查 API、不推播。
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { ACT_RULE, CATEGORY_ACT } from './dayplan-parse.ts';
+import { LONG_WEEKENDS, type LongWeekend } from './lightup-rules.ts';
 import { HoursLookup, spansText, type DayHours, type Span } from './hours.ts';
 import { fetchAreaForecast, type AreaForecast } from './rain.ts';
 import { legMinutes, orderStops, roadKm, type LatLng, type RouteStop } from './route.ts';
@@ -46,6 +50,10 @@ export interface Checkup {
   findings: Finding[];
   travelMinutes: number;
   km: number;
+  /** 那天在這些地點的日落時間（分鐘）；沒有座標是 null */
+  sunset: number | null;
+  /** 兩人花費估算（照類型，沒算交通與住宿） */
+  cost: number;
 }
 
 /** 預設 10:00 出發 */
@@ -65,6 +73,17 @@ const SAVE_RATIO = 0.2;
 const WAIT_LONG = 30;
 /** 天氣只查得到兩週內 */
 const FORECAST_DAYS = 14;
+/** 看風景的站離日落不到幾分鐘才到就提醒 */
+const SUNSET_MARGIN = 15;
+/** 名字有這些字的本來就是晚上去，不提醒日落 */
+const NIGHT_OK = /夜景|夜市|星空|觀星|螢火蟲|燈會|燈節|夜/;
+/** 日落提醒只看這兩類（戶外看風景、散步） */
+const VIEW_CATEGORIES = new Set(['scenery', 'walk']);
+/** 吃飯時段：[開始, 結束]，行程整段跨過這個時段卻沒有 food 才提醒 */
+const MEALS: { label: string; from: number; to: number }[] = [
+  { label: '中午', from: 11 * 60, to: 14 * 60 + 30 },
+  { label: '晚上', from: 17 * 60 + 30, to: 20 * 60 + 30 },
+];
 
 /** 有營業時間的分類才查；公園步道風景查了多半沒有，只會多一堆「沒驗證」 */
 export const HOURS_CATEGORIES = new Set(['food', 'cafe', 'shop', 'museum', 'diy']);
@@ -80,6 +99,41 @@ export function stayMinutes(p: CheckPlace): number {
   if (p.category === 'stay') return 15;
   const act = CATEGORY_ACT[p.category];
   return act ? ACT_RULE[act].minutes : 60;
+}
+
+/** 兩人大概花多少：照分類對到 ACT_RULE 的估價加總（住宿、交通不算） */
+export function costEstimate(places: CheckPlace[]): number {
+  return places.reduce((sum, p) => {
+    const act = CATEGORY_ACT[p.category];
+    return sum + (act ? ACT_RULE[act].cost : 0);
+  }, 0);
+}
+
+/** 那天落在哪個國定連假；不在就是 null */
+export function holidayOf(date: string, table: readonly LongWeekend[] = LONG_WEEKENDS): LongWeekend | null {
+  return table.find((w) => date >= w.start && date <= w.end) ?? null;
+}
+
+/**
+ * 日落時間（台灣 UTC+8，當天 0 點起算的分鐘）。NOAA 的簡化算法，誤差一兩分鐘，夠用來判斷「到的時候天黑了沒」。
+ * 極區沒有日落時回 null（台灣不會遇到）。
+ */
+export function sunsetMinutes(date: string, lat: number, lng: number, tzHours = 8): number | null {
+  const rad = Math.PI / 180;
+  const day = Math.round((utcDay(date) - Date.UTC(Number(date.slice(0, 4)), 0, 1)) / 86400_000) + 1;
+  const lngHour = lng / 15;
+  const t = day + (18 - lngHour) / 24;
+  const m = 0.9856 * t - 3.289;
+  const l = (((m + 1.916 * Math.sin(m * rad) + 0.02 * Math.sin(2 * m * rad) + 282.634) % 360) + 360) % 360;
+  let ra = ((Math.atan(0.91764 * Math.tan(l * rad)) / rad) % 360 + 360) % 360;
+  ra = (ra + Math.floor(l / 90) * 90 - Math.floor(ra / 90) * 90) / 15;
+  const sinDec = 0.39782 * Math.sin(l * rad);
+  const cosDec = Math.cos(Math.asin(sinDec));
+  const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(lat * rad)) / (cosDec * Math.cos(lat * rad));
+  if (cosH > 1 || cosH < -1) return null;
+  const h = Math.acos(cosH) / rad / 15;
+  const ut = (((h + ra - 0.06571 * t - 6.622 - lngHour) % 24) + 24) % 24;
+  return Math.round((((ut + tzHours) % 24) * 60));
 }
 
 // ───────────────────────── 純邏輯（可單獨測） ─────────────────────────
@@ -187,6 +241,8 @@ export function runCheckup(
   const base = schedule(places);
   const rows: TimelineRow[] = [];
   let shift = 0;
+  /** 營業時間沒查到（沒查、查不到、Google 沒寫）的站 */
+  const hoursUnknown = new Set<number>();
 
   base.rows.forEach((r, i) => {
     const p = r.place;
@@ -200,6 +256,7 @@ export function runCheckup(
       findings.push({ severity: 'error', text: `${p.name}：${note}，出發前再確認` });
     } else {
       const hours = hoursOf(p);
+      if (!hours || hours.state === 'unknown' || hours.state === 'no-hours') hoursUnknown.add(p.id);
       if (hours) {
         const j = judgeHours(p.name, arrive, stay, hours);
         mark = j.mark;
@@ -229,6 +286,52 @@ export function runCheckup(
     findings.push({ severity: 'warn', text: `這天有點滿（${why.join('、')}），可以挑一兩站移到下次` });
   }
 
+  const holiday = holidayOf(date);
+  if (holiday) {
+    const lunar = holiday.label.includes('春節') ? '，很多小店過年休息' : '';
+    findings.push({
+      severity: 'warn',
+      text: `那天是${holiday.label}，熱門的點人多${lunar}，Google 寫的營業時間可能不準，要吃的先訂位`,
+    });
+  }
+
+  if (new Date(utcDay(date)).getUTCDay() === 1) {
+    const museums = places.filter((p) => p.category === 'museum' && !p.stale_reason && hoursUnknown.has(p.id));
+    if (museums.length) {
+      findings.push({
+        severity: 'warn',
+        text: `很多博物館、美術館週一休館，${museums.map((p) => p.name).join('、')} 沒查到營業時間，出發前看一下官網`,
+      });
+    }
+  }
+
+  const pts = places.filter(located);
+  const sunset = pts.length
+    ? sunsetMinutes(date, pts.reduce((s, p) => s + p.lat, 0) / pts.length, pts.reduce((s, p) => s + p.lng, 0) / pts.length)
+    : null;
+  if (sunset != null) {
+    const late = rows.filter(
+      (r) => VIEW_CATEGORIES.has(r.place.category) && isOutdoor(r.place) && !NIGHT_OK.test(r.place.name) && r.arrive >= sunset - SUNSET_MARGIN
+    );
+    for (const r of late) {
+      findings.push({
+        severity: 'warn',
+        text: `${r.place.name} 預計 ${clock(r.arrive)} 到，那天 ${clock(sunset)} 日落，天快黑了，可以往前排`,
+      });
+    }
+  }
+
+  if (rows.length) {
+    const first = rows[0].arrive;
+    for (const meal of MEALS) {
+      if (first > meal.from + 30 || end < meal.to - 30) continue;
+      const ate = rows.some((r) => r.place.category === 'food' && r.arrive < meal.to && r.leave > meal.from);
+      if (ate) continue;
+      const near = rows.find((r) => r.leave >= meal.from + 60) ?? rows.at(-1)!;
+      findings.push({ severity: 'tip', text: `${meal.label}沒排吃的，可以在 ${near.place.name} 附近找（LINE 傳「去哪吃」）` });
+    }
+  }
+
   const better = betterOrder(places);
   if (better) {
     findings.push({ severity: 'tip', text: `照「${better.names.join(' → ')}」走少 ${better.saveKm} 公里（只看距離，沒算營業時間）` });
@@ -247,7 +350,7 @@ export function runCheckup(
     findings.push({ severity: 'unverified', text: '天氣暫時查不到' });
   }
 
-  return { date, rows, findings, travelMinutes: base.travel, km: Math.round(base.km * 10) / 10 };
+  return { date, rows, findings, travelMinutes: base.travel, km: Math.round(base.km * 10) / 10, sunset, cost: costEstimate(places) };
 }
 
 const HEAD: Record<Severity, string> = { error: '❌ 問題', warn: '⚠️ 要注意', tip: '💡 建議', unverified: '❔ 沒驗證' };
@@ -257,9 +360,13 @@ export function checkupText(c: Checkup, extraUnverified: string | null = null): 
   const errors = c.findings.filter((f) => f.severity === 'error').length;
   const warns = c.findings.filter((f) => f.severity === 'warn').length;
   const verdict = errors ? `❌ ${errors} 個問題` : warns ? `⚠️ ${warns} 個要注意` : '✅ 看起來可以';
+  const info = [c.sunset != null ? `🌇 日落 ${clock(c.sunset)}` : '', c.cost ? `💰 兩人約 ${c.cost.toLocaleString('en-US')} 元（照類型估）` : '']
+    .filter(Boolean)
+    .join('・');
   const lines = [
     `🩺 ${shortDate(c.date)}（${weekdayText(c.date)}）行程健檢：${verdict}`,
     `估 ${clock(DAY_START)} 出發，${c.rows.length} 站，路上約 ${c.travelMinutes} 分${c.km ? `（${c.km} 公里）` : ''}`,
+    ...(info ? [info] : []),
     '',
     ...c.rows.map((r, i) => `${i + 1}. ${clock(r.arrive)} ${r.place.name}${r.mark ? ` ${r.mark}` : ''}${r.hoursNote ? ` ${r.hoursNote}` : ''}`),
   ];
@@ -269,7 +376,7 @@ export function checkupText(c: Checkup, extraUnverified: string | null = null): 
     if (!list.length) continue;
     lines.push('', HEAD[sev], ...list.map((f) => `・${f.text}`));
   }
-  lines.push('', '時間是用站數和距離估的，不是導航時間');
+  lines.push('', '時間是用站數和距離估的，不是導航時間；花費只照地點類型估');
   return lines.join('\n');
 }
 

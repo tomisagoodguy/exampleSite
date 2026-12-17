@@ -319,7 +319,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **提醒與句子是私人內容**：repo 公開，不要寫進程式、migration、`openspec/`、文件或 commit 訊息，舉例一律用「還書」這類虛構內容；批次加句子直接用 SQL 寫進資料庫
 
 **🩺 行程健檢／📔 回憶／📰 旅遊快訊**（2026-12-14 起，LINE 文字指令，都只讀不寫；想法來自 ai-travel-planner、TravelMemo、travel-radar 三個 repo）：
-- `健檢`／`行程健檢`（最近一個有排的日子）、`健檢 12/20`／`健檢 週六`（`line-webhook/checkup.ts`）：行程裡那天 `confirmed` 的地點照 `sort_order` 從 10:00 排時間（停留分鐘沿用 `dayplan-parse.ts` `ACT_RULE`、路程用 `route.ts`），對 Google 營業時間（只查 food／cafe／shop／museum／diy，最多 8 站）、`stale_reason`、單段車程、站數與總路程、換順序能省幾公里、天氣。結果分 ❌ 問題／⚠️ 要注意／💡 建議／❔ 沒驗證；**查不到的一律列沒驗證，不當作沒問題**
+- `健檢`／`行程健檢`（最近一個有排的日子）、`健檢 12/20`／`健檢 週六`（`line-webhook/checkup.ts`）：行程裡那天 `confirmed` 的地點照 `sort_order` 從 10:00 排時間（停留分鐘沿用 `dayplan-parse.ts` `ACT_RULE`、路程用 `route.ts`），對 Google 營業時間（只查 food／cafe／shop／museum／diy，最多 8 站）、`stale_reason`、單段車程、站數與總路程、換順序能省幾公里、天氣。結果分 ❌ 問題／⚠️ 要注意／💡 建議／❔ 沒驗證；**查不到的一律列沒驗證，不當作沒問題**。2026-12-17 起另外照 trip-review skill 的審查清單補：日落（`sunsetMinutes`，scenery／walk 戶外站離日落不到 15 分才到就提醒，名字有夜景／夜市等不算）、國定連假（`holidayOf` 讀 `lightup-rules.ts` `LONG_WEEKENDS`，春節多一句小店休息）、週一博物館沒查到營業時間、中午／晚上整段跨過卻沒排 food、標題下一行「🌇 日落・💰 兩人約 N 元（照 `ACT_RULE` 估）」。都是純計算，不多叫 API、不推播；網頁 🤖 小幫手打同一支 `checkupReply`，不用另外改前端
 - `回憶 樂成宮`／`上次去樂成宮`／`樂成宮那天去了哪`、`一年前的今天`（`line-webhook/recall.ts`）：用 `done` 地點的 `visit_date` 找那天還去了哪（照 `sort_order`）與公帳那天的支出。地點沒有多次造訪紀錄，只能回答最近一次
 - `旅遊快訊`／`國旅優惠`（`line-webhook/travelnews.ts`）：當場抓 4 組 Google 新聞 RSS 查詢（國旅優惠、新景點、交通、訂票平台），只收近 7 天、排除出國新聞、跨媒體去重，每組最多 3 則；沒有資料表、沒有排程
 
