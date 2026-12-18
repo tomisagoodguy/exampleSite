@@ -9,7 +9,21 @@ import type { TasteBundle } from './pairtaste';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
 import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
 import { isNoped, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
-import { FEAST_AREA_FILTER, FEAST_LIST_COLUMNS, FEAST_SHOP_COLUMNS, type FeastListed, type FeastShop, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
+import {
+  FEAST_AREA_FILTER,
+  FEAST_LIST_COLUMNS,
+  FEAST_REACTION_COLUMNS,
+  FEAST_SHOP_COLUMNS,
+  FEAST_TASTE_COLUMNS,
+  type FeastLearned,
+  type FeastListed,
+  type FeastPick,
+  type FeastReaction,
+  type FeastReactionRow,
+  type FeastShop,
+  type FeastTasteRow,
+  type SavedFeastDate,
+} from '../../../supabase/functions/line-webhook/feast-rules';
 import { PLAN_LOG_COLUMNS, type OfflineLogRow } from '../../../supabase/functions/line-webhook/offline-core';
 
 const url = (window as any).DATING_MAP_SUPABASE_URL as string;
@@ -1321,6 +1335,31 @@ export async function fetchFeastListed(): Promise<FeastListed[]> {
     .limit(1000);
   if (error) throw error;
   return (data || []) as unknown as FeastListed[];
+}
+
+/** 🥂 吃大餐的回饋與類型喜好；少一份就丟錯，由畫面改用原本的順序 */
+export async function fetchFeastLearned(): Promise<FeastLearned> {
+  const [reactions, taste] = await Promise.all([
+    supabase.from('dating_map_feast_reactions').select(FEAST_REACTION_COLUMNS).limit(1000),
+    supabase.from('dating_map_feast_taste').select(FEAST_TASTE_COLUMNS),
+  ]);
+  if (reactions.error) throw reactions.error;
+  if (taste.error) throw taste.error;
+  return { reactions: (reactions.data || []) as unknown as FeastReactionRow[], taste: (taste.data || []) as unknown as FeastTasteRow[] };
+}
+
+/** 按一下回饋（同一個再按一次＝取消），跟 LINE 同一支 RPC；回傳這家店目前全部的回饋 */
+export async function reactFeast(passphrase: string, person: Identity, pick: FeastPick, reaction: FeastReaction): Promise<FeastReactionRow[]> {
+  const { data, error } = await supabase.rpc('dating_map_feast_react', {
+    p_passphrase: passphrase,
+    p_person: person,
+    p_shop_keys: pick.keys,
+    p_name: pick.name,
+    p_kinds: pick.kinds,
+    p_reaction: reaction,
+  });
+  if (error) throw error;
+  return (data || []) as FeastReactionRow[];
 }
 
 /** 存的生日、紀念日（原始值，交給 feast-rules parseSavedDates 檢查） */

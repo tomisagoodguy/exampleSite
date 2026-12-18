@@ -66,7 +66,7 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
-import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, parseSavedDates, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
+import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, feastReactReply, parseSavedDates, reactionsFor, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
   OFFLINE_WAIT_MS,
@@ -93,6 +93,7 @@ import {
   fetchOccasions,
   fetchFeastDates,
   saveFeastDates,
+  reactFeast,
   fetchStories,
   setGuideOccasions,
   type Occasion,
@@ -560,6 +561,13 @@ class DatingMapApp {
             this.feastSaved = parseSavedDates(done);
             this.renderFeastRemind();
             return this.feastSaved;
+          },
+          react: async (pick, reaction) => {
+            const person = await this.ensureIdentity();
+            if (!person) return null;
+            const after = await this.withPassphrase((pw) => reactFeast(pw, person, pick, reaction));
+            if (after) showToast(feastReactReply(pick.name, person, reaction, reactionsFor(pick.keys, after)));
+            return after;
           },
         })
       )

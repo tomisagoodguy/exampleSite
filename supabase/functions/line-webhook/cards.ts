@@ -40,6 +40,10 @@ import {
   FEAST_KIND_ORDER,
   FEAST_TITLE,
   ANY_DAY,
+  EXPLORE_TEXT,
+  reactionLabel,
+  reactionText,
+  type FeastReaction,
   daysLeftText,
   feastDay,
   holidayNote,
@@ -1344,8 +1348,9 @@ export function voteMessage(v: VoteState, nameOf: NameOf, me: string | null): Me
 
 // ───────────── 🥂 吃大餐（feast.ts；規則在 feast-rules.ts） ─────────────
 
-/** 第一則卡片：說明＋前 11 家（LINE 一則最多 12 張）；其他的放第二則清單，一張 10 家 */
+/** 第一則卡片：說明＋最多前 11 家（LINE 一則最多 12 張、50 KB，太大就少放幾張）；其他的放第二則清單，一張 10 家 */
 const FEAST_CARDS = 11;
+const FEAST_MAX_BYTES = 48_000;
 const FEAST_ROWS = 10;
 
 const feastButton = (label: string, step: { o?: string; k?: FeastKindPick; b?: Budget }, bg = C.sky): Flex =>
@@ -1375,8 +1380,12 @@ export const feastKindMenu = (o: string, day: FeastDate | null): Message =>
 function feastBubble(p: FeastPick, size: string): Flex {
   const link = (s: { title: string; url: string }) =>
     text(`🔗 ${s.title}`, { size: 'xs', color: C.link, margin: 'sm', decoration: 'underline', action: { type: 'uri', label: clip(s.title, NAME_MAX), uri: encodeURI(decodeURI(s.url)) } });
+  const rx = reactionText(p.reactions);
+  const react = (label: string, r: FeastReaction | 'ate', bg: string): Flex => rawPostbackButton(label, JSON.stringify({ s: 'fr', k: p.keys[0], r }), bg);
   const body: Flex[] = [
+    ...(p.explore ? [text(EXPLORE_TEXT, { size: 'xs', color: C.coral, weight: 'bold' })] : []),
     text(p.name, { weight: 'bold', size: 'lg' }),
+    ...(rx ? [text(rx, { size: 'xs', color: C.coral, weight: 'bold', margin: 'xs' })] : []),
     text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'), { size: 'xs', color: C.soft, margin: 'xs' }),
     ...(p.badges.length ? [text(p.badges.join('・'), { size: 'xs', color: C.coral, weight: 'bold', margin: 'sm' })] : []),
     text(`💰 ${p.price}`, { margin: 'md' }),
@@ -1391,6 +1400,9 @@ function feastBubble(p: FeastPick, size: string): Flex {
   const buttons = [
     ...(p.phone ? [uriButton('📞 訂位', `tel:${p.phone.replace(/\D/g, '')}`)] : []),
     uriButton('📍 地圖', p.url, C.green),
+    react(reactionLabel('want'), 'want', C.yellow),
+    react('😋 吃過了', 'ate', C.yellow),
+    react(reactionLabel('nope'), 'nope', C.sky),
   ];
   return bubble(body, buttons, size);
 }
@@ -1405,7 +1417,7 @@ function feastListBubbles(picks: FeastPick[], offset: number): Flex[] {
         text(`第 ${from + 1}–${from + page.length} 家（點店名看地圖）`, { weight: 'bold' }),
         ...page.flatMap((p) => [
           text(p.name, { margin: 'lg', color: C.link, decoration: 'underline', action: { type: 'uri', label: clip(p.name, NAME_MAX), uri: p.url } }),
-          text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・'), p.badges.join('・')].filter(Boolean).join('｜'), { size: 'xxs', color: C.soft }),
+          text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・'), p.badges.join('・'), reactionText(p.reactions), p.explore ? EXPLORE_TEXT : ''].filter(Boolean).join('｜'), { size: 'xxs', color: C.soft }),
         ]),
       ],
       [],
@@ -1428,28 +1440,36 @@ export function feastResultMessage(
       ? `沒有符合的店${opts.budget === 'any' ? '，換個類型看看' : '，可以按下面「💰 不限預算」'}${all.length ? `；下面 ${all.length} 家價格沒查到，先給你參考` : ''}`
       : `符合的有 ${result.picks.length} 家${result.unknownPrice.length ? `，另外 ${result.unknownPrice.length} 家價格沒查到排後面` : ''}`,
     result.closed.length ? `那天公休，先拿掉：${result.closed.join('、')}` : '',
+    result.hidden.length ? `👎 不要的 ${result.hidden.length} 家沒列，到網頁可以改回來` : '',
     holidayNote(opts.day?.date ?? null) ?? '',
     opts.missing ?? '',
   ].filter(Boolean);
   if (!all.length) return [{ type: 'text', text: [FEAST_TITLE, ...head].join('\n') }];
-  const page = all.slice(0, FEAST_CARDS);
-  const rest = all.slice(FEAST_CARDS);
-  const intro = bubble(
-    [
-      text(FEAST_TITLE, { weight: 'bold', size: 'lg' }),
-      ...head.map((h, i) => text(h, { margin: 'md', ...(i ? { size: 'xs' } : {}) })),
-      text(rest.length ? `👉 往左滑看前 ${page.length} 家，其他 ${rest.length} 家在下面那則清單` : `👉 往左滑看全部 ${page.length} 家`, { margin: 'lg', weight: 'bold', color: C.link }),
-    ],
-    [],
-    'mega',
-  );
-  delete intro.footer;
   const carousel = (names: FeastPick[], contents: Flex[]): Message => ({
     type: 'flex',
     altText: clip(`${FEAST_TITLE}：${names.map((p) => p.name).join('、')}`, ALT_MAX),
     contents: { type: 'carousel', contents },
   });
-  const out = [carousel(page, [intro, ...page.map((p) => feastBubble(p, 'mega'))])];
-  if (rest.length) out.push(carousel(rest, feastListBubbles(rest, FEAST_CARDS)));
+  const cards = (count: number): Message => {
+    const page = all.slice(0, count);
+    const rest = all.length - page.length;
+    const intro = bubble(
+      [
+        text(FEAST_TITLE, { weight: 'bold', size: 'lg' }),
+        ...head.map((h, i) => text(h, { margin: 'md', ...(i ? { size: 'xs' } : {}) })),
+        text(rest ? `👉 往左滑看前 ${page.length} 家，其他 ${rest} 家在下面那則清單` : `👉 往左滑看全部 ${page.length} 家`, { margin: 'lg', weight: 'bold', color: C.link }),
+      ],
+      [],
+      'mega',
+    );
+    delete intro.footer;
+    return carousel(page, [intro, ...page.map((p) => feastBubble(p, 'mega'))]);
+  };
+  let count = Math.min(FEAST_CARDS, all.length);
+  let first = cards(count);
+  while (count > 1 && new TextEncoder().encode(JSON.stringify(first)).length > FEAST_MAX_BYTES) first = cards(--count);
+  const out = [first];
+  const rest = all.slice(count);
+  if (rest.length) out.push(carousel(rest, feastListBubbles(rest, count)));
   return out;
 }

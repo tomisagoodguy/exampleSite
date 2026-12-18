@@ -4,6 +4,7 @@
  */
 import { placeUrl, shopSearchUrl, LISTS } from './foodrules.ts';
 import { distanceKm, shiftDate, type OccasionRow } from './ranking.ts';
+import { pairScore } from './taste.ts';
 
 const hasKey = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -74,6 +75,7 @@ export const FEAST_SHOP_COLUMNS =
 
 /** view dating_map_food_list_spots 裡米其林的一列 */
 export interface FeastListed {
+  id: number;
   name: string;
   address: string | null;
   area: string | null;
@@ -85,7 +87,7 @@ export interface FeastListed {
   cuisine: string | null;
   list_keys: string[] | null;
 }
-export const FEAST_LIST_COLUMNS = 'name,address,area,lat,lng,badges,dishes,rank,cuisine,list_keys';
+export const FEAST_LIST_COLUMNS = 'id,name,address,area,lat,lng,badges,dishes,rank,cuisine,list_keys';
 /** PostgREST 的 or 條件：只要雙北與基隆 */
 export const FEAST_AREA_FILTER = 'area.like.台北市*,area.like.新北市*,area.like.基隆市*';
 
@@ -172,7 +174,116 @@ export function feastKindsOf(name: string, cuisine: string | null): FeastKind[] 
   return out;
 }
 
+// ───────────── 回饋與喜好 ─────────────
+
+export type FeastReaction = 'want' | 'good' | 'ok' | 'nope';
+export const FEAST_REACTIONS: Record<FeastReaction, { emoji: string; label: string }> = {
+  want: { emoji: '🔥', label: '想吃' },
+  good: { emoji: '😋', label: '好吃' },
+  ok: { emoji: '😐', label: '普通' },
+  nope: { emoji: '👎', label: '不要' },
+};
+export const FEAST_REACTION_ORDER = Object.keys(FEAST_REACTIONS) as FeastReaction[];
+export const isFeastReaction = (v: unknown): v is FeastReaction => typeof v === 'string' && hasKey(FEAST_REACTIONS, v);
+export const reactionLabel = (r: FeastReaction): string => `${FEAST_REACTIONS[r].emoji} ${FEAST_REACTIONS[r].label}`;
+
+/** dating_map_feast_reactions 的一列 */
+export interface FeastReactionRow {
+  shop_key: string;
+  person: string;
+  reaction: FeastReaction;
+  updated_at: string;
+}
+export const FEAST_REACTION_COLUMNS = 'shop_key,person,reaction,updated_at';
+
+/** view dating_map_feast_taste 的一列：一個人對一種類型 */
+export interface FeastTasteRow {
+  person: string;
+  kind: string;
+  weight: number;
+  confidence: number;
+}
+export const FEAST_TASTE_COLUMNS = 'person,kind,weight,confidence';
+
+export interface FeastLearned {
+  reactions: FeastReactionRow[];
+  taste: FeastTasteRow[];
+}
+export const FEAST_LEARN_FAILED = '你們的喜好這次沒讀到，先照原本的順序';
+export const EXPLORE_TEXT = '🧭 換換口味';
+
+/** 直接按過的影響比類型喜好（−1 到 1）大 */
+const REACTION_SCORE: Record<FeastReaction, number> = { want: 3, good: 2, ok: -0.5, nope: 0 };
+/** 每幾家留一家給沒試過的類型 */
+const EXPLORE_EVERY = 5;
+
+/** 每個人最後按的；同一家有新舊兩個鍵時看比較新的 */
+export function reactionsFor(keys: string[], rows: FeastReactionRow[]): Record<string, FeastReaction> {
+  const mine = rows.filter((r) => keys.includes(r.shop_key) && isFeastReaction(r.reaction));
+  mine.sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at));
+  return Object.fromEntries(mine.map((r) => [r.person, r.reaction]));
+}
+
+/** 「🔥 想吃 阿康・👎 不要 小黃」；沒人按是空字串 */
+export const reactionText = (rx: Record<string, FeastReaction>): string =>
+  FEAST_REACTION_ORDER.flatMap((r) => {
+    const who = Object.keys(rx).filter((p) => rx[p] === r);
+    return who.length ? [`${reactionLabel(r)} ${who.join('、')}`] : [];
+  }).join('・');
+
+/** 按完的回覆，LINE 與網頁共用；after 是按完之後的狀態 */
+export function feastReactReply(name: string, person: string, r: FeastReaction, after: Record<string, FeastReaction>): string {
+  if (after[person] !== r) return `已取消 ${reactionLabel(r)}：${name}`;
+  const wanted = Object.values(after).filter((x) => x === 'want').length;
+  const tail = { want: '之後會排前面', good: '記住了，同類型的也會多推', ok: '記住了，會排後面一點', nope: '之後不再列，到網頁「🥂 吃大餐」最下面可以改回來' }[r];
+  return `${reactionLabel(r)}：${name}\n${r === 'want' && wanted > 1 ? '💞 你們都想吃！挑個日子去吧' : tail}`;
+}
+
+/** 兩人對這家店類型的喜好；每個人先把這家的類型平均（沒線索算 0），再用 pairScore 合起來 */
+function kindScore(kinds: string[], taste: FeastTasteRow[]): number {
+  if (!kinds.length) return 0;
+  return pairScore(
+    [...new Set(taste.map((t) => t.person))].map((person) => {
+      const mine = taste.filter((t) => t.person === person);
+      const sum = kinds.reduce((n, k) => n + (mine.find((t) => t.kind === k)?.weight ?? 0), 0);
+      return { score: sum / kinds.length, confidence: mine[0].confidence };
+    }),
+  );
+}
+
+/** 分數高的在前，同分照原本順序；每 5 家留 1 家給兩人都沒線索的類型。沒有任何回饋時原樣回傳 */
+function learnOrder(picks: FeastPick[], learned: FeastLearned): FeastPick[] {
+  if (!learned.reactions.length && !learned.taste.length) return picks;
+  const score = (p: FeastPick): number =>
+    Object.values(p.reactions).reduce((n, r) => n + REACTION_SCORE[r], 0) + kindScore(p.kinds, learned.taste);
+  const out = picks
+    .map((p, i) => ({ p, i, s: score(p) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .map((x) => x.p);
+
+  const known = new Set(learned.taste.map((t) => t.kind));
+  const untried = (p: FeastPick): boolean => !p.kinds.some((k) => known.has(k));
+  for (let slot = EXPLORE_EVERY - 1; slot < out.length; slot += EXPLORE_EVERY) {
+    if (out.slice(slot - EXPLORE_EVERY + 1, slot).some(untried)) continue;
+    // 有人想吃的不往後推
+    if (!untried(out[slot])) {
+      if (Object.values(out[slot].reactions).includes('want')) continue;
+      const next = out.findIndex((p, i) => i > slot && untried(p));
+      if (next < 0) break;
+      out.splice(slot, 0, ...out.splice(next, 1));
+    }
+    out[slot] = { ...out[slot], explore: true };
+  }
+  return out;
+}
+
 export interface FeastPick {
+  /** 這家店的鍵：第一個是主要的，後面是同一家在米其林名單的鍵 */
+  keys: string[];
+  /** 誰按了什麼 */
+  reactions: Record<string, FeastReaction>;
+  /** 這個位置是留給沒試過的類型 */
+  explore: boolean;
   name: string;
   area: string;
   kinds: FeastKind[];
@@ -206,6 +317,8 @@ export interface FeastResult {
   unknownPrice: FeastPick[];
   /** 那天固定公休而拿掉的店名 */
   closed: string[];
+  /** 有人按 👎、符合條件但不列的 */
+  hidden: FeastPick[];
 }
 
 const closedText = (days: number[] | null): string | null =>
@@ -240,14 +353,17 @@ const michelinBadges = (l: FeastListed): string[] => {
 const isFeastListed = (l: FeastListed): boolean =>
   Boolean(l.list_keys?.includes('michelin')) && AREA_RE.test(l.area ?? l.address ?? '');
 
-const fromShop = (s: FeastShop, badges: string[]): FeastPick => ({
+type Found = (keys: string[]) => Pick<FeastPick, 'keys' | 'reactions' | 'explore'>;
+
+const fromShop = (s: FeastShop, twins: FeastListed[], found: Found): FeastPick => ({
+  ...found([`g:${s.google_place_id}`, ...twins.map((l) => `m:${l.id}`)]),
   name: s.name,
   area: s.area,
   kinds: s.kinds.filter(isFeastKind),
   price: priceText(s),
   reason: s.reason,
   buzz: s.buzz,
-  badges,
+  badges: twins.length ? michelinBadges(twins[0]) : [],
   phone: s.phone,
   closedText: closedText(s.closed_weekdays),
   closedUnknown: s.closed_weekdays == null,
@@ -256,7 +372,8 @@ const fromShop = (s: FeastShop, badges: string[]): FeastPick => ({
   sources: s.sources,
 });
 
-const fromListed = (l: FeastListed, kinds: FeastKind[]): FeastPick => ({
+const fromListed = (l: FeastListed, kinds: FeastKind[], found: Found): FeastPick => ({
+  ...found([`m:${l.id}`]),
   name: l.name,
   area: l.area ?? '',
   kinds,
@@ -274,9 +391,10 @@ const fromListed = (l: FeastListed, kinds: FeastKind[]): FeastPick => ({
 
 /**
  * 精選店在前（照資料庫給的順序，價格沒查到的排後面）、米其林名單在後（分數高的先，同分照店名）。
- * 兩邊都有的只留精選那筆並加上徽章
+ * 兩邊都有的只留精選那筆並加上徽章。有回饋時再照 learnOrder 重排，有人按 👎 的移到 hidden；沒給 learned 就是原本順序
  */
-export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, budget, date }: FeastQuery): FeastResult {
+export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, budget, date }: FeastQuery, learned: FeastLearned = { reactions: [], taste: [] }): FeastResult {
+  const found: Found = (keys) => ({ keys, reactions: reactionsFor(keys, learned.reactions), explore: false });
   const weekday = date ? new Date(`${date}T00:00:00Z`).getUTCDay() : null;
   const { min, max } = BUDGETS[budget];
   const michelin = listed.filter(isFeastListed);
@@ -292,15 +410,19 @@ export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, bud
       closed.push(s.name);
       continue;
     }
-    const twin = michelin.find((l) => sameShop(s, l));
-    (known ? priced : unpriced).push(fromShop(s, twin ? michelinBadges(twin) : []));
+    (known ? priced : unpriced).push(fromShop(s, michelin.filter((l) => sameShop(s, l)), found));
   }
   for (const l of [...michelin].sort((a, b) => b.rank - a.rank || (a.name < b.name ? -1 : 1))) {
     const kinds = feastKindsOf(l.name, l.cuisine);
     if (!kinds.length || (kind !== 'all' && !kinds.includes(kind)) || shops.some((s) => sameShop(s, l))) continue;
-    unpriced.push(fromListed(l, kinds));
+    unpriced.push(fromListed(l, kinds, found));
   }
-  return budget === 'any' ? { picks: [...priced, ...unpriced], unknownPrice: [], closed } : { picks: priced, unknownPrice: unpriced, closed };
+  const noped = (p: FeastPick): boolean => Object.values(p.reactions).includes('nope');
+  const order = (list: FeastPick[]): FeastPick[] => learnOrder(list.filter((p) => !noped(p)), learned);
+  const hidden = [...priced, ...unpriced].filter(noped);
+  return budget === 'any'
+    ? { picks: order([...priced, ...unpriced]), unknownPrice: [], closed, hidden }
+    : { picks: order(priced), unknownPrice: order(unpriced), closed, hidden };
 }
 
 /** 哪份資料沒讀到；都讀到是 null */

@@ -85,7 +85,7 @@ The system SHALL exclude a restaurant from the matches when the chosen date fall
 
 ### Requirement: Curated restaurants before Michelin restaurants
 
-The system SHALL list curated restaurants first, followed by Michelin-listed restaurants in Taipei, New Taipei and Keelung that map to a feast type. A restaurant present in both sources SHALL appear once, as the curated entry carrying its Michelin badge.
+When no feast reaction is stored, the system SHALL list curated restaurants first, followed by Michelin-listed restaurants in Taipei, New Taipei and Keelung that map to a feast type. A restaurant present in both sources SHALL appear once, as the curated entry carrying its Michelin badge.
 
 #### Scenario: Restaurant in both sources
 

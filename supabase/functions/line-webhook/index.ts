@@ -43,7 +43,7 @@ import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
-import { feastReply, isFeastStep, NO_DATE, type FeastStep } from './feast.ts';
+import { feastReact, feastReply, isFeastReactStep, isFeastStep, NO_DATE, type FeastReactStep, type FeastStep } from './feast.ts';
 import { fetchMealStops } from './mealdb.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
@@ -274,7 +274,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep | FeastStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep | FeastStep | FeastReactStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -1269,6 +1269,16 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     // 打完卡（包括旅途中「🏁 到了」）順手給「下一站」，出遊中不用再打字
     const tail = data.a === 'done' ? [messageButton('🎒 下一站', '下一站')] : [];
     await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), ...tail]);
+    return;
+  }
+  if (isFeastReactStep(parsedData)) {
+    try {
+      const res = await feastReact(dbFor(actor), passphrase(), actor, parsedData);
+      await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), button('🥂 再看大餐', { s: 'ft', o: NO_DATE, k: 'all' })]);
+    } catch (err) {
+      console.error('[line-webhook] 記大餐回饋失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
     return;
   }
   if (isFeastStep(parsedData)) {

@@ -3,13 +3,16 @@
  * 規則從 line-webhook/feast-rules 直接 import，網頁只負責讀資料和畫面
  */
 import { esc, openModal } from './ui';
-import { fetchFeastListed, fetchFeastShops } from './supabase';
+import { fetchFeastLearned, fetchFeastListed, fetchFeastShops } from './supabase';
 import {
   BUDGETS,
   BUDGET_ORDER,
+  EXPLORE_TEXT,
   FEAST_FAILED,
   FEAST_KINDS,
   FEAST_KIND_ORDER,
+  FEAST_LEARN_FAILED,
+  FEAST_REACTION_ORDER,
   FEAST_TITLE,
   ANY_DAY,
   daysLeftText,
@@ -18,13 +21,19 @@ import {
   holidayNote,
   isBudget,
   isFeastKind,
+  isFeastReaction,
   kindPickLabel,
   missingNote,
   pickFeast,
+  reactionLabel,
+  reactionsFor,
   type Budget,
   type FeastKindPick,
+  type FeastLearned,
   type FeastListed,
   type FeastPick,
+  type FeastReaction,
+  type FeastReactionRow,
   type FeastShop,
   type SavedFeastDate,
 } from '../../../supabase/functions/line-webhook/feast-rules';
@@ -41,15 +50,25 @@ export interface FeastOptions {
   dateKey?: string;
   /** 存起來；取消輸入密碼或存失敗回 null（失敗訊息由呼叫端跳） */
   saveDates: (dates: SavedFeastDate[]) => Promise<SavedFeastDate[] | null>;
+  /** 按一下回饋；回傳這家店目前全部的回饋，沒存成回 null（訊息由呼叫端跳） */
+  react: (pick: FeastPick, reaction: FeastReaction) => Promise<FeastReactionRow[] | null>;
 }
 
 const chip = (attr: string, value: string, label: string, active: boolean) =>
   `<button type="button" class="adv-guide-season${active ? ' is-active' : ''}" ${attr}="${esc(value)}" aria-pressed="${active}">${esc(label)}</button>`;
 const hint = (s: string) => `<p class="adv-modal-hint">${esc(s)}</p>`;
 
+/** 四種狀態各一顆，按過的人名寫在按鈕上 */
+const reactHtml = (p: FeastPick): string =>
+  FEAST_REACTION_ORDER.map((r) => {
+    const who = Object.keys(p.reactions).filter((x) => p.reactions[x] === r);
+    return `<button type="button" class="adv-guide-season${who.length ? ' is-active' : ''}" data-feast-react="${r}" data-feast-key="${esc(p.keys[0])}">${esc(reactionLabel(r))}${who.length ? `<small>${esc(who.join('、'))}</small>` : ''}</button>`;
+  }).join('');
+
 function pickHtml(p: FeastPick, no: number): string {
   const links = p.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join('・');
-  return `<li class="adv-ff-item adv-feast-item">
+  return `<li class="adv-ff-item adv-feast-item" data-feast-no="${no}">
+    ${p.explore ? `<div class="adv-feast-explore">${esc(EXPLORE_TEXT)}</div>` : ''}
     <div class="adv-feast-name">${no}. ${esc(p.name)}</div>
     <div class="adv-ff-meta">${esc([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'))}</div>
     ${p.badges.length ? `<div class="adv-ff-badges">${esc(p.badges.join('・'))}</div>` : ''}
@@ -62,6 +81,7 @@ function pickHtml(p: FeastPick, no: number): string {
       ${p.phone ? `<a class="adv-modal-btn adv-modal-btn--primary" href="tel:${esc(p.phone.replace(/\D/g, ''))}">📞 訂位 ${esc(p.phone)}</a>` : ''}
       <a class="adv-modal-btn adv-modal-btn--ghost" href="${esc(p.url)}" target="_blank" rel="noopener">📍 地圖</a>
     </div>
+    <div class="adv-feast-react" role="group" aria-label="${esc(p.name)}：你們覺得呢">${reactHtml(p)}</div>
     <div class="adv-ff-meta adv-ff-sources">來源：${links}${p.checkedAt ? `｜${esc(p.checkedAt)} 查的，訂位時再確認` : ''}</div>
   </li>`;
 }
@@ -77,6 +97,9 @@ export function openFeast(opts: FeastOptions): void {
   /** undefined＝還在讀，null＝讀不到 */
   let shops: FeastShop[] | null | undefined;
   let listed: FeastListed[] | null | undefined;
+  let learned: FeastLearned | null | undefined;
+  /** 畫面上的店，按回饋時用鍵找回來 */
+  let shown = new Map<string, FeastPick>();
 
   const { root, close } = openModal(`
     <h3>${FEAST_TITLE}</h3>
@@ -136,7 +159,7 @@ export function openFeast(opts: FeastOptions): void {
 
   const renderResults = () => {
     const box = el('results');
-    if (shops === undefined || listed === undefined) {
+    if (shops === undefined || listed === undefined || learned === undefined) {
       box.innerHTML = hint('找店中…');
       return;
     }
@@ -145,13 +168,15 @@ export function openFeast(opts: FeastOptions): void {
       return;
     }
     const date = currentDate();
-    const r = pickFeast(shops ?? [], listed ?? [], { kind, budget, date });
+    const r = pickFeast(shops ?? [], listed ?? [], { kind, budget, date }, learned ?? undefined);
     const all = [...r.picks, ...r.unknownPrice];
+    shown = new Map([...all, ...r.hidden].map((p) => [p.keys[0], p]));
     const summary = r.picks.length
       ? `符合的有 ${r.picks.length} 家${r.unknownPrice.length ? `，另外 ${r.unknownPrice.length} 家價格沒查到排後面` : ''}`
       : `沒有符合的店${budget === 'any' ? '，換個類型看看' : ''}${all.length ? `；下面 ${all.length} 家價格沒查到，先給你參考` : ''}`;
     const notes = [
       missingNote(Boolean(shops), Boolean(listed)),
+      learned ? null : FEAST_LEARN_FAILED,
       holidayNote(date),
       r.closed.length ? `那天公休，先拿掉：${r.closed.join('、')}` : null,
     ].filter((n): n is string => Boolean(n));
@@ -159,22 +184,50 @@ export function openFeast(opts: FeastOptions): void {
       <p class="adv-ff-head"><b>${esc([date ? feastDay(date) : ANY_DAY, kindPickLabel(kind), BUDGETS[budget].label].filter(Boolean).join('・'))}</b><br>${esc(summary)}</p>
       ${notes.map(hint).join('')}
       ${!r.picks.length && budget !== 'any' ? '<div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--primary" data-feast-any>💰 不限預算</button></div>' : ''}
-      ${all.length ? `<ol class="adv-ff-list">${all.map((p, i) => pickHtml(p, i + 1)).join('')}</ol>` : ''}`;
+      ${all.length ? `<ol class="adv-ff-list">${all.map((p, i) => pickHtml(p, i + 1)).join('')}</ol>` : ''}
+      ${r.hidden.length ? `<details class="adv-ff-onelist" id="adv-feast-hidden"><summary class="adv-modal-hint">👎 不要的店 ${r.hidden.length} 家</summary>${hint('再按一次 👎 就會放回來。')}<ul class="adv-ff-list">${r.hidden.map((p) => `<li class="adv-ff-item adv-feast-item"><div class="adv-feast-name">${esc(p.name)}</div><div class="adv-feast-react" role="group" aria-label="${esc(p.name)}">${reactHtml(p)}</div></li>`).join('')}</ul></details>` : ''}`;
   };
 
   const load = async () => {
     shops = undefined;
     listed = undefined;
+    learned = undefined;
     renderResults();
     const orNull = <T>(label: string, p: Promise<T>): Promise<T | null> =>
       p.catch((err: unknown) => {
         console.error(`吃大餐：${label}讀取失敗`, err);
         return null;
       });
-    const [a, b] = await Promise.all([orNull('精選店', fetchFeastShops()), orNull('米其林名單', fetchFeastListed())]);
+    const [a, b, c] = await Promise.all([
+      orNull('精選店', fetchFeastShops()),
+      orNull('米其林名單', fetchFeastListed()),
+      orNull('回饋', fetchFeastLearned()),
+    ]);
     shops = a;
     listed = b;
+    learned = c;
     renderResults();
+  };
+
+  /** 那張卡馬上更新，順序等換條件或重開才重排，免得畫面跳走；沒存成就維持原樣 */
+  const react = async (button: HTMLElement, key: string, reaction: FeastReaction) => {
+    const pick = shown.get(key);
+    const group = button.closest<HTMLElement>('.adv-feast-react');
+    if (!pick || !group || group.dataset.busy) return;
+    group.dataset.busy = '1';
+    const after = await opts.react(pick, reaction);
+    delete group.dataset.busy;
+    if (!after) return;
+    const next = { ...pick, reactions: reactionsFor(pick.keys, after) };
+    shown.set(key, next);
+    group.innerHTML = reactHtml(next);
+    group.querySelector<HTMLElement>(`[data-feast-react="${reaction}"]`)?.focus({ preventScroll: true });
+    group.closest('.adv-feast-item')?.classList.toggle('is-noped', Object.values(next.reactions).includes('nope'));
+    if (learned) learned = { ...learned, reactions: [...learned.reactions.filter((r) => !pick.keys.includes(r.shop_key)), ...after] };
+    // 類型喜好由資料庫算，重讀後下次排序就用新的；讀不到就先沿用舊的
+    fetchFeastLearned()
+      .then((fresh) => (learned = fresh))
+      .catch((err: unknown) => console.warn('吃大餐：回饋重讀失敗', err));
   };
 
   /** 存失敗就停在原本的清單，訊息寫在表單下面 */
@@ -210,6 +263,7 @@ export function openFeast(opts: FeastOptions): void {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button');
     if (!b) return;
     const d = b.dataset;
+    if (d.feastKey && isFeastReaction(d.feastReact)) return void react(b, d.feastKey, d.feastReact);
     if (d.feastRemove) return void store(saved.filter((x) => x.key !== d.feastRemove));
     if (d.feastAdd !== undefined) return addDate();
     if (d.feastRetry !== undefined) return void load();

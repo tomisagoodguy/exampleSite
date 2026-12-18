@@ -6144,6 +6144,49 @@ body.adv-offline-open {
   white-space: nowrap;
 }
 
+/* 站台的 a:hover 會把字變成跟底色差不多的珊瑚色 */
+.adv-feast-actions a.adv-modal-btn--primary:hover {
+  color: var(--adv-on-flat);
+}
+
+.adv-feast-actions a.adv-modal-btn--ghost:hover {
+  color: var(--adv-ink);
+}
+
+/* 回饋：手機兩顆一列，人名寫在按鈕第二行 */
+.adv-feast-react {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.adv-feast-react .adv-guide-season {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.adv-feast-react small {
+  font-size: 0.75rem;
+}
+
+.adv-feast-react[data-busy] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.adv-feast-item.is-noped > :not(.adv-feast-name, .adv-feast-react) {
+  display: none;
+}
+
+.adv-feast-explore {
+  font-size: 0.85rem;
+  color: var(--adv-coral-deep);
+}
+
 .adv-feast-saved .adv-modal-btn {
   flex: 0 0 auto;
   padding: 8px 16px;
