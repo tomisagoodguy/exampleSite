@@ -5,7 +5,7 @@
 - [x] 1.3 [after: 1.1, 1.2] 網頁每家店可以按四種狀態、看到誰按了什麼，按完那張卡立刻更新、換條件或重開時重排，最下面可展開不要的店並取消，滿足 Requirement: Reaction failures never hide restaurants（讀不到就照原順序並提示、存失敗保留原狀）。驗證：yarn build 與 tsc 通過；Playwright 以假資料在 390px 與桌面寬、白天與夜晚各截一張，並測按下、取消、讀取失敗、寫入失敗
 - [x] 1.4 [after: 1.1, 1.2] LINE 落實「LINE 卡片放三顆按鈕」，按「吃過了」接著問好吃或普通，兩人都想吃時回覆提一句，不另外推播，滿足 Requirement: Same feast reactions on web and LINE。驗證：feast_test.ts 測 postback 解析、回覆文字，並用 60 家假資料確認每則訊息小於 50 KB 且每家都有列出
 - [x] 1.5 [after: 1.3, 1.4] 在 openspec/changes/feast-restaurants/specs/feast-restaurants/spec.md 註明「精選店排在米其林前」是沒有回饋時的順序，並在 CLAUDE.md 的吃大餐段落寫上回饋表、排序與按鈕。驗證：spectra validate feast-restaurants 通過，內容與實際行為逐項核對
-- [ ] 1.6 [after: 1.5] 經使用者同意後上線階段一：先跑 SQL、再部署 LINE、再 push 網頁。驗證：正式站與同版 LINE 程式用真資料列出相同順序，使用者在真的 LINE 按過一次並在網頁看到
+- [x] 1.6 [after: 1.5] 經使用者同意後上線階段一：先跑 SQL、再部署 LINE、再 push 網頁。驗證：正式站與同版 LINE 程式用真資料列出相同順序，使用者在真的 LINE 按過一次並在網頁看到
 
 ## 2. 階段二：關鍵字自動汰換
 
