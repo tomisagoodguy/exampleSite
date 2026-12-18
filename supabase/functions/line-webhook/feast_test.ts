@@ -283,3 +283,24 @@ Deno.test('LINE：內容很長也不超過 50 KB，而且每家都列到', async
   for (const s of shops) assertEquals(card.split(`"text":"${s.name}"`).length, 2, s.name);
   for (const m of messages) assert(new TextEncoder().encode(JSON.stringify(m)).length < 50_000);
 });
+
+// ───────────── 收藏過的店（change: taste-hub） ─────────────
+
+Deno.test('收藏過的店當輕的想吃：排在沒人按的前面、想吃的後面（規格的例子）', () => {
+  const [a, b, c, d] = ['A', 'B', 'C', 'D'].map((n) => shop(n));
+  const r = pickFeast([a, b, c, d], [], q(), { reactions: [row(d, '小黃', 'want')], taste: [], saved: [`g:${b.google_place_id}`] });
+  assertEquals(names(r.picks), ['D', 'B', 'A', 'C']);
+  assertEquals(r.picks.some((p) => p.explore), false);
+});
+
+Deno.test('沒有回饋也會因收藏過而上移；收藏過但有人不要的照樣不列', () => {
+  const [a, b] = [shop('甲'), shop('乙')];
+  assertEquals(names(pickFeast([a, b], [], q(), { reactions: [], taste: [], saved: [`g:${b.google_place_id}`] }).picks), ['乙', '甲']);
+  const r = pickFeast([a, b], [], q(), { reactions: [row(b, '阿康', 'nope')], taste: [], saved: [`g:${b.google_place_id}`] });
+  assertEquals([names(r.picks), names(r.hidden)], [['甲'], ['乙']]);
+});
+
+Deno.test('收藏的鍵對不到任何一家：順序跟原本一樣', () => {
+  const shops = ['甲', '乙', '丙'].map((n) => shop(n));
+  assertEquals(pickFeast(shops, [], q(), { reactions: [], taste: [], saved: ['g:ChIJnotinlist00'] }), pickFeast(shops, [], q()));
+});

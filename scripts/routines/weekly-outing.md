@@ -53,7 +53,9 @@ order by start_date;
 - 這週末剛好有的限期活動（市集、展覽）可以取代其中一個，但日期要在主辦或場館官網核對過，只有媒體寫的不用。可查 https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=6 、https://www.huashan1914.com/exhibition 、https://www.songshanculturalpark.org/exhibition 、https://newtaipei.travel/zh-tw 。使用者已排除、不要用：北美館、富邦美術館、新竹縣、苗栗、桃園的觀光或館方網站，La Vie、墨刻、ACCUPASS。
 - 挑好之後一定要照第 3 節逐站查證，查完才能進第 5 節推播。
 - 連假前一週，另外加列一個 50 公里以上的選項。
-- 喜好分數（每次都讀）：`select key, kind, raw, weight from dating_map_taste order by weight desc;` key 是地點分類（food、cafe…）或場景（mountain、sea、city），weight 介於 −1 到 1，越高代表他們越喜歡（來自週一回饋、被換掉的路線、寶寶按讚和去過的地點）。天氣、距離和節慶規則都允許時，優先挑各站分類與 scenes 平均 weight 較高的懶人包，weight 為負的類型少挑；喜好只在條件相近時決定先後，不可以因此違反上面的規則。記下實際影響選擇的 key 和 weight，第 6 節要寫進信裡。
+- 口味摘要（每次都讀）：在 repo 根目錄執行（只讀資料庫，密碼取自環境變數、不會印出）： `mkdir -p /tmp/trip && npx -y tsx scripts/taste-brief.ts > /tmp/trip/taste.json` 結束碼不是 0，或 /tmp/trip/taste.json 不是合法 JSON ＝摘要沒讀到。
+  `place` 是地點分類、`scene` 是山海城鎮的分數（weight −1 到 1，越高越喜歡，來自週一回饋、換掉的路線、按讚、去過、二選一）；`avoid.places` 是兩人按過 👎 的地點，有這些站的懶人包不推。天氣、距離和節慶規則都允許時，**3 個推薦最多 2 個照口味挑**（各站分類與 scenes 平均 weight 較高的），**至少 1 個不在分數最高的兩個分類裡**（優先 `explore.place`），讓他們試新的（使用者 2026-12-18 決定）。口味只在條件相近時決定先後，不可以因此違反上面的規則。
+  摘要沒讀到：改用 `select key, kind, raw, weight from dating_map_taste order by weight desc;`，再失敗就不看口味。記下實際影響選擇的 key 和 weight、探索的是哪條，第 6 節要寫進信裡。
 - 本月預算（每次都讀）：用下面這行查，不要印出或另存密碼：
 `python3 -c 'import json,os;print(json.dumps({"p_passphrase":os.environ["DATING_MAP_PASSPHRASE"]}))' | curl -sS -m 30 -X POST https://ugjqncbaaeghujjpkvnv.supabase.co/rest/v1/rpc/dating_map_budget_status -H 'apikey: sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-' -H 'Content-Type: application/json' --data-binary @-`
 回傳 budget、spent、pace_limit、thrifty。thrifty 為 true 是「省錢月份」：天氣允許時，3 個推薦裡至少放 1 條便宜路線（各站地點的 category 都不是 stay、diy，而且每站 cost 是 null 或含「免費」，用 SQL 查 dating_map_guide_stops join dating_map_places 確認）。查詢失敗就當不是省錢月份，信裡寫查不到。
@@ -133,7 +135,7 @@ select id, title, start_date, end_date, venue from dating_map_events where sourc
 - 🎄 節慶：第 0 節查到的每個近期節慶（沒有就寫「這週沒有近期節慶」），各自寫：已有幾條標了它的懶人包、這週每日收集新寫的節慶懶人包 #id、新加的活動名稱與 id
 - 🔍 逐站查證：第 3 節的整張表，一站一行「站名｜日期與星期｜✅ 或 ⚠️｜來源網址」；有換掉的推薦也寫換掉哪條、為什麼
 - 📚 這週每日收集：每條新懶人包一行「#id｜標題｜來源網址｜occasions」，全台收藏另寫縣市、天數、trip_key；這 7 天試了幾篇文章、收幾篇、不收幾篇（第 4 節第二句 SQL）
-- 🧭 喜好與預算：這次影響選擇的喜好 key 與 weight（例如 museum 0.38、sea −0.2），以及本月預算 budget、spent、pace_limit、thrifty（查不到就寫查不到）；省錢月份時寫哪條是便宜路線
+- 🧭 喜好與預算：口味摘要有沒有讀到、這次影響選擇的喜好 key 與 weight（例如 museum 0.38、sea −0.2）、哪條是探索用的，以及本月預算 budget、spent、pace_limit、thrifty（查不到就寫查不到）；省錢月份時寫哪條是便宜路線
 - ⚠️ 未核對的消息、讀不到的來源、沒開或沒查到的站、LINE 推播失敗，簡短列出
 - 最後附 https://tomisagoodguy.github.io/adventure-map/
 

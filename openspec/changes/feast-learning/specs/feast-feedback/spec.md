@@ -43,11 +43,11 @@ The system SHALL leave out every restaurant that either partner marked as not wa
 
 ### Requirement: Feast ordering learns from reactions
 
-The system SHALL order restaurants by direct reactions first and by the couple's taste for each cuisine type second, keeping the baseline order for ties. With no reactions stored, the order SHALL equal the baseline order. With a budget selected, restaurants with known matching prices SHALL stay ahead of restaurants with unknown prices.
+The system SHALL order restaurants by direct reactions first and by the couple's taste for each cuisine type second, keeping the baseline order for ties. With no reactions stored and no restaurant matching a saved Google place (see `taste-hub`), the order SHALL equal the baseline order. With a budget selected, restaurants with known matching prices SHALL stay ahead of restaurants with unknown prices.
 
 #### Scenario: No reactions
 
-- **WHEN** no reaction is stored
+- **WHEN** no reaction is stored and no restaurant matches a saved Google place
 - **THEN** the results are identical to the results before this capability existed
 
 #### Scenario: Wanted restaurant moves up

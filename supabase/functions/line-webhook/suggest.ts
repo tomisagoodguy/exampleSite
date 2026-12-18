@@ -729,6 +729,21 @@ export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number
   }
 }
 
+/** 讀取對得上自己 Google 收藏的地點 id（view dating_map_saved_matches）；失敗或 view 還沒建時回空 Set，排序不受影響 */
+export async function fetchSavedPlaces(db: SupabaseClient): Promise<Set<number>> {
+  try {
+    const { data, error } = await db.from('dating_map_saved_matches').select('ref').eq('kind', 'place');
+    if (error) {
+      console.error('[line-webhook] 收藏比對查詢失敗', error.message);
+      return new Set();
+    }
+    return new Set(((data ?? []) as { ref: string }[]).map((r) => Number(r.ref)).filter(Number.isFinite));
+  } catch (err) {
+    console.error('[line-webhook] 收藏比對查詢例外', err instanceof Error ? err.message : 'unknown');
+    return new Set();
+  }
+}
+
 /** 讀取每個人的個人喜好（偏好偵探 view）：人 → 列；失敗或 view 還沒建時回空 Map，排序與卡片不受影響 */
 export async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
   const byPerson = new Map<string, TastePersonRow[]>();
@@ -850,7 +865,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
   const today = taipeiToday(now);
-  const [guides, occasions, taste, thrifty, recent, byPerson, ctxRows] = await Promise.all([
+  const [guides, occasions, taste, thrifty, recent, byPerson, ctxRows, saved] = await Promise.all([
     fetchGuides(db),
     fetchOccasions(db, dates),
     fetchTaste(db),
@@ -858,6 +873,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     fetchRecent(db, req.person, now),
     fetchAllPersonTaste(db),
     fetchTasteContext(db),
+    fetchSavedPlaces(db),
   ]);
   const personRows = byPerson.get(DETECTIVE_PERSON) ?? [];
   const personTaste = new Map(personRows.map((r) => [r.key, r.weight]));
@@ -869,7 +885,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste, ...pairContext(byPerson, ctxRows, dates[0]) };
+  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste, saved, ...pairContext(byPerson, ctxRows, dates[0]) };
   const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, today);

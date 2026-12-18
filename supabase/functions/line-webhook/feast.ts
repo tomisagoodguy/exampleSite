@@ -100,13 +100,14 @@ const loadListed = (db: SupabaseClient) =>
     db.from('dating_map_food_list_spots').select(FEAST_LIST_COLUMNS).contains('list_keys', ['michelin']).or(FEAST_AREA_FILTER).order('rank', { ascending: false }).limit(1000),
   );
 
-/** 回饋和類型喜好少一份就不排，回 null */
+/** 回饋和類型喜好少一份就不排，回 null；收藏比對讀不到只當沒有收藏過的店 */
 async function loadLearned(db: SupabaseClient): Promise<FeastLearned | null> {
-  const [reactions, taste] = await Promise.all([
+  const [reactions, taste, saved] = await Promise.all([
     rows<FeastReactionRow>('回饋', db.from('dating_map_feast_reactions').select(FEAST_REACTION_COLUMNS).limit(1000)),
     rows<FeastTasteRow>('類型喜好', db.from('dating_map_feast_taste').select(FEAST_TASTE_COLUMNS)),
+    rows<{ ref: string }>('收藏比對', db.from('dating_map_saved_matches').select('ref').eq('kind', 'feast')),
   ]);
-  return reactions && taste ? { reactions, taste } : null;
+  return reactions && taste ? { reactions, taste, saved: (saved ?? []).map((r) => r.ref) } : null;
 }
 
 /** 按了卡片上的回饋；店名和類型從資料庫重新找，不信任按鈕帶來的。寫入失敗往外丟，由呼叫端回「沒記到」 */

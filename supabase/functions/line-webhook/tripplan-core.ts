@@ -10,7 +10,7 @@
  * 純函式（天氣用全域 fetch，Deno 與瀏覽器都有），不可用 Deno 全域或 npm: 值 import，網頁才能直接打包。
  * 懶人包用 LINE 的 GuideRow（各站帶地點）；網頁用 pairtaste.ts toGuideRow 轉。
  */
-import { occasionActiveOn, type GuideRow, type OccasionRow, type Place } from './ranking.ts';
+import { occasionActiveOn, SAVED_BOOST, savedStops, type GuideRow, type OccasionRow, type Place } from './ranking.ts';
 import { guideHasNope } from './reactions.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideFeatures, pairGuideTaste, type PersonTaste } from './taste.ts';
@@ -303,6 +303,8 @@ export interface PlannerData {
   occasions: OccasionRow[];
   /** 兩人在出發日（季節、平假日）的喜好（網頁 pairtaste.ts peopleOn、LINE suggest.ts 同一套）；沒有線索就不列入分數 */
   people?: readonly PersonTaste[] | null;
+  /** 對得上自己 Google 收藏的地點 id；讀不到是空的，不列入分數 */
+  saved?: ReadonlySet<number> | null;
 }
 
 /** 兩人口味分數高於這個才標「💞 合你們口味」（網頁懶人包卡片同一個門檻） */
@@ -636,6 +638,7 @@ interface Context {
   visitedCounties: Set<string>;
   /** 兩人在出發日（季節、平假日）的喜好；沒有線索是 null */
   people: readonly PersonTaste[] | null;
+  saved: ReadonlySet<number> | null;
   /** 去年去過、今年節慶再去的懶人包 id：不當作去過 */
   revisit: Set<number>;
 }
@@ -728,6 +731,9 @@ function scoreOption(opt: Omit<PlanOption, 'score' | 'reasons'>, draft: Draft, c
     if (avg >= TASTE_BADGE_MIN) reasons.push('💞 合你們口味');
   }
 
+  // 有一天的路線有收藏過的地點：跟去哪玩同一個加分，整趟只加一次
+  if (draft.infos.some((i) => savedStops(i.guide, ctx.saved ?? undefined))) score += SAVED_BOOST;
+
   // 去過的地點、想做清單
   const located = draft.infos.filter((i) => !ctx.revisit.has(i.guide.id)).flatMap((i) => i.places);
   if (located.length) score -= (located.filter((p) => p.status === 'done').length / located.length) * 0.8;
@@ -769,6 +775,7 @@ export function planTrips(data: PlannerData, input: PlannerInput): PlanOption[] 
     indoorPool: infos.filter((i) => isSingleDay(i.guide) && !i.risky && i.indoorShare >= 0.5),
     visitedCounties: new Set(data.places.filter((p) => p.status === 'done' && p.area).map((p) => p.area!.slice(0, 3))),
     people: data.people?.some((p) => p.confidence > 0) ? data.people : null,
+    saved: data.saved ?? null,
     revisit,
   };
 

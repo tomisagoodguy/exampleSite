@@ -233,7 +233,27 @@ export async function fetchTasteBundle(): Promise<TasteBundle> {
   } catch (err) {
     console.warn('讀取喜好分數失敗', err);
   }
-  return { byPerson, ctx, group };
+  return { byPerson, ctx, group, saved: await fetchSavedPlaceIds() };
+}
+
+/** 對得上自己 Google 收藏的鍵（跟 LINE 讀同一個 view）：place 是地點 id，feast 是吃大餐店鍵；讀不到回空陣列，排序照舊 */
+async function savedRefs(kind: 'place' | 'feast'): Promise<string[]> {
+  try {
+    const res = await supabase.from('dating_map_saved_matches').select('ref').eq('kind', kind);
+    if (res.error) {
+      console.warn('讀取收藏比對失敗', res.error.message);
+      return [];
+    }
+    return ((res.data ?? []) as { ref: string }[]).map((r) => String(r.ref));
+  } catch (err) {
+    console.warn('讀取收藏比對失敗', err);
+    return [];
+  }
+}
+
+/** 對得上收藏的地點 id */
+export async function fetchSavedPlaceIds(): Promise<Set<number>> {
+  return new Set((await savedRefs('place')).map(Number).filter(Number.isFinite));
 }
 
 /** 本月是否進入省錢模式（跟 LINE 同一支 RPC）；沒密語或讀不到時當非省錢 */
@@ -1337,15 +1357,20 @@ export async function fetchFeastListed(): Promise<FeastListed[]> {
   return (data || []) as unknown as FeastListed[];
 }
 
-/** 🥂 吃大餐的回饋與類型喜好；少一份就丟錯，由畫面改用原本的順序 */
+/** 🥂 吃大餐的回饋、類型喜好與收藏過的店（收藏讀不到當沒有）；回饋或喜好少一份就丟錯，由畫面改用原本的順序 */
 export async function fetchFeastLearned(): Promise<FeastLearned> {
-  const [reactions, taste] = await Promise.all([
+  const [reactions, taste, saved] = await Promise.all([
     supabase.from('dating_map_feast_reactions').select(FEAST_REACTION_COLUMNS).limit(1000),
     supabase.from('dating_map_feast_taste').select(FEAST_TASTE_COLUMNS),
+    savedRefs('feast'),
   ]);
   if (reactions.error) throw reactions.error;
   if (taste.error) throw taste.error;
-  return { reactions: (reactions.data || []) as unknown as FeastReactionRow[], taste: (taste.data || []) as unknown as FeastTasteRow[] };
+  return {
+    reactions: (reactions.data || []) as unknown as FeastReactionRow[],
+    taste: (taste.data || []) as unknown as FeastTasteRow[],
+    saved,
+  };
 }
 
 /** 按一下回饋（同一個再按一次＝取消），跟 LINE 同一支 RPC；回傳這家店目前全部的回饋 */

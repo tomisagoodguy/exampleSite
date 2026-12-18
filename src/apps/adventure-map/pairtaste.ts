@@ -37,6 +37,8 @@ export interface TasteBundle {
   ctx: ContextRow[];
   /** 兩人合計的喜好（dating_map_taste）；個人線索不足時 LINE 用它排，網頁也一樣 */
   group?: Map<string, number>;
+  /** 對得上自己 Google 收藏的地點 id（view dating_map_saved_matches）；讀不到是空的，排序不變 */
+  saved?: Set<number>;
 }
 
 /** 分數高於這個才在卡片上標「合你們口味」 */
@@ -147,6 +149,7 @@ export function rankGuides(
     pair,
     taste: opts.bundle?.group ?? new Map(),
     personTaste: new Map(detective.map((r) => [r.key, r.weight])),
+    saved: opts.bundle?.saved,
   };
   const out = new Map<number, GuideRank>();
   for (const g of guides) {

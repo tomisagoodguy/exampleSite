@@ -7,7 +7,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { futureDate } from './checkup-date.ts';
 import type { Place } from './ranking.ts';
-import { fetchAllPersonTaste, fetchGuides, fetchOccasions, fetchTasteContext, pairContext } from './suggest.ts';
+import { fetchAllPersonTaste, fetchGuides, fetchOccasions, fetchSavedPlaces, fetchTasteContext, pairContext } from './suggest.ts';
 import {
   addDays,
   forecastable,
@@ -105,15 +105,16 @@ async function fetchAllPlaces(db: SupabaseClient): Promise<Place[]> {
 /** 讀規劃要的資料；喜好讀不到就不列入分數（和網頁一樣） */
 export async function plannerData(db: SupabaseClient, startDate: string, days: number): Promise<PlannerData> {
   const dates = Array.from({ length: days }, (_, i) => addDays(startDate, i));
-  const [guides, places, occasions, byPerson, ctxRows] = await Promise.all([
+  const [guides, places, occasions, byPerson, ctxRows, saved] = await Promise.all([
     fetchGuides(db, { mode: 'all' }),
     fetchAllPlaces(db),
     fetchOccasions(db, dates),
     fetchAllPersonTaste(db),
     fetchTasteContext(db),
+    fetchSavedPlaces(db),
   ]);
   const people = byPerson.size ? pairContext(byPerson, ctxRows, startDate).pair : null;
-  return { guides, places, occasions: occasions ?? [], people };
+  return { guides, places, occasions: occasions ?? [], people, saved };
 }
 
 export interface TripReply {

@@ -17,6 +17,4 @@
 
 ## 3. 階段三：找的時候就看喜好
 
-- [ ] 3.1 [after: 1.6, 2.4] 美食挑店指示落實「排程依喜好分配名額」，滿足 Requirement: Restaurant picks follow feast taste：回饋滿 5 筆才依喜好，至少 1 家沒試過的類型，信裡寫明受哪些類型影響。驗證：逐條對照規格檢查指示，並以 SQL 確認排程用的查詢跑得出結果
-- [ ] 3.2 每日收集懶人包指示加入地點喜好與探索名額，滿足 Requirement: Guide collection follows place taste 與 Requirement: Taste never lowers collection standards：每 5 篇至少 1 篇給線索最少的分類，喜好讀不到照常做，查證標準不變。驗證：逐條對照規格檢查指示，確認允許讀取清單只多了喜好 view
-- [ ] 3.3 [after: 3.1, 3.2] 經使用者同意後 push 兩份指示，CLAUDE.md 補上喜好怎麼影響收集。驗證：下一次排程跑完後讀執行紀錄，回報裡看得到喜好與探索各用了幾篇、幾家
+已移到 change `taste-hub`（排程改讀共用的口味摘要，並加上每週去哪玩），這裡不再追蹤。

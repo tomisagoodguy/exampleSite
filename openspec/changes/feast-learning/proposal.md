@@ -18,10 +18,7 @@
 - 每月 1 日計算每個關鍵字帶來幾家收進精選的店、幾條懶人包；28 天都沒收穫的，每個主題每月最多換掉 1 個，從候選補上，總數不變
 - 換了什麼、每個關鍵字的成績寫進每週二的美食挑店信
 
-**階段三：找的時候就看喜好**
-
-- 每週美食挑店先讀吃大餐的類型喜好，每日收集懶人包先讀地點喜好：約八成找兩人喜歡的，至少兩成留給沒試過的
-- 喜好只決定先後，不放寬查證與收錄標準
+**階段三：找的時候就看喜好**（已移到 change `taste-hub`）
 
 ## Capabilities
 
@@ -29,7 +26,6 @@
 
 - `feast-feedback`: 吃大餐的每人回饋、👎 排除、依回饋排序與探索名額
 - `threads-keyword-rotation`: Threads 關鍵字的成效計算、每月自動汰換與回報
-- `taste-guided-collection`: 雲端排程挑店與收集懶人包時，依喜好分配名額並保留探索
 
 ### Modified Capabilities
 
@@ -37,7 +33,7 @@
 
 ## Impact
 
-- Affected specs: 新增 `feast-feedback`、`threads-keyword-rotation`、`taste-guided-collection`；尚未封存的 change `feast-restaurants` 裡「精選店排在米其林前」要註明只在沒有回饋時成立
+- Affected specs: 新增 `feast-feedback`、`threads-keyword-rotation`（`taste-guided-collection` 移到 `taste-hub`）；尚未封存的 change `feast-restaurants` 裡「精選店排在米其林前」要註明只在沒有回饋時成立
 - Affected code:
   - New:
     - supabase/sql/dating_map_feast_feedback.sql

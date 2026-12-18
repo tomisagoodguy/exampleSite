@@ -208,12 +208,16 @@ export const FEAST_TASTE_COLUMNS = 'person,kind,weight,confidence';
 export interface FeastLearned {
   reactions: FeastReactionRow[];
   taste: FeastTasteRow[];
+  /** 對得上自己 Google 收藏的店鍵（view dating_map_saved_matches kind = 'feast'）；讀不到是空的 */
+  saved?: string[];
 }
 export const FEAST_LEARN_FAILED = '你們的喜好這次沒讀到，先照原本的順序';
 export const EXPLORE_TEXT = '🧭 換換口味';
 
 /** 直接按過的影響比類型喜好（−1 到 1）大 */
 const REACTION_SCORE: Record<FeastReaction, number> = { want: 3, good: 2, ok: -0.5, nope: 0 };
+/** 收藏過的店：比想吃（3）、好吃（2）輕，排在沒人按過的前面 */
+export const SAVED_SCORE = 1;
 /** 每幾家留一家給沒試過的類型 */
 const EXPLORE_EVERY = 5;
 
@@ -251,11 +255,14 @@ function kindScore(kinds: string[], taste: FeastTasteRow[]): number {
   );
 }
 
-/** 分數高的在前，同分照原本順序；每 5 家留 1 家給兩人都沒線索的類型。沒有任何回饋時原樣回傳 */
+/** 分數高的在前，同分照原本順序；每 5 家留 1 家給兩人都沒線索的類型。沒有回饋也沒有收藏過的店時原樣回傳 */
 function learnOrder(picks: FeastPick[], learned: FeastLearned): FeastPick[] {
-  if (!learned.reactions.length && !learned.taste.length) return picks;
+  const saved = new Set(learned.saved ?? []);
+  if (!learned.reactions.length && !learned.taste.length && !picks.some((p) => p.keys.some((k) => saved.has(k)))) return picks;
   const score = (p: FeastPick): number =>
-    Object.values(p.reactions).reduce((n, r) => n + REACTION_SCORE[r], 0) + kindScore(p.kinds, learned.taste);
+    Object.values(p.reactions).reduce((n, r) => n + REACTION_SCORE[r], 0) +
+    (p.keys.some((k) => saved.has(k)) ? SAVED_SCORE : 0) +
+    kindScore(p.kinds, learned.taste);
   const out = picks
     .map((p, i) => ({ p, i, s: score(p) }))
     .sort((a, b) => b.s - a.s || a.i - b.i)

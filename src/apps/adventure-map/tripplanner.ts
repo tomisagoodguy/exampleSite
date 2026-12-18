@@ -53,6 +53,7 @@ function plannerData(opts: TripPlannerOptions, startDate: string): PlannerData {
     places: opts.places.map(toPlace),
     occasions: opts.occasions,
     people: hasTaste(opts.taste ?? null) ? peopleOn(opts.taste!, startDate) : null,
+    saved: opts.taste?.saved ?? null,
   };
 }
 

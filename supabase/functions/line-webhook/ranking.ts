@@ -103,6 +103,8 @@ export const DAY_TRIP_KM = 50;
 export const WISH_BOOST = 1;
 /** 節慶期間的節慶路線，比想做清單更優先（約 4.5 倍機率） */
 export const OCCASION_BOOST = 1.5;
+/** 有一站是自己 Google 收藏過的地點（約 1.6 倍機率，比想做清單低）；一條只加一次 */
+export const SAVED_BOOST = 0.5;
 /** 按讚的路線（約 1.16 倍機率） */
 export const LIKED_BOOST = 0.15;
 /** 最近推過的路線減分：今天推過扣滿，之後每天少扣一點，RECENT_DAYS 天後不扣 */
@@ -229,6 +231,14 @@ export interface RankingContext {
   pair?: readonly PersonTaste[];
   /** 再加上天氣情境的每人喜好：wet 下雨天、dry 好天氣 */
   pairWeather?: { wet: readonly PersonTaste[]; dry: readonly PersonTaste[] };
+  /** 對得上自己 Google 收藏的地點 id（view dating_map_saved_matches）；讀不到是空的，分數不變 */
+  saved?: ReadonlySet<number>;
+}
+
+/** 這條懶人包有幾站（地點去重）是收藏過的 */
+export function savedStops(guide: GuideRow, saved?: ReadonlySet<number>): number {
+  if (!saved?.size) return 0;
+  return new Set(guide.stops.flatMap((s) => (s.place && saved.has(s.place.id) ? [s.place.id] : []))).size;
 }
 
 export const hasPair = (ctx?: RankingContext): ctx is RankingContext & { pair: readonly PersonTaste[] } =>
@@ -275,7 +285,7 @@ export function tasteScore(c: Candidate, ctx?: RankingContext): number {
   return tasteTerm + personTerm;
 }
 
-/** 偏好分數：按讚、想做清單、節慶期間、喜好分數（兩人都喜歡，或兩人合計＋寶寶個人）與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
+/** 偏好分數：按讚、想做清單、節慶期間、收藏過的站、喜好分數（兩人都喜歡，或兩人合計＋寶寶個人）與省錢加分，去過一部分、距離與最近推過扣分（far 不套用距離扣分） */
 export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: RankingContext): number {
   const distPenalty = kind === 'far' ? 0 : (DISTANCE_PENALTY * c.km) / DAY_TRIP_KM;
   const thriftyTerm = ctx?.thrifty && isCheapGuide(c.guide) ? THRIFTY_BOOST : 0;
@@ -283,6 +293,7 @@ export function candidateScore(c: Candidate, kind: SuggestKind = 'any', ctx?: Ra
     (c.liked ? LIKED_BOOST : 0) +
     (c.wish.length ? WISH_BOOST : 0) +
     (c.occasions.length ? OCCASION_BOOST : 0) +
+    (savedStops(c.guide, ctx?.saved) ? SAVED_BOOST : 0) +
     tasteScore(c, ctx) +
     thriftyTerm +
     reactionScore(c.guide, ctx?.thrifty) -
