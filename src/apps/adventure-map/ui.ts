@@ -969,8 +969,14 @@ function guideNewBadge(guide: Guide): string {
 
 /** 各條懶人包的排序結果（跟 LINE「去哪玩」同一個分數）；null＝還沒算，排序維持新加入優先 */
 let guideRanks: ReadonlyMap<number, GuideRank> | null = null;
-/** 'taste'＝適合我們優先；'new'＝新加入優先（原本的排法） */
-let guideSortMode: 'taste' | 'new' = 'taste';
+/** 'taste'＝適合我們優先；'new'＝新加入優先（原本的排法）；'date'＝全部照加入日期新到舊 */
+let guideSortMode: 'taste' | 'new' | 'date' = 'taste';
+
+/** 加入時間（毫秒），讀不到當最舊 */
+function guideAddedAt(guide: Guide): number {
+  const t = Date.parse(guide.created_at);
+  return Number.isFinite(t) ? t : 0;
+}
 
 export function setGuideTaste(ranks: ReadonlyMap<number, GuideRank> | null): void {
   guideRanks = ranks && ranks.size ? ranks : null;
@@ -1261,6 +1267,7 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     ...(guideRanks
       ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="跟 LINE「去哪玩」同一套排序（想做清單、節慶、兩人口味、省錢月、去過、距離）；關掉就是新加入的排最前面">💞 適合我們</button>`]
       : []),
+    `<button class="adv-guide-season ${guideSortMode === 'date' ? 'is-active' : ''}" data-guide-date aria-pressed="${guideSortMode === 'date'}" title="全部照加入日期排，最新的在最上面（多日旅行整趟一起）">🕒 最新加入</button>`,
     ...(guidePicks.length
       ? [`<button class="adv-guide-season ${guideSavedOnly ? 'is-active' : ''}" data-guide-saved aria-pressed="${guideSavedOnly}" title="跟 LINE「我的收藏」同一份：你收藏的在前，再來是對方收藏的">📌 我的收藏<span class="adv-guide-season-count">${guidePicks.length}</span></button>`]
       : []),
@@ -1277,6 +1284,10 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
   bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
     guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
+    onChange(current);
+  });
+  bar.querySelector('[data-guide-date]')?.addEventListener('click', () => {
+    guideSortMode = guideSortMode === 'date' ? (guideRanks ? 'taste' : 'new') : 'date';
     onChange(current);
   });
   bar.querySelector('[data-guide-saved]')?.addEventListener('click', () => {
@@ -1331,7 +1342,9 @@ export function renderGuides(
   const byId = new Map(searchedGuides.map((g) => [g.id, g]));
   const guides = guideSavedOnly
     ? guidePicks.flatMap((p) => byId.get(p.guide) ?? [])
-    : ranks && guideSortMode === 'taste'
+    : guideSortMode === 'date'
+      ? sortByTaste(shown, guideAddedAt)
+      : ranks && guideSortMode === 'taste'
       ? sortByTaste(shown, (g) => ranks.get(g.id)?.score ?? 0)
       : [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
 
