@@ -14,5 +14,5 @@
 
 ## 3. 上線
 
-- [ ] 3.1 [after: 1.5, 2.3] 經使用者同意後上線：跑 SQL → push → 用新 commit 部署 line-webhook。驗證：正式資料庫 `dating_map_saved_matches` 的 place 筆數在 75–95 之間並抽 10 筆核對名稱，不帶密碼讀取回空陣列；LINE 去哪玩與吃大餐各試一次沒有錯誤紀錄；網頁確認新版已載入
+- [x] 3.1 [after: 1.5, 2.3] 經使用者同意後上線：跑 SQL → push → 用新 commit 部署 line-webhook。驗證：正式資料庫 `dating_map_saved_matches` 的 place 筆數在 75–95 之間並抽 10 筆核對名稱，不帶密碼讀取回空陣列；LINE 去哪玩與吃大餐各試一次沒有錯誤紀錄；網頁確認新版已載入
 - [ ] 3.2 [after: 3.1] 三個排程下一次執行後用 get_run_log 看紀錄。驗證：每支的回報都寫了用了哪些喜好與探索哪些分類，或寫明摘要沒讀到
