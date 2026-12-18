@@ -1,7 +1,7 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { foodMenu } from './cards.ts';
-import { FEAST_LEARN_FAILED, FEAST_SHOP_COLUMNS, bookingReminder, dismissKey, feastDates, feastKindsOf, holidayNote, parseSavedDates, pickFeast, reactionsFor, feastReactReply, type FeastLearned, type FeastReaction, type FeastListed, type FeastQuery, type FeastShop } from './feast-rules.ts';
+import { FEAST_HOME, FEAST_LEARN_FAILED, FEAST_SHOP_COLUMNS, bookingReminder, feastDistanceText, dismissKey, feastDates, feastKindsOf, holidayNote, parseSavedDates, pickFeast, reactionsFor, feastReactReply, type FeastLearned, type FeastReaction, type FeastListed, type FeastQuery, type FeastShop } from './feast-rules.ts';
 import { feastReact, feastReply, isFeastReactStep, isFeastStep, type FeastStep } from './feast.ts';
 import { parseText } from './parse.ts';
 import type { OccasionRow } from './ranking.ts';
@@ -303,4 +303,17 @@ Deno.test('沒有回饋也會因收藏過而上移；收藏過但有人不要的
 Deno.test('收藏的鍵對不到任何一家：順序跟原本一樣', () => {
   const shops = ['甲', '乙', '丙'].map((n) => shop(n));
   assertEquals(pickFeast(shops, [], q(), { reactions: [], taste: [], saved: ['g:ChIJnotinlist00'] }), pickFeast(shops, [], q()));
+});
+
+Deno.test('吃大餐：每家都算距離，預設從士林站、有定位就從那裡算，名單店沒座標是 null', () => {
+  const q: FeastQuery = { kind: 'all', budget: 'any', date: null };
+  const home = pickFeast([shop('精選')], [listed('沒座標', { lat: null, lng: null })], q).picks;
+  const km = home.find((p) => p.name === '精選')!.km!;
+  assert(km > 4 && km < 6, `士林站到中山區約 5 公里，算出 ${km}`);
+  assertEquals(home.find((p) => p.name === '沒座標')?.km, null);
+  assertEquals(feastDistanceText(km), `📍 離${FEAST_HOME.label}約 ${km.toFixed(1)} 公里`);
+  const near = pickFeast([shop('精選')], [], { ...q, origin: { lat: 25.05, lng: 121.52, label: '你' } }).picks[0];
+  assert(near.km! < 0.01);
+  assertEquals(feastDistanceText(near.km, { lat: 0, lng: 0, label: '你' }), '📍 離你約 0.0 公里');
+  assertEquals(feastDistanceText(null), null);
 });

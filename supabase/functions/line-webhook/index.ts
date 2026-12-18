@@ -515,8 +515,11 @@ async function foodListsText(
 }
 
 /** 🥂 吃大餐：選類型就列全部（預設平常日、不限預算），日子和預算在下面的按鈕換 */
-async function replyFeast(db: SupabaseClient, replyToken: string, step: FeastStep): Promise<void> {
-  const res = await feastReply(db, step, todayInTaipei());
+async function replyFeast(db: SupabaseClient, replyToken: string, actor: string, step: FeastStep): Promise<void> {
+  // 30 分鐘內分享過定位就從那裡算距離，否則士林站
+  const recent = step.k ? await getSavedLocation(db, actor) : null;
+  const origin = recent ? { lat: recent.lat, lng: recent.lng, label: recent.label === '目前位置' ? '你' : recent.label } : undefined;
+  const res = await feastReply(db, step, todayInTaipei(), origin);
   const last = res.messages[res.messages.length - 1];
   await replyMessage(replyToken, last, res.buttons.map((b) => button(b.label, b.data)), res.messages.slice(0, -1));
 }
@@ -1157,7 +1160,7 @@ async function onText(
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
-  if (parsed.type === 'feast') await replyFeast(db, replyToken, { s: 'ft', o: NO_DATE });
+  if (parsed.type === 'feast') await replyFeast(db, replyToken, actor, { s: 'ft', o: NO_DATE });
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor, parsed.meal);
   if (parsed.type === 'food_list') await handleFoodList(db, replyToken, actor, parsed.list);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
@@ -1282,7 +1285,7 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     return;
   }
   if (isFeastStep(parsedData)) {
-    await replyFeast(dbFor(actor), replyToken, parsedData);
+    await replyFeast(dbFor(actor), replyToken, actor, parsedData);
     return;
   }
   if (isEventStep(data)) {

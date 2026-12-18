@@ -14,10 +14,12 @@ import {
   FEAST_LEARN_FAILED,
   FEAST_REACTION_ORDER,
   FEAST_TITLE,
+  FEAST_HOME,
   ANY_DAY,
   daysLeftText,
   feastDates,
   feastDay,
+  feastDistanceText,
   holidayNote,
   isBudget,
   isFeastKind,
@@ -31,6 +33,7 @@ import {
   type FeastKindPick,
   type FeastLearned,
   type FeastListed,
+  type FeastOrigin,
   type FeastPick,
   type FeastReaction,
   type FeastReactionRow,
@@ -65,12 +68,14 @@ const reactHtml = (p: FeastPick): string =>
     return `<button type="button" class="adv-guide-season${who.length ? ' is-active' : ''}" data-feast-react="${r}" data-feast-key="${esc(p.keys[0])}">${esc(reactionLabel(r))}${who.length ? `<small>${esc(who.join('、'))}</small>` : ''}</button>`;
   }).join('');
 
-function pickHtml(p: FeastPick, no: number): string {
+function pickHtml(p: FeastPick, no: number, origin: FeastOrigin): string {
+  const far = feastDistanceText(p.km, origin);
   const links = p.sources.map((s) => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join('・');
   return `<li class="adv-ff-item adv-feast-item" data-feast-no="${no}">
     ${p.explore ? `<div class="adv-feast-explore">${esc(EXPLORE_TEXT)}</div>` : ''}
     <div class="adv-feast-name">${no}. ${esc(p.name)}</div>
     <div class="adv-ff-meta">${esc([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'))}</div>
+    ${far ? `<div class="adv-ff-meta">${esc(far)}</div>` : ''}
     ${p.badges.length ? `<div class="adv-ff-badges">${esc(p.badges.join('・'))}</div>` : ''}
     <div class="adv-feast-price">💰 ${esc(p.price)}</div>
     ${p.reason ? `<p class="adv-feast-reason">${esc(p.reason)}</p>` : ''}
@@ -100,6 +105,9 @@ export function openFeast(opts: FeastOptions): void {
   let learned: FeastLearned | null | undefined;
   /** 畫面上的店，按回饋時用鍵找回來 */
   let shown = new Map<string, FeastPick>();
+  /** 距離起點；按「從我這裡算」才向瀏覽器要定位，只存在這次打開的視窗 */
+  let origin: FeastOrigin = FEAST_HOME;
+  let locating = false;
 
   const { root, close } = openModal(`
     <h3>${FEAST_TITLE}</h3>
@@ -168,7 +176,7 @@ export function openFeast(opts: FeastOptions): void {
       return;
     }
     const date = currentDate();
-    const r = pickFeast(shops ?? [], listed ?? [], { kind, budget, date }, learned ?? undefined);
+    const r = pickFeast(shops ?? [], listed ?? [], { kind, budget, date, origin }, learned ?? undefined);
     const all = [...r.picks, ...r.unknownPrice];
     shown = new Map([...all, ...r.hidden].map((p) => [p.keys[0], p]));
     const summary = r.picks.length
@@ -183,8 +191,9 @@ export function openFeast(opts: FeastOptions): void {
     box.innerHTML = `
       <p class="adv-ff-head"><b>${esc([date ? feastDay(date) : ANY_DAY, kindPickLabel(kind), BUDGETS[budget].label].filter(Boolean).join('・'))}</b><br>${esc(summary)}</p>
       ${notes.map(hint).join('')}
+      <p class="adv-modal-hint">📍 距離從${esc(origin.label)}算（直線）${origin === FEAST_HOME ? ` <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-feast-locate${locating ? ' disabled' : ''}>${locating ? '定位中…' : '📍 從我這裡算'}</button>` : ''}</p>
       ${!r.picks.length && budget !== 'any' ? '<div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--primary" data-feast-any>💰 不限預算</button></div>' : ''}
-      ${all.length ? `<ol class="adv-ff-list">${all.map((p, i) => pickHtml(p, i + 1)).join('')}</ol>` : ''}
+      ${all.length ? `<ol class="adv-ff-list">${all.map((p, i) => pickHtml(p, i + 1, origin)).join('')}</ol>` : ''}
       ${r.hidden.length ? `<details class="adv-ff-onelist" id="adv-feast-hidden"><summary class="adv-modal-hint">👎 不要的店 ${r.hidden.length} 家</summary>${hint('再按一次 👎 就會放回來。')}<ul class="adv-ff-list">${r.hidden.map((p) => `<li class="adv-ff-item adv-feast-item"><div class="adv-feast-name">${esc(p.name)}</div><div class="adv-feast-react" role="group" aria-label="${esc(p.name)}">${reactHtml(p)}</div></li>`).join('')}</ul></details>` : ''}`;
   };
 
@@ -253,6 +262,27 @@ export function openFeast(opts: FeastOptions): void {
     void store([...saved, { key: `d${Date.now().toString(36)}`, label, md: day.slice(5) }]);
   };
 
+  const locate = () => {
+    if (locating) return;
+    if (!navigator.geolocation) return void (el('results').insertAdjacentHTML('afterbegin', hint('這個瀏覽器拿不到定位，先從士林站算')));
+    locating = true;
+    renderResults();
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        locating = false;
+        origin = { lat: pos.coords.latitude, lng: pos.coords.longitude, label: '你' };
+        renderResults();
+      },
+      (err) => {
+        locating = false;
+        console.warn('吃大餐：定位失敗', err.message);
+        renderResults();
+        el('results').insertAdjacentHTML('afterbegin', hint('沒拿到定位，先從士林站算'));
+      },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
+    );
+  };
+
   customInput.addEventListener('change', () => {
     custom = customInput.value && customInput.value >= opts.today ? customInput.value : null;
     renderChoices();
@@ -267,6 +297,7 @@ export function openFeast(opts: FeastOptions): void {
     if (d.feastRemove) return void store(saved.filter((x) => x.key !== d.feastRemove));
     if (d.feastAdd !== undefined) return addDate();
     if (d.feastRetry !== undefined) return void load();
+    if (d.feastLocate !== undefined) return locate();
     if (d.feastDate !== undefined) {
       dateKey = d.feastDate || null;
       custom = null;

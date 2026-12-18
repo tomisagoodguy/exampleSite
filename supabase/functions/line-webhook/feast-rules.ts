@@ -3,7 +3,7 @@
  * 兩邊不會各算一套。純模組：不用 Deno 全域、不用 npm:，不查資料
  */
 import { placeUrl, shopSearchUrl, LISTS } from './foodrules.ts';
-import { distanceKm, shiftDate, type OccasionRow } from './ranking.ts';
+import { distanceKm, ORIGIN, shiftDate, type OccasionRow } from './ranking.ts';
 import { pairScore } from './taste.ts';
 
 const hasKey = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
@@ -308,13 +308,36 @@ export interface FeastPick {
   checkedAt: string | null;
   url: string;
   sources: FeastSource[];
+  /** 離起點幾公里（直線）；店沒有座標是 null */
+  km: number | null;
 }
+
+export interface FeastOrigin {
+  lat: number;
+  lng: number;
+  /** 「士林站」「你」 */
+  label: string;
+}
+/** 沒有定位時從士林站算 */
+export const FEAST_HOME: FeastOrigin = { lat: ORIGIN.lat, lng: ORIGIN.lng, label: '士林站' };
 
 export interface FeastQuery {
   kind: FeastKindPick;
   budget: Budget;
   /** null＝平常日，不看公休 */
   date: string | null;
+  /** 距離從哪裡算；沒給＝士林站 */
+  origin?: FeastOrigin;
+}
+
+const kmFrom = (origin: FeastOrigin, lat: number | null, lng: number | null): number | null =>
+  lat == null || lng == null ? null : distanceKm(origin, { lat, lng });
+
+/** 「📍 離士林站約 3.2 公里」；沒座標回 null */
+export function feastDistanceText(km: number | null, origin: FeastOrigin = FEAST_HOME): string | null {
+  if (km == null) return null;
+  const n = km < 10 ? km.toFixed(1) : String(Math.round(km));
+  return `📍 離${origin.label}約 ${n} 公里`;
 }
 
 export interface FeastResult {
@@ -360,10 +383,10 @@ const michelinBadges = (l: FeastListed): string[] => {
 const isFeastListed = (l: FeastListed): boolean =>
   Boolean(l.list_keys?.includes('michelin')) && AREA_RE.test(l.area ?? l.address ?? '');
 
-type Found = (keys: string[]) => Pick<FeastPick, 'keys' | 'reactions' | 'explore'>;
+type Found = (keys: string[], lat: number | null, lng: number | null) => Pick<FeastPick, 'keys' | 'reactions' | 'explore' | 'km'>;
 
 const fromShop = (s: FeastShop, twins: FeastListed[], found: Found): FeastPick => ({
-  ...found([`g:${s.google_place_id}`, ...twins.map((l) => `m:${l.id}`)]),
+  ...found([`g:${s.google_place_id}`, ...twins.map((l) => `m:${l.id}`)], s.lat, s.lng),
   name: s.name,
   area: s.area,
   kinds: s.kinds.filter(isFeastKind),
@@ -380,7 +403,7 @@ const fromShop = (s: FeastShop, twins: FeastListed[], found: Found): FeastPick =
 });
 
 const fromListed = (l: FeastListed, kinds: FeastKind[], found: Found): FeastPick => ({
-  ...found([`m:${l.id}`]),
+  ...found([`m:${l.id}`], l.lat, l.lng),
   name: l.name,
   area: l.area ?? '',
   kinds,
@@ -400,8 +423,8 @@ const fromListed = (l: FeastListed, kinds: FeastKind[], found: Found): FeastPick
  * 精選店在前（照資料庫給的順序，價格沒查到的排後面）、米其林名單在後（分數高的先，同分照店名）。
  * 兩邊都有的只留精選那筆並加上徽章。有回饋時再照 learnOrder 重排，有人按 👎 的移到 hidden；沒給 learned 就是原本順序
  */
-export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, budget, date }: FeastQuery, learned: FeastLearned = { reactions: [], taste: [] }): FeastResult {
-  const found: Found = (keys) => ({ keys, reactions: reactionsFor(keys, learned.reactions), explore: false });
+export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, budget, date, origin = FEAST_HOME }: FeastQuery, learned: FeastLearned = { reactions: [], taste: [] }): FeastResult {
+  const found: Found = (keys, lat, lng) => ({ keys, reactions: reactionsFor(keys, learned.reactions), explore: false, km: kmFrom(origin, lat, lng) });
   const weekday = date ? new Date(`${date}T00:00:00Z`).getUTCDay() : null;
   const { min, max } = BUDGETS[budget];
   const michelin = listed.filter(isFeastListed);

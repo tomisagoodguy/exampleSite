@@ -26,6 +26,7 @@ import {
   type FeastKindPick,
   type FeastLearned,
   type FeastListed,
+  type FeastOrigin,
   type FeastReaction,
   type FeastReactionRow,
   type FeastShop,
@@ -139,7 +140,8 @@ export async function feastReact(
   return { text: feastReactReply(pick.name, person, step.r, reactionsFor(pick.keys, (data ?? []) as FeastReactionRow[])), buttons: [] };
 }
 
-export async function feastReply(db: SupabaseClient, step: FeastStep, today: string): Promise<FeastReply> {
+/** origin：距離從哪算（近期 LINE 定位），沒給＝士林站 */
+export async function feastReply(db: SupabaseClient, step: FeastStep, today: string, origin?: FeastOrigin): Promise<FeastReply> {
   const dates = await loadDates(db, today);
   // 日子被刪掉、或舊卡片上的節日已經不在清單裡：重新選
   const day = dates.find((d) => d.key === step.o) ?? null;
@@ -151,9 +153,9 @@ export async function feastReply(db: SupabaseClient, step: FeastStep, today: str
   if (!shops && !listed) {
     return { messages: [{ type: 'text', text: FEAST_FAILED }], buttons: [{ label: '🔄 再試一次', data: base }] };
   }
-  const result = pickFeast(shops ?? [], listed ?? [], { kind: step.k, budget: base.b, date: day?.date ?? null }, learned ?? undefined);
+  const result = pickFeast(shops ?? [], listed ?? [], { kind: step.k, budget: base.b, date: day?.date ?? null, origin }, learned ?? undefined);
   return {
-    messages: feastResultMessage(result, { day, kind: step.k, budget: base.b, missing: [missingNote(Boolean(shops), Boolean(listed)), learned ? null : FEAST_LEARN_FAILED].filter(Boolean).join('\n') || null }),
+    messages: feastResultMessage(result, { day, kind: step.k, budget: base.b, origin, missing: [missingNote(Boolean(shops), Boolean(listed)), learned ? null : FEAST_LEARN_FAILED].filter(Boolean).join('\n') || null }),
     buttons: [
       { label: '🍴 換類型', data: { s: 'ft', o: step.o } },
       ...BUDGET_ORDER.filter((b) => b !== base.b).map((b) => ({ label: `💰 ${BUDGETS[b].label}`, data: { ...base, b } })),

@@ -46,11 +46,13 @@ import {
   type FeastReaction,
   daysLeftText,
   feastDay,
+  feastDistanceText,
   holidayNote,
   kindPickLabel,
   type Budget,
   type FeastDate,
   type FeastKindPick,
+  type FeastOrigin,
   type FeastPick,
   type FeastResult,
 } from './feast-rules.ts';
@@ -1377,7 +1379,8 @@ export const feastKindMenu = (o: string, day: FeastDate | null): Message =>
     feastButton(day ? '📅 換日子' : '📅 要過節？挑日子', {}, C.green),
   ]);
 
-function feastBubble(p: FeastPick, size: string): Flex {
+function feastBubble(p: FeastPick, size: string, origin?: FeastOrigin): Flex {
+  const far = feastDistanceText(p.km, origin);
   const link = (s: { title: string; url: string }) =>
     text(`🔗 ${s.title}`, { size: 'xs', color: C.link, margin: 'sm', decoration: 'underline', action: { type: 'uri', label: clip(s.title, NAME_MAX), uri: encodeURI(decodeURI(s.url)) } });
   const rx = reactionText(p.reactions);
@@ -1387,6 +1390,7 @@ function feastBubble(p: FeastPick, size: string): Flex {
     text(p.name, { weight: 'bold', size: 'lg' }),
     ...(rx ? [text(rx, { size: 'xs', color: C.coral, weight: 'bold', margin: 'xs' })] : []),
     text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'), { size: 'xs', color: C.soft, margin: 'xs' }),
+    ...(far ? [text(far, { size: 'xs', color: C.soft, margin: 'xs' })] : []),
     ...(p.badges.length ? [text(p.badges.join('・'), { size: 'xs', color: C.coral, weight: 'bold', margin: 'sm' })] : []),
     text(`💰 ${p.price}`, { margin: 'md' }),
     ...(p.reason ? [text(p.reason, { margin: 'md' })] : []),
@@ -1417,7 +1421,7 @@ function feastListBubbles(picks: FeastPick[], offset: number): Flex[] {
         text(`第 ${from + 1}–${from + page.length} 家（點店名看地圖）`, { weight: 'bold' }),
         ...page.flatMap((p) => [
           text(p.name, { margin: 'lg', color: C.link, decoration: 'underline', action: { type: 'uri', label: clip(p.name, NAME_MAX), uri: p.url } }),
-          text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・'), p.badges.join('・'), reactionText(p.reactions), p.explore ? EXPLORE_TEXT : ''].filter(Boolean).join('｜'), { size: 'xxs', color: C.soft }),
+          text([p.area, p.km == null ? '' : `${p.km < 10 ? p.km.toFixed(1) : Math.round(p.km)} 公里`, p.kinds.map((k) => FEAST_KINDS[k]).join('・'), p.badges.join('・'), reactionText(p.reactions), p.explore ? EXPLORE_TEXT : ''].filter(Boolean).join('｜'), { size: 'xxs', color: C.soft }),
         ]),
       ],
       [],
@@ -1430,7 +1434,7 @@ function feastListBubbles(picks: FeastPick[], offset: number): Flex[] {
 
 export function feastResultMessage(
   result: FeastResult,
-  opts: { day: FeastDate | null; kind: FeastKindPick; budget: Budget; missing: string | null },
+  opts: { day: FeastDate | null; kind: FeastKindPick; budget: Budget; missing: string | null; origin?: FeastOrigin },
 ): Message[] {
   const all = [...result.picks, ...result.unknownPrice];
   const none = !result.picks.length;
@@ -1442,6 +1446,7 @@ export function feastResultMessage(
     result.closed.length ? `那天公休，先拿掉：${result.closed.join('、')}` : '',
     result.hidden.length ? `👎 不要的 ${result.hidden.length} 家沒列，到網頁可以改回來` : '',
     holidayNote(opts.day?.date ?? null) ?? '',
+    `📍 距離從${opts.origin?.label ?? '士林站'}算（直線）${opts.origin ? '' : '，傳定位再打一次就從你那裡算'}`,
     opts.missing ?? '',
   ].filter(Boolean);
   if (!all.length) return [{ type: 'text', text: [FEAST_TITLE, ...head].join('\n') }];
@@ -1463,7 +1468,7 @@ export function feastResultMessage(
       'mega',
     );
     delete intro.footer;
-    return carousel(page, [intro, ...page.map((p) => feastBubble(p, 'mega'))]);
+    return carousel(page, [intro, ...page.map((p) => feastBubble(p, 'mega', opts.origin))]);
   };
   let count = Math.min(FEAST_CARDS, all.length);
   let first = cards(count);
