@@ -30,7 +30,7 @@ create table if not exists public.dating_map_feast_shops (
   lng double precision not null check (lng between 121.2 and 122.1),
   kinds text[] not null check (
     cardinality(kinds) > 0
-    and kinds <@ array['teppanyaki', 'steak', 'hotpot', 'italian', 'japanese', 'french', 'omakase', 'bistro']
+    and kinds <@ array['teppanyaki', 'steak', 'hotpot', 'italian', 'japanese', 'french', 'omakase', 'bistro', 'chinese', 'taiwanese']
   ),
   -- 每人、未含服務費；來源沒寫就兩欄都 null，不要估
   price_min integer check (price_min > 0),

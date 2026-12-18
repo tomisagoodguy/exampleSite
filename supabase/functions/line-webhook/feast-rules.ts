@@ -18,6 +18,8 @@ export const FEAST_KINDS = {
   french: '🥐 法式・歐陸',
   omakase: '👨‍🍳 無菜單・板前',
   bistro: '🍷 餐酒館',
+  chinese: '🥢 中餐・粵菜',
+  taiwanese: '🍚 台菜',
 } as const;
 export type FeastKind = keyof typeof FEAST_KINDS;
 export const FEAST_KIND_ORDER = Object.keys(FEAST_KINDS) as FeastKind[];
@@ -171,8 +173,13 @@ export function feastKindsOf(name: string, cuisine: string | null): FeastKind[] 
   }
   if (/法式|法國|歐/.test(c)) out.push('french');
   if (/餐酒/.test(name + c)) out.push('bistro');
+  if (/中式|中菜|中餐|粵|港式|江浙|上海|川菜|湘菜/.test(c)) out.push('chinese');
+  if (/台式|台灣菜|台菜|客家/.test(c)) out.push('taiwanese');
   return out;
 }
+
+/** 米其林入選的小吃、麵店不算大餐；其他分不進類型的照樣在「都可以」列出 */
+const notFeast = (cuisine: string | null): boolean => /小吃|麵食/.test(cuisine ?? '');
 
 // ───────────── 回饋與喜好 ─────────────
 
@@ -444,7 +451,7 @@ export function pickFeast(shops: FeastShop[], listed: FeastListed[], { kind, bud
   }
   for (const l of [...michelin].sort((a, b) => b.rank - a.rank || (a.name < b.name ? -1 : 1))) {
     const kinds = feastKindsOf(l.name, l.cuisine);
-    if (!kinds.length || (kind !== 'all' && !kinds.includes(kind)) || shops.some((s) => sameShop(s, l))) continue;
+    if (notFeast(l.cuisine) || (kind !== 'all' && !kinds.includes(kind)) || shops.some((s) => sameShop(s, l))) continue;
     unpriced.push(fromListed(l, kinds, found));
   }
   const noped = (p: FeastPick): boolean => Object.values(p.reactions).includes('nope');

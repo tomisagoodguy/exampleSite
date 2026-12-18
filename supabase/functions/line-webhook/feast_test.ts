@@ -57,11 +57,11 @@ Deno.test('週一公休那天不列；沒確認公休的留著並註明', () => 
   assertEquals(pickFeast([shop('週一休', { closed_weekdays: [1] })], [], q({ date: '2026-12-22' })).picks.length, 1);
 });
 
-Deno.test('精選在前；兩邊都有的只留一筆加米其林徽章；對不到類型、外縣市、不是米其林的不列', () => {
+Deno.test('精選在前；兩邊都有的只留一筆加米其林徽章；小吃、外縣市、不是米其林的不列', () => {
   const shops = [shop('Tutto Bello'), shop('小館 中山店', { lat: 25.06 })];
   const list = [
     listed('TUTTO BELLO'), listed('小館', { lat: 25.0605, lng: 121.52 }), listed('名氣高', { rank: 90 }), listed('名氣低', { rank: 10 }),
-    listed('沒類型', { cuisine: null }), listed('台中店', { area: '台中市西區' }), listed('只有500盤', { list_keys: ['plate500'] }),
+    listed('小吃', { cuisine: '小吃' }), listed('台中店', { area: '台中市西區' }), listed('只有500盤', { list_keys: ['plate500'] }),
   ];
   const r = pickFeast(shops, list, q());
   assertEquals(names(r.picks), ['Tutto Bello', '小館 中山店', '名氣高', '名氣低']);
@@ -75,8 +75,22 @@ Deno.test('名單的料理類型換成過節類型', () => {
   assertEquals(feastKindsOf('A CUT牛排館', '法式'), ['steak']);
   assertEquals(feastKindsOf('鮨某', '日式'), ['japanese', 'omakase']);
   assertEquals(feastKindsOf('某店', '時尚法國菜'), ['french']);
-  assertEquals(feastKindsOf('某店', '台式'), []);
+  assertEquals(feastKindsOf('某店', '台式'), ['taiwanese']);
+  assertEquals(feastKindsOf('某店', '客家菜'), ['taiwanese']);
+  assertEquals(feastKindsOf('頤宮', '粵式'), ['chinese']);
+  assertEquals(feastKindsOf('某店', '江浙菜'), ['chinese']);
+  assertEquals(feastKindsOf('某店', '中式'), ['chinese']);
+  assertEquals(feastKindsOf('某店', '拉丁美洲'), []);
   assertEquals(feastKindsOf('某店', null), []);
+});
+
+Deno.test('分不進類型的米其林店只在「都可以」列，小吃麵店不列', () => {
+  const list = [listed('拉美', { cuisine: '拉丁美洲' }), listed('沒寫', { cuisine: null }), listed('小吃攤', { cuisine: '小吃' }), listed('麵店', { cuisine: '麵食' }), listed('台菜館', { cuisine: '台式' })];
+  const all = pickFeast([], list, q());
+  assertEquals(names(all.picks).sort(), ['台菜館', '拉美', '沒寫'].sort());
+  assertEquals(all.picks.find((p) => p.name === '拉美')?.kinds, []);
+  assertEquals(names(pickFeast([], list, q({ kind: 'taiwanese' })).picks), ['台菜館']);
+  assertEquals(names(pickFeast([], list, q({ kind: 'italian' })).picks), []);
 });
 
 Deno.test('訂位提醒：21 天內、沒關掉的最近一個', () => {

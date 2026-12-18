@@ -10,8 +10,8 @@ create table if not exists public.dating_map_feast_reactions (
   person text not null check (person in ('阿康', '小黃')),
   name text not null check (char_length(trim(name)) between 1 and 80),
   kinds text[] not null check (
-    cardinality(kinds) between 1 and 8
-    and kinds <@ array['teppanyaki', 'steak', 'hotpot', 'italian', 'japanese', 'french', 'omakase', 'bistro']
+    cardinality(kinds) between 0 and 10
+    and kinds <@ array['teppanyaki', 'steak', 'hotpot', 'italian', 'japanese', 'french', 'omakase', 'bistro', 'chinese', 'taiwanese']
   ),
   reaction text not null check (reaction in ('want', 'good', 'ok', 'nope')),
   updated_at timestamptz not null default now(),
