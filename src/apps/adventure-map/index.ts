@@ -1012,6 +1012,7 @@ class DatingMapApp {
         this.renderAll();
       },
       {
+        onOpenStreetMap: (guides, places) => void this.openGuideMap(guides, places),
         onApply: (g) => this.applyGuide(g),
         onReact: (g, action) => this.reactToGuide(g, action),
         onEdit: (g) => this.editGuide(g),
@@ -1449,6 +1450,16 @@ class DatingMapApp {
       return days.length ? [{ title: t.title, days }] : [];
     });
     return { flags, routes };
+  }
+
+  private async openGuideMap(guides: Guide[], places: PlaceEntry[]) {
+    const guideMap = await import('./guide-map').catch(chunkFailed);
+    if (!guideMap) return;
+    guideMap.openGuideMap({
+      guides,
+      places,
+      onGuideSelect: (id) => requestAnimationFrame(() => focusGuide(id)),
+    });
   }
 
   private async openTripMap(trip: Trip) {

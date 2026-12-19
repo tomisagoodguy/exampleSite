@@ -268,6 +268,13 @@ iceberg-js@^0.8.1:
   resolved "https://registry.yarnpkg.com/iceberg-js/-/iceberg-js-0.8.1.tgz#47d893468293a010385e1c70123f29d0fc1d9912"
   integrity sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==
 
+leaflet.heat@^1.0.1:
+  version "1.0.1"
+  resolved "https://registry.yarnpkg.com/leaflet.heat/-/leaflet.heat-1.0.1.tgz#98bd841fa89576324e79371ca3f7c9a4946a7462"
+  integrity sha512-F2o1QQbhEvsQJt7EooHPsydxSc746t79yQcDI8gB/K7wPirMowHpirSai6k9EDNZzUH7eKxucFDizoRSbV2Lzw==
+  dependencies:
+    simpleheat "^1.0.0"
+
 leaflet.markercluster@^1.5.3:
   version "1.5.3"
   resolved "https://registry.yarnpkg.com/leaflet.markercluster/-/leaflet.markercluster-1.5.3.tgz#9cdb52a4eab92671832e1ef9899669e80efc4056"
@@ -404,6 +411,11 @@ rolldown@1.0.0-rc.9:
     "@rolldown/binding-wasm32-wasi" "1.0.0-rc.9"
     "@rolldown/binding-win32-arm64-msvc" "1.0.0-rc.9"
     "@rolldown/binding-win32-x64-msvc" "1.0.0-rc.9"
+
+simpleheat@^1.0.0:
+  version "1.0.0"
+  resolved "https://registry.yarnpkg.com/simpleheat/-/simpleheat-1.0.0.tgz#300f98011d71931e21c789efea1ea25eca26a8ce"
+  integrity sha512-hCGl1lj+IR+CymAouYf5ZQ7NguSQq+w1PWu1WvHgZWkdzmyS/xbN1T2TpwlSC8nEDDK2JRVPcdgV0a6652aP2Q==
 
 source-map-js@^1.2.1:
   version "1.2.1"

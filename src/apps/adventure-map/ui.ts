@@ -1240,7 +1240,12 @@ function renderGuideMap(guides: Guide[], placeById: Map<number, PlaceEntry>, rer
 }
 
 /** 季節｜場景｜天數 擠在同一條橫捲列，手機首屏不多佔兩排；再點一次已選的按鈕即取消 */
-function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (next: GuideFilter) => void) {
+function renderGuideFilterBar(
+  guides: Guide[],
+  current: GuideFilter,
+  onChange: (next: GuideFilter) => void,
+  onOpenStreetMap: () => void
+) {
   const bar = document.getElementById('adv-guide-seasons');
   if (!bar) return;
   bindHorizontalWheel(bar);
@@ -1261,6 +1266,7 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bar.innerHTML = [
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
+    '<button class="adv-guide-season" data-guide-street-map title="在街區地圖上探索懶人包站點">📍 街區地圖</button>',
     chip('rain', 'indoor', '☔ 雨天也能走'),
     chip('walk', 'walk', '🚶 散步路線', '非多日行程，各站相鄰步行 1.5 公里內、總步距 5 公里內'),
     chip('walk', 'afterwork', '🌆 下班散步', '半日散步路線，且各站都在北北基捷運可達範圍'),
@@ -1299,6 +1305,7 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     if (!guideMapOn) guideCounty = null;
     onChange(current);
   });
+  bar.querySelector('[data-guide-street-map]')?.addEventListener('click', onOpenStreetMap);
   bar.querySelectorAll<HTMLElement>('[data-gf-key]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const key = btn.dataset.gfKey as Key;
@@ -1309,6 +1316,7 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
 }
 
 export interface GuideHandlers {
+  onOpenStreetMap: (guides: Guide[], places: PlaceEntry[]) => void;
   onApply: (guide: Guide) => void;
   /** ❤️ 喜歡、📌 收藏、👍 就去這條：跟 LINE 每日推薦的三個按鈕同一套紀錄 */
   onReact: (guide: Guide, action: 'like' | 'save' | 'pick') => void;
@@ -1333,8 +1341,9 @@ export function renderGuides(
 
   const placeById = new Map(allPlaces.map((p) => [p.id, p]));
   guidePlaceById = placeById;
-  renderGuideFilterBar(searchedGuides, filter, onFilterChange);
   const filtered = filterGuideList(searchedGuides, filter);
+  let streetMapGuides = filtered;
+  renderGuideFilterBar(searchedGuides, filter, onFilterChange, () => handlers.onOpenStreetMap(streetMapGuides, allPlaces));
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
   // 有喜好線索時依「適合我們」排，同分維持原順序；否則（或關掉時）新加入的排最前面，其餘維持原順序
@@ -1347,6 +1356,7 @@ export function renderGuides(
       : ranks && guideSortMode === 'taste'
       ? sortByTaste(shown, (g) => ranks.get(g.id)?.score ?? 0)
       : [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
+  streetMapGuides = guides;
 
   const openIds = new Set(
     Array.from(mount.querySelectorAll('.adv-guide-detail:not([hidden])')).map((el) => el.id)

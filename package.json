@@ -24,6 +24,7 @@
     "@supabase/realtime-js": "2.116.0",
     "@supabase/supabase-js": "^2.116.0",
     "leaflet": "^1.9.4",
+    "leaflet.heat": "^1.0.1",
     "leaflet.markercluster": "^1.5.3",
     "three": "0.170.0"
   }
