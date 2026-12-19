@@ -45,3 +45,5 @@ supabase/.temp/
 # trip／trip-plan 系列 skill 會在目前目錄開「1-目的地-日期/」資料夾與 current-trip，不進版控（見 CLAUDE.md「旅遊 skill 怎麼選」）
 /[0-9]*-*-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 /current-trip
+
+__pycache__/
