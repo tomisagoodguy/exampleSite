@@ -1,8 +1,8 @@
-import{i as e,p as t}from"./ui-DF1ElnfN.js";import"./ranking-CnO88vvk.js";import"./taste-CcJ1mOl4.js";import"./pairtaste-C4viE2Tb.js";import{Cn as n,Sn as r,_n as i,bn as a,gn as o,hn as s,vn as c,wn as l,yn as u}from"./supabase-w6EeLfpx.js";var d={lat:25.0936,lng:121.5262,label:`士林站`},f=e=>e<1?`${Math.round(e*1e3)} 公尺`:`${e.toFixed(1)} 公里`;function p(t){return t.length?`<p class="adv-ff-head"><b>🏅 附近 1 公里也有專家說好吃的</b></p><ul class="adv-ff-list adv-ff-near">${t.map(t=>`<li class="adv-ff-item">
+import{i as e,p as t}from"./ui-CBaEmutZ.js";import"./ranking-CnO88vvk.js";import"./taste-CcJ1mOl4.js";import"./pairtaste-C4viE2Tb.js";import{Cn as n,Tn as r,_n as i,bn as a,gn as o,vn as s,wn as c,xn as l,yn as u}from"./supabase-Nb22o3n6.js";var d={lat:25.0936,lng:121.5262,label:`士林站`},f=e=>e<1?`${Math.round(e*1e3)} 公尺`:`${e.toFixed(1)} 公里`;function p(t){return t.length?`<p class="adv-ff-head"><b>🏅 附近 1 公里也有專家說好吃的</b></p><ul class="adv-ff-list adv-ff-near">${t.map(t=>`<li class="adv-ff-item">
         <a class="adv-ff-name" href="${e(t.url)}" target="_blank" rel="noopener">${e(t.name)}</a>
         <div class="adv-ff-badges">${e(t.badge)}</div>
         <div class="adv-ff-meta">${e([f(t.km),t.hours??``].filter(Boolean).join(`・`))}</div>
-      </li>`).join(``)}</ul>${t.some(e=>!e.hours)?`<p class="adv-modal-hint">沒寫營業時間的是還沒查過，出發前看一下。</p>`:``}`:``}var m=(t,n,r,i)=>`<button type="button" class="adv-guide-season${i?` is-active`:``}" ${t}="${n}" aria-pressed="${i}">${e(r)}</button>`;function h(h){let g=n(l(new Date).minute),_=null,v=d,y=null,b=0,x=0,{root:S,close:C}=t(`
+      </li>`).join(``)}</ul>${t.some(e=>!e.hours)?`<p class="adv-modal-hint">沒寫營業時間的是還沒查過，出發前看一下。</p>`:``}`:``}var m=(t,n,r,i)=>`<button type="button" class="adv-guide-season${i?` is-active`:``}" ${t}="${n}" aria-pressed="${i}">${e(r)}</button>`;function h(h){let g=c(r(new Date).minute),_=null,v=d,y=null,b=0,x=0,{root:S,close:C}=t(`
     <h3>🍴 去哪吃</h3>
     <p class="adv-modal-hint">只列那個時間有開的店，快打烊的排後面。跟 LINE 打「找吃的」是同一套。</p>
     <label>在哪附近</label>
@@ -14,17 +14,17 @@ import{i as e,p as t}from"./ui-DF1ElnfN.js";import"./ranking-CnO88vvk.js";import
     <label>想吃什麼</label>
     <div class="adv-gf-toggles" id="adv-ff-kinds"></div>
     <label>專家名單</label>
-    <div class="adv-gf-toggles" id="adv-ff-lists">${m(`data-ff-list`,`expert`,s.label,!1)}</div>
+    <div class="adv-gf-toggles" id="adv-ff-lists">${m(`data-ff-list`,`expert`,o.label,!1)}</div>
     <details class="adv-ff-onelist">
       <summary class="adv-modal-hint">只看一份名單</summary>
-      <div class="adv-gf-toggles">${c.map(e=>m(`data-ff-list`,e,i[e].label,!1)).join(``)}</div>
-      <p class="adv-modal-hint adv-ff-sources">名單整理頁：${c.map(t=>`<a href="${e(i[t].url)}" target="_blank" rel="noopener">${e(i[t].short)}</a>`).join(`・`)}</p>
+      <div class="adv-gf-toggles">${u.map(e=>m(`data-ff-list`,e,s[e].label,!1)).join(``)}</div>
+      <p class="adv-modal-hint adv-ff-sources">名單整理頁：${u.map(t=>`<a href="${e(s[t].url)}" target="_blank" rel="noopener">${e(s[t].short)}</a>`).join(`・`)}</p>
     </details>
     <div class="adv-tp-results" id="adv-ff-results" aria-live="polite"></div>
     <div class="adv-modal-actions">
       <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-ff-close">關閉</button>
     </div>
-  `);S.querySelector(`.adv-modal`)?.classList.add(`adv-modal--planner`);let w=S.querySelector(`#adv-ff-results`),T=S.querySelector(`#adv-ff-meals`),E=S.querySelector(`#adv-ff-kinds`);S.querySelector(`#adv-ff-close`)?.addEventListener(`click`,C);let D=()=>_??g,O=()=>{T.innerHTML=a.map(e=>m(`data-ff-meal`,e,e===g?`${u[e].label}（現在）`:u[e].label,e===D())).join(``)},k=()=>{let e=y&&`kind`in y?y.kind:null;E.innerHTML=r(D()).map(t=>m(`data-ff-kind`,t,o[t].label,t===e)).join(``)},A=()=>{let e=y&&`list`in y?y.list:null;S.querySelectorAll(`[data-ff-list]`).forEach(t=>{let n=t.dataset.ffList===e;t.classList.toggle(`is-active`,n),t.setAttribute(`aria-pressed`,String(n))})},j=e=>S.querySelectorAll(`[data-ff-where]`).forEach(t=>{let n=t.dataset.ffWhere===e;t.classList.toggle(`is-active`,n),t.setAttribute(`aria-pressed`,String(n))}),M=t=>{let n=`<p class="adv-ff-head"><b>${e(t.label)}</b>・${e(v.label)}附近・${e(t.when)}</p>`,r=t.notice?`<p class="adv-modal-hint">${e(t.notice)}</p>`:``,i=t.list?.url?`<p class="adv-ff-listlink"><a href="${e(t.list.url)}" target="_blank" rel="noopener">📖 看整份${e(t.list.label)}名單</a></p>`:``,a=p(t.nearListed??[]);if(!t.items.length){w.innerHTML=`${n}${r}<p class="adv-modal-hint">附近那個時間沒找到有開的店，換一餐或換一種看看。</p>${a}${i}`;return}w.innerHTML=`${n}${r}<ol class="adv-ff-list">${t.items.map((t,n)=>{let r=[t.rating==null?``:`⭐ ${t.rating.toFixed(1)}（${t.reviews}）`,t.price??``,f(t.km),t.type??``].filter(Boolean).join(`・`);return`<li class="adv-ff-item">
+  `);S.querySelector(`.adv-modal`)?.classList.add(`adv-modal--planner`);let w=S.querySelector(`#adv-ff-results`),T=S.querySelector(`#adv-ff-meals`),E=S.querySelector(`#adv-ff-kinds`);S.querySelector(`#adv-ff-close`)?.addEventListener(`click`,C);let D=()=>_??g,O=()=>{T.innerHTML=l.map(e=>m(`data-ff-meal`,e,e===g?`${a[e].label}（現在）`:a[e].label,e===D())).join(``)},k=()=>{let e=y&&`kind`in y?y.kind:null;E.innerHTML=n(D()).map(t=>m(`data-ff-kind`,t,i[t].label,t===e)).join(``)},A=()=>{let e=y&&`list`in y?y.list:null;S.querySelectorAll(`[data-ff-list]`).forEach(t=>{let n=t.dataset.ffList===e;t.classList.toggle(`is-active`,n),t.setAttribute(`aria-pressed`,String(n))})},j=e=>S.querySelectorAll(`[data-ff-where]`).forEach(t=>{let n=t.dataset.ffWhere===e;t.classList.toggle(`is-active`,n),t.setAttribute(`aria-pressed`,String(n))}),M=t=>{let n=`<p class="adv-ff-head"><b>${e(t.label)}</b>・${e(v.label)}附近・${e(t.when)}</p>`,r=t.notice?`<p class="adv-modal-hint">${e(t.notice)}</p>`:``,i=t.list?.url?`<p class="adv-ff-listlink"><a href="${e(t.list.url)}" target="_blank" rel="noopener">📖 看整份${e(t.list.label)}名單</a></p>`:``,a=p(t.nearListed??[]);if(!t.items.length){w.innerHTML=`${n}${r}<p class="adv-modal-hint">附近那個時間沒找到有開的店，換一餐或換一種看看。</p>${a}${i}`;return}w.innerHTML=`${n}${r}<ol class="adv-ff-list">${t.items.map((t,n)=>{let r=[t.rating==null?``:`⭐ ${t.rating.toFixed(1)}（${t.reviews}）`,t.price??``,f(t.km),t.type??``].filter(Boolean).join(`・`);return`<li class="adv-ff-item">
           <a class="adv-ff-name" href="${e(t.url)}" target="_blank" rel="noopener">${b+n+1}. ${e(t.name)}${t.saved?` 💛`:``}</a>
           ${t.badges.length?`<div class="adv-ff-badges">${e(t.badges.join(`・`))}</div>`:``}
           <div class="adv-ff-hours${t.fit===`open`?``:` is-warn`}">${e(t.hours)}</div>

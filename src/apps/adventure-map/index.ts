@@ -2577,6 +2577,11 @@ class DatingMapApp {
       const place = this.allPlaces.find((p) => p.id === placeId);
       if (place) void this.markDone(place, todayTaipei());
       else showToast('找不到這個地點，重新整理再試試');
+    }, (logId, title) => {
+      // 跟出遊回饋的「❌ 沒去」同一筆紀錄，兩支手機和 LINE 都會一起不算
+      void this.answerFeedback(logId, title, 'skipped').then((ok) => {
+        if (ok) this.saveOffline();
+      });
     });
   }
 }

@@ -47,6 +47,8 @@ export interface OfflineLogRow {
   picked_at: string | null;
   /** 這筆是按「換一個」換來的：換掉了哪一筆 */
   replaced_log_id: number | null;
+  /** 出遊回饋；'skipped'＝沒去（LINE 週一的按鈕、網頁「今天沒去」） */
+  feedback: string | null;
 }
 
 export interface OfflinePlace {
@@ -82,6 +84,8 @@ export interface OfflineStop {
 
 export interface OfflineGuide {
   id: number;
+  /** 因為按過「👍 就去這條」才列進來的那筆出遊紀錄；照行程配到的沒有 */
+  logId?: number;
   title: string;
   summary: string | null;
   stops: OfflineStop[];
@@ -130,11 +134,12 @@ const clean = (s: string | null | undefined) => {
 };
 
 /** plannedLogs 要讀的欄位，網頁、LINE、雨天檢查都用這組 */
-export const PLAN_LOG_COLUMNS = 'id,guide_id,target_date,picked_at,replaced_log_id';
+export const PLAN_LOG_COLUMNS = 'id,guide_id,target_date,picked_at,replaced_log_id,feedback';
 
 /**
  * 哪些出遊紀錄算「那天的計畫」：只有按過「👍 就去這條」的。問過「去哪玩」、每日與每週推播都會留紀錄，但沒選就不算。
- * 選了之後又「換一個」、而且選定換來的那條，原本那條就不算（中間換過好幾次也一樣）；換了但沒選定，還是照原本選的
+ * 選了之後又「換一個」、而且選定換來的那條，原本那條就不算（中間換過好幾次也一樣）；換了但沒選定，還是照原本選的。
+ * 回答過「沒去」的也不算
  */
 export function plannedLogs<T extends OfflineLogRow>(logs: T[]): T[] {
   const byId = new Map(logs.map((l) => [l.id, l]));
@@ -147,7 +152,7 @@ export function plannedLogs<T extends OfflineLogRow>(logs: T[]): T[] {
       dropped.add(prev);
     }
   }
-  return logs.filter((l) => l.picked_at && !dropped.has(l.id));
+  return logs.filter((l) => l.picked_at && l.feedback !== 'skipped' && !dropped.has(l.id));
 }
 
 function toStop(s: OfflineGuideRow['stops'][number], placeById: Map<number, OfflinePlaceRow>, date: string): OfflineStop {
@@ -227,7 +232,10 @@ export function pickOfflineDays(input: {
         lat: p.lat,
         lng: p.lng,
       })),
-      guides: guideIds.map((id) => toGuide(guideById.get(id)!, placeById, date)),
+      guides: guideIds.map((id) => {
+        const log = input.logs.find((l) => l.target_date === date && l.guide_id === id);
+        return { ...toGuide(guideById.get(id)!, placeById, date), ...(log ? { logId: log.id } : {}) };
+      }),
     });
   }
   return days;
@@ -387,12 +395,15 @@ export function arriveChoices(steps: TripStep[], max = 3): { index: number; plac
   return out;
 }
 
+/** 還沒打卡只知道「選了這條」，不代表出門了；打過一站才說出遊中。網頁與 LINE 共用 */
+export const tripDayStatus = (steps: TripStep[]): string => (steps.some((s) => s.done) ? '出遊中' : '選好的路線');
+
 /** LINE「下一站」與網頁旅途中首頁共用的文字 */
 export function tripDayText(day: OfflineDay): string {
   const { title, steps } = tripSteps(day);
   const next = nextStepIndex(steps);
   const doneCount = steps.filter((s) => s.done).length;
-  const lines = [`🎒 ${offlineDayLabel(day.date)} 出遊中：${title}`];
+  const lines = [`🎒 ${offlineDayLabel(day.date)} ${tripDayStatus(steps)}：${title}`];
   if (!steps.length) return lines.join('\n');
   if (next >= steps.length) {
     lines.push('', `🏠 ${steps.length} 站都走完了！打卡時寫的心得會留在網頁 🧭 行程的「去過了」，就是今天的回憶。`);
