@@ -107,11 +107,13 @@ export function clearStoredPassphrase() {
   }
 }
 
-/** 已超過 PostgREST 單次上限 1000 筆，不分頁會漏掉最新加入的地點 */
+/**
+ * 已超過 PostgREST 單次上限 1000 筆，不分頁會漏掉最新加入的地點。
+ * 前兩頁同時讀（目前約 1400 筆，兩頁剛好讀完），省掉一輪等待；超過 2000 筆才一頁頁往下讀
+ */
 export async function fetchPlaces(): Promise<PlaceEntry[]> {
   const PAGE = 1000;
-  const rows: PlaceEntry[] = [];
-  for (let from = 0; ; from += PAGE) {
+  const page = async (from: number): Promise<PlaceEntry[]> => {
     const { data, error } = await supabase
       .from('dating_map_places')
       .select('*')
@@ -119,9 +121,18 @@ export async function fetchPlaces(): Promise<PlaceEntry[]> {
       .range(from, from + PAGE - 1);
 
     if (error) throw error;
-    rows.push(...((data || []) as PlaceEntry[]));
-    if (!data || data.length < PAGE) return rows;
+    return (data || []) as PlaceEntry[];
+  };
+
+  const [first, second] = await Promise.all([page(0), page(PAGE)]);
+  const rows: PlaceEntry[] = [...first];
+  if (first.length < PAGE) return rows;
+  rows.push(...second);
+  for (let from = 2 * PAGE, last = second; last.length === PAGE; from += PAGE) {
+    last = await page(from);
+    rows.push(...last);
   }
+  return rows;
 }
 
 /** 懶人包的一站；place_id 指向單一座標的地點，null 代表「約在捷運站」這類沒有固定地點的步驟 */
