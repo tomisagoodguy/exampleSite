@@ -2,7 +2,9 @@ import type { WebReply } from '../../../supabase/functions/line-webhook/webview'
 import type { MealStop } from '../../../supabase/functions/line-webhook/mealstop';
 import type { SavedRow } from '../../../supabase/functions/line-webhook/saved';
 import { FEEDBACK_HISTORY_DAYS, FEEDBACK_LOG_COLUMNS, type FeedbackLogRow, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
-import { createClient } from '@supabase/supabase-js';
+// 只用到讀寫資料（PostgREST）和即時同步，不用整包 supabase-js（登入、檔案儲存、Edge Functions 都沒用到）
+import { PostgrestClient } from '@supabase/postgrest-js';
+import { RealtimeClient, type RealtimeChannel } from '@supabase/realtime-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
 import type { TasteBundle } from './pairtaste';
@@ -223,8 +225,28 @@ async function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
   return res;
 }
 
-export const supabase = createClient(url, key, {
-  global: { fetch: appFetch },
+const baseUrl = url.replace(/\/+$/, '');
+
+/** 跟 supabase-js 送的一樣：apikey，加上沒登入時用公開金鑰當 Bearer */
+function restFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('apikey')) headers.set('apikey', key);
+  if (!headers.has('Authorization')) headers.set('Authorization', `Bearer ${key}`);
+  return appFetch(input, { ...init, headers });
+}
+
+const rest = new PostgrestClient(`${baseUrl}/rest/v1`, { fetch: restFetch, schema: 'public' });
+
+/** 即時同步：設定同 supabase-js（params 帶 apikey、沒登入時 token 就是公開金鑰） */
+const realtime = new RealtimeClient(`${baseUrl.replace(/^http/, 'ws')}/realtime/v1`, {
+  params: { apikey: key },
+  accessToken: async () => key,
+});
+
+/** 用法跟原本的 supabase-js client 一樣：supabase.from／rpc／channel／removeChannel */
+export const supabase = Object.assign(rest, {
+  channel: (name: string): RealtimeChannel => realtime.channel(name),
+  removeChannel: (channel: RealtimeChannel) => realtime.removeChannel(channel),
 });
 
 export async function verifyPassphrase(passphrase: string): Promise<boolean> {
