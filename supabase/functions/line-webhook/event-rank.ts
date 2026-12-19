@@ -42,6 +42,13 @@ export const TAG_RULES: { tag: string; label: string; re: RegExp }[] = [
 
 export const TAG_LABEL: Record<string, string> = Object.fromEntries(TAG_RULES.map((r) => [r.tag, r.label]));
 
+/** Threads 帳號推薦、到官網核對過的活動（每日收集排程寫入，external_id 開頭固定是 threads-） */
+export const THREADS_LABEL = '🧵 Threads 推薦';
+export const THREADS_ID_PREFIX = 'threads-';
+export function isThreadsPick(ev: { source: string; external_id: string }): boolean {
+  return ev.source === 'curated' && ev.external_id.startsWith(THREADS_ID_PREFIX);
+}
+
 /** 排序用得到的活動欄位（LINE 的 EventRow、網頁的 EventEntry 都有） */
 export interface EventRankRow {
   id: number;

@@ -4701,6 +4701,11 @@ button.adv-ach-place small {
   color: var(--adv-on-flat);
 }
 
+.adv-ev-badge--threads {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
 .adv-ev-badge--new {
   background: var(--adv-bamboo);
   color: var(--adv-on-flat);
@@ -4828,6 +4833,12 @@ button.adv-ach-place small {
 }
 
 /* 活動排序：快結束的／離我近的 */
+.adv-ev-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .adv-ev-sort {
   display: inline-flex;
   align-self: flex-start;

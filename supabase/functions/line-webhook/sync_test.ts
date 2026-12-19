@@ -1,6 +1,9 @@
 // 網頁與 LINE 共用的規則（ranking.ts、lightup-rules.ts）單元測試（含 saved.ts）：只測不連網的部分。
 // 執行：cd supabase/functions/line-webhook && DENO_NO_PACKAGE_JSON=1 deno test --node-modules-dir=none
 import assert from 'node:assert/strict';
+import { isThreadsPick } from './event-rank.ts';
+import { isEventStep } from './events.ts';
+import { parseText } from './parse.ts';
 import { HOME_COUNTY, keysOf, nextWindow, rankNextCounties } from './lightup-rules.ts';
 import { candidateScore, isCheapGuide, THRIFTY_BOOST, toCandidate, type GuideRow } from './ranking.ts';
 
@@ -122,4 +125,13 @@ Deno.test('網頁小幫手：LINE 卡片轉成文字＋按鈕，不收的按鈕�
   ]);
   const plain = toWebReply({ type: 'text', text: '你好' }, [{ type: 'action', action: { type: 'uri', label: 'x', uri: 'javascript:alert(1)' } }], onlyRandom);
   assert.deepEqual(plain, { text: '你好', buttons: [] });
+});
+
+Deno.test('🧵 Threads 推薦：只認排程寫入、external_id 開頭是 threads- 的', () => {
+  assert.equal(isThreadsPick({ source: 'curated', external_id: 'threads-2026-a' }), true);
+  assert.equal(isThreadsPick({ source: 'curated', external_id: 'xmas-2026-a' }), false);
+  assert.equal(isThreadsPick({ source: 'iculture', external_id: 'threads-2026-a' }), false);
+  assert.equal(isEventStep({ s: 'ev', c: 'all', th: 1, o: 0 }), true);
+  assert.equal(isEventStep({ s: 'ev', c: 'all', th: 2, o: 0 }), false);
+  assert.deepEqual(parseText('Threads推薦', '2026-12-19'), { type: 'events', step: { s: 'ev', c: 'all', th: 1, o: 0 } });
 });

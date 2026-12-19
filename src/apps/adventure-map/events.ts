@@ -3,8 +3,10 @@ import type { EventCategory, EventEntry, EventInput } from './supabase';
 import {
   EMPTY_TASTE,
   eventTasteLine,
+  isThreadsPick,
   placeExplore,
   sortEvents,
+  THREADS_LABEL,
   type EventTaste,
 } from '../../../supabase/functions/line-webhook/event-rank';
 import { geocodePlace, lookupArea } from './geocode';
@@ -36,6 +38,9 @@ let summaryObserver: ResizeObserver | null = null;
 type PriceFilter = 'all' | 'free' | 'paid';
 let priceFilter: PriceFilter = 'all';
 const PRICE_LABEL: Record<PriceFilter, string> = { all: '不限', free: '🆓 免費', paid: '🎫 需購票' };
+
+/** 🧵 專區：只看 Threads 推薦的，可以跟類型、票價疊加 */
+let threadsOnly = false;
 
 function escapeHtml(text: string): string {
   return text
@@ -69,7 +74,7 @@ function badgeHTML(ev: EventEntry, today: string): string {
   const toStart = daysBetween(today, ev.start_date);
   if (left === 0) return '<span class="adv-ev-badge adv-ev-badge--urgent">🔥 今天結束</span>';
   if (left > 0 && left <= 7) return `<span class="adv-ev-badge adv-ev-badge--urgent">🔥 剩 ${left} 天</span>`;
-  if (ev.featured || ev.source === 'curated') return '<span class="adv-ev-badge adv-ev-badge--pick">⭐ 精選</span>';
+  if (!isThreadsPick(ev) && (ev.featured || ev.source === 'curated')) return '<span class="adv-ev-badge adv-ev-badge--pick">⭐ 精選</span>';
   if (toStart > 0 && toStart <= 7) return `<span class="adv-ev-badge adv-ev-badge--new">🆕 ${shortDate(ev.start_date)} 開始</span>`;
   if (toStart <= 0 && toStart >= -7) return '<span class="adv-ev-badge adv-ev-badge--new">🆕 新開展</span>';
   return '';
@@ -146,12 +151,17 @@ export function renderRecentEvents(
   });
 
   const q = search.trim().toLowerCase();
-  const searched = events.filter((ev) => {
+  const matched = events.filter((ev) => {
     if (!q) return true;
     return [ev.title, ev.venue, ev.area, ev.address, ev.summary]
       .filter(Boolean)
       .some((v) => v!.toLowerCase().includes(q));
   });
+
+  const threadsCount = matched.filter(isThreadsPick).length;
+  // 一個都沒有時按鈕會藏起來，篩選也要跟著失效，不然會卡在空清單
+  const onlyThreads = threadsOnly && threadsCount > 0;
+  const searched = onlyThreads ? matched.filter(isThreadsPick) : matched;
 
   const byCat = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
   const priceCounts: Record<PriceFilter, number> = {
@@ -189,6 +199,10 @@ export function renderRecentEvents(
     })
     .join('');
 
+  const threadsHTML = threadsCount
+    ? `<button type="button" class="adv-ev-sort__btn${onlyThreads ? ' is-active' : ''}" data-ev-threads aria-pressed="${onlyThreads}">${THREADS_LABEL} ${threadsCount}</button>`
+    : '';
+
   const chipHTML = FILTER_ORDER.map((key) => {
     const label = key === 'all' ? '全部' : `${CAT_META[key].emoji} ${CAT_META[key].label}`;
     const active = filter === key;
@@ -223,6 +237,7 @@ export function renderRecentEvents(
               <div class="adv-ev-item__top">
                 <div class="adv-ev-item__title-wrap">
                   ${badgeHTML(ev, today)}
+                  ${isThreadsPick(ev) ? `<span class="adv-ev-badge adv-ev-badge--threads">${THREADS_LABEL}</span>` : ''}
                   <span class="adv-ev-item__title">${escapeHtml(ev.title)}</span>
                 </div>
                 <span class="adv-ev-item__cat">${meta.emoji} ${meta.label}</span>
@@ -259,7 +274,10 @@ export function renderRecentEvents(
 
   mount.innerHTML = `
     <div class="adv-ev-body">
-      <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
+      <div class="adv-ev-top">
+        <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
+        ${threadsHTML ? `<div class="adv-ev-sort" role="group" aria-label="Threads 推薦專區">${threadsHTML}</div>` : ''}
+      </div>
       <div class="adv-ev-toolbar">
         <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
         <div class="adv-ev-chips" role="group" aria-label="篩選票價">${priceHTML}</div>
@@ -286,6 +304,12 @@ export function renderRecentEvents(
       showAll = false;
       renderRecentEvents(events, search, filter, sort, origin, handlers);
     });
+  });
+
+  mount.querySelector('[data-ev-threads]')?.addEventListener('click', () => {
+    threadsOnly = !onlyThreads;
+    showAll = false;
+    renderRecentEvents(events, search, filter, sort, origin, handlers);
   });
 
   const newBtn = document.getElementById('adv-ev-new');
