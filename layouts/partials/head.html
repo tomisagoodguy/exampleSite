@@ -43,25 +43,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com">
+  {{/* 破關地圖（section adventure-map）：手機會把部落格導覽列藏起來，用不到的樣式不讓它擋住畫面。
+       部落格字體只在桌面寬度套用（手機照樣下載但不等它），Huninn 由 list.html 另外載；
+       輪播 slick、燈箱 venobox、themify 圖示這頁都沒用到，直接不載 */}}
+  {{ $isAdvMap := eq .Section "adventure-map" }}
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
-    rel="stylesheet">
+    rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
+  {{ if not $isAdvMap }}
   <!-- Slick Slider CSS -->
   <link rel="stylesheet" type="text/css"
     href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick.min.css" />
   <link rel="stylesheet" type="text/css"
     href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css" />
+  {{ end }}
   {{ if .Site.Params.googleAnalytics }}
   <link rel="preconnect" href="https://www.googletagmanager.com">
   <link rel="preconnect" href="https://www.google-analytics.com">
   {{ end }}
 
   {{ "<!-- plugins -->" | safeHTML }}
+  {{ $advSkip := slice "plugins/slick/slick.css" "plugins/themify-icons/themify-icons.css" "plugins/venobox/venobox.css" }}
   {{ range .Site.Params.plugins.css }}
+  {{ if not (and $isAdvMap (in $advSkip .URL)) }}
   <link rel="stylesheet" href="{{ .URL | absURL }}" {{ if .async }}media="print" onload="this.media='all'" {{ end }}>
   {{ if .async }}<noscript>
     <link rel="stylesheet" href="{{ .URL | absURL }}">
   </noscript>{{ end }}
+  {{ end }}
   {{ end }}
 
   {{ "<!-- Main Stylesheet -->" | safeHTML }}

@@ -611,6 +611,15 @@ pipe 左右必須有空格，separator 使用 `---`：
 - 卡片的分類色是右下平塗陰影（`color-mix` 把 `--cat-color` 混入 `--adv-cat-lift` 比例的墨色，夜晚提亮深色分類），桌面 `.adv-card-list` 右下留了內距避免被捲動容器裁掉
 - `list.html` 的 Hero SVG 插圖用 `style="fill:var(--adv-…)"` 上色（SVG 屬性不吃 `var()`）
 
+### 破關地圖載入速度（2026-12-19，PR #50）
+
+- **進站讀資料**（`index.ts` `init`／`loadAllData`）：記住的密碼跟所有讀取同時送出，不再「驗完 → 分類 → 地點 → 其他」一輪等一輪；密碼第一次就驗過（`verifiedFirstTry`）才用那批，否則等那批讀完丟掉、輸入正確密碼後重讀。地點前兩頁同時讀（`fetchPlaces`）。公帳那 5 種（流水、分類、設定、個人卡、銀行）不擋第一次畫面，`this.ledgerLoad` 讀完再補畫
+- **先顯示上次的資料**：`supabase.ts` 的 `appFetch` 把進站那批 GET 回應存在 IndexedDB `adv-data-cache`（localStorage `adv-data-cache-at` 記有沒有存過）。下次進站先 `beginDataCacheRead` 整批讀存的並畫一次，再 `beginDataCacheWrite` 讀網路、重畫；兩批不能交錯（模式是模組共用的）。存的沒有那筆時丟 `AbortError`（其他錯誤 postgrest-js 會隔 1、2、4 秒重試）。`clearStoredPassphrase` 會一起清掉
+- **Supabase client**：網頁用 `@supabase/postgrest-js`＋`@supabase/realtime-js`，不載整包 supabase-js；`supabase` 物件仍有 `from`／`rpc`／`channel`／`removeChannel`。要用 auth、storage、functions 才需要換回 supabase-js
+- **活動喜好**：`dating_map_event_taste` 讀 `dating_map_event_taste_cache`（SQL 在 `supabase/sql/dating_map_event_taste_cache.sql`），按想去／沒興趣當下重算、`pg_cron` `event-taste-refresh` 每 10 分鐘重算；現算版本是 `dating_map_event_taste_live`，改喜好規則改這個 view
+- **進站一次讀完**：`loadAllData` 先呼叫 RPC `dating_map_bootstrap`（SQL 在 `supabase/sql/dating_map_bootstrap.sql`，security invoker、照原本 RLS），一個請求拿回進站要的 19 個查詢；各 fetch 函式開頭 `takePreloaded` 拿走自己那份，全部開始後 `clearPreloaded`。RPC 不存在（PGRST202）一天內不再試，讀不到就照原本一個一個讀。**改了進站那些 fetch 的欄位、排序或篩選，SQL 那段要一起改**
+- **版型**：破關地圖頁 DOMContentLoaded 就收起主題的轉圈圈（`layouts/adventure-map/baseof.html`）；`head.html` 在這頁不載 slick、themify、venobox，部落格 Google 字體加 `media="(min-width: 900px)"`（手機導覽列本來就藏起來）
+
 ### 破關地圖常見錯誤
 
 - **地點已超過 1000 筆，讀 `dating_map_places` 一定要分頁**（PostgREST 單次上限 1000，超過不報錯，直接漏掉最新的）：曾讓 134 筆新地點在網頁上看不到。`fetchPlaces`、`trip-near.js` 都已分頁，新寫的查詢照做
