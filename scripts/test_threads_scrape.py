@@ -154,8 +154,6 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(ts.profile_url("@abc"), "https://www.threads.net/@abc")
         self.assertIn("q=%E5%8F%B0%E5%8C%97", ts.search_url("台北"))
         self.assertIn("q=%E5%8F%B0%E5%8C%97%20%E6%95%A3%E6%AD%A5", ts.search_url("台北 散步"))
-        self.assertTrue(ts.search_url("台北").endswith("serp_type=default"))
-        self.assertTrue(ts.search_url("台北", "tags").endswith("serp_type=tags"))
 
 
 if __name__ == "__main__":

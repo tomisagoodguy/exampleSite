@@ -94,9 +94,8 @@ def post_url(username: str, code: str) -> str:
     return f"{BASE}/@{username}/post/{code}"
 
 
-def search_url(keyword: str, serp_type: str = "default") -> str:
-    """serp_type=tags 是主題標籤搜尋，default 是一般搜尋。"""
-    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type={serp_type}"
+def search_url(keyword: str) -> str:
+    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type=default"
 
 
 def profile_url(account: str) -> str:
@@ -284,7 +283,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
     now = datetime.now(timezone.utc)
     found: list[dict] = []
     pages = empty = 0
-    targets = [("search", k, search_url(k, cfg.get("serp_type", "default"))) for k in cfg["keywords"]] + [
+    targets = [("search", k, search_url(k)) for k in cfg["keywords"]] + [
         ("account", a, profile_url(a)) for a in cfg["accounts"]
     ]
     with sync_playwright() as pw:
