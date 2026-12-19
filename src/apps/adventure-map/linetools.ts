@@ -6,7 +6,7 @@
  */
 import { nearBox, nearbyPicks, distanceText, categoryEmoji, FOOD_WIDE_KM, GUIDE_KM, type NearGuide, type NearListed, type NearPlace, type NearbyPicks } from '../../../supabase/functions/line-webhook/nearby';
 import { esc, openModal, showToast } from './ui';
-import { fetchNearbyData, webLink, type WebLinkOption } from './supabase';
+import { fetchNearbyData, webLink, type WebLinkOption, type WebPasteItem } from './supabase';
 import type { PlaceEntry } from '../../shared/types';
 
 export interface LineToolsDeps {
@@ -34,18 +34,27 @@ const mapsLink = (name: string, address: string | null) =>
 
 // ─── 🔗 貼連結收藏 ───
 
+/** 一個 http 網址、沒有別的字：走原本的連結解析 */
+const singleUrl = (text: string): string | null => {
+  const t = text.trim();
+  return /^https?:\/\/\S+$/i.test(t) ? t : null;
+};
+
+/** 一次最多勾幾個（跟 LINE 的 PASTE_MAX 一樣） */
+const PASTE_PICK_MAX = 12;
+
 export async function openLinkSave(deps: LineToolsDeps): Promise<void> {
   const { root, close } = openModal(`
-    <h3>🔗 貼連結收藏</h3>
-    <p class="adv-lt-hint">Google 地圖、IG 貼文或部落格文章的網址都可以，跟傳給 LINE bot 一樣：找到地點就放進提案中並幫你按 ❤️，美食名單上的店會標出來。</p>
-    <input type="url" id="adv-lt-url" placeholder="https://maps.app.goo.gl/…" inputmode="url" autocomplete="off" />
+    <h3>🔗 貼連結或貼文收藏</h3>
+    <p class="adv-lt-hint">貼 Google 地圖、IG、部落格的網址，或直接貼整段文字（部落格內文、IG 說明、ChatGPT 排的行程），跟傳給 LINE bot 一樣：網址找到地點就收藏；文字會拆成地點讓你勾。</p>
+    <textarea id="adv-lt-url" class="adv-lt-input" rows="4" placeholder="https://maps.app.goo.gl/… 或貼一段行程文字" autocomplete="off"></textarea>
     <div class="adv-lt-result" id="adv-lt-result"></div>
     <div class="adv-modal-actions">
       <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-lt-cancel">關閉</button>
       <button class="adv-modal-btn adv-modal-btn--primary" id="adv-lt-go">找地點</button>
     </div>
   `);
-  const input = root.querySelector('#adv-lt-url') as HTMLInputElement;
+  const input = root.querySelector('#adv-lt-url') as HTMLTextAreaElement;
   const out = root.querySelector('#adv-lt-result') as HTMLElement;
   const go = root.querySelector('#adv-lt-go') as HTMLButtonElement;
   root.querySelector('#adv-lt-cancel')?.addEventListener('click', close);
@@ -66,15 +75,9 @@ export async function openLinkSave(deps: LineToolsDeps): Promise<void> {
     }
   };
 
-  go.addEventListener('click', async () => {
-    const url = input.value.trim();
-    if (!/^https?:\/\//i.test(url)) {
-      out.innerHTML = '<p class="adv-lt-hint">請貼上 http 開頭的網址</p>';
-      return;
-    }
+  const resolveUrl = async (url: string) => {
     const auth = await deps.auth();
     if (!auth) return;
-    go.disabled = true;
     out.innerHTML = '<p class="adv-lt-hint">讀取中…</p>';
     try {
       const res = await webLink(auth.passphrase, auth.person, { action: 'resolve', url });
@@ -99,6 +102,85 @@ export async function openLinkSave(deps: LineToolsDeps): Promise<void> {
     } catch (err) {
       console.warn('連結解析失敗', err);
       out.innerHTML = '<p class="adv-lt-hint">連結暫時讀不到，等一下再試一次</p>';
+    }
+  };
+
+  const savePicked = async (names: string[], btn: HTMLButtonElement) => {
+    const auth = await deps.auth();
+    if (!auth) return;
+    btn.disabled = true;
+    btn.textContent = '收藏中…';
+    try {
+      const res = await webLink(auth.passphrase, auth.person, { action: 'paste-save', names });
+      close();
+      const first = res.saved ? `📌 收藏了 ${res.saved} 個地點${res.nameOnly ? `（${res.nameOnly} 個還沒有地址）` : ''}` : String(res.text ?? '收藏好了').split('\n')[0];
+      showToast(first);
+      await deps.refresh();
+    } catch (err) {
+      console.warn('貼文收藏失敗', err);
+      btn.disabled = false;
+      btn.textContent = '再試一次';
+      out.querySelector('.adv-lt-paste-err')?.remove();
+      btn.insertAdjacentHTML('beforebegin', '<p class="adv-lt-hint adv-lt-paste-err">沒有存成功，等一下再試一次</p>');
+    }
+  };
+
+  const resolveText = async (text: string) => {
+    const auth = await deps.auth();
+    if (!auth) return;
+    out.innerHTML = '<p class="adv-lt-hint">拆地點中…</p>';
+    try {
+      const { items } = await webLink(auth.passphrase, auth.person, { action: 'paste', text });
+      if (!items?.length) {
+        out.innerHTML = '<p class="adv-lt-hint">這段文字裡找不到地點名稱。可以一行一個地點再貼一次，或用右下角 ＋ 手動新增</p>';
+        return;
+      }
+      const tag = (it: WebPasteItem) => (it.existing ? (it.existing.status === 'done' ? '去過了' : '已在清單') : '');
+      out.innerHTML =
+        `<p class="adv-lt-hint">拆出 ${items.length} 個地點，勾要收藏的（新的會查地址、放進提案並幫你按 ❤️）：</p>` +
+        `<div class="adv-lt-checklist">${items
+          .map((it, i) => {
+            const t = tag(it);
+            const checked = it.existing?.status === 'done' ? '' : ' checked';
+            return (
+              `<label class="adv-lt-check"><input type="checkbox" data-i="${i}"${checked} />` +
+              `<span>${esc(it.name)}${t ? ` <small>（${t}）</small>` : ''}</span></label>`
+            );
+          })
+          .join('')}</div>` +
+        '<button class="adv-modal-btn adv-modal-btn--primary adv-lt-paste-save" type="button"></button>';
+      const boxes = Array.from(out.querySelectorAll<HTMLInputElement>('.adv-lt-check input'));
+      const btn = out.querySelector('.adv-lt-paste-save') as HTMLButtonElement;
+      const picked = () => boxes.filter((b) => b.checked).map((b) => items[Number(b.dataset.i)].name);
+      const sync = () => {
+        const n = picked().length;
+        btn.disabled = n === 0 || n > PASTE_PICK_MAX;
+        btn.textContent = n > PASTE_PICK_MAX ? `一次最多 ${PASTE_PICK_MAX} 個` : n ? `📌 收藏勾選的 ${n} 個` : '先勾要收藏的';
+      };
+      boxes.forEach((b) => b.addEventListener('change', sync));
+      sync();
+      btn.addEventListener('click', () => savePicked(picked(), btn));
+    } catch (err) {
+      console.warn('貼文拆地點失敗', err);
+      out.innerHTML = '<p class="adv-lt-hint">網站暫時讀不到，等一下再貼一次</p>';
+    }
+  };
+
+  go.addEventListener('click', async () => {
+    const text = input.value.trim();
+    if (!text) {
+      out.innerHTML = '<p class="adv-lt-hint">先貼上網址或一段文字</p>';
+      return;
+    }
+    if (text.length > 8000) {
+      out.innerHTML = '<p class="adv-lt-hint">文字太長了，貼行程那一段就好（8000 字以內）</p>';
+      return;
+    }
+    go.disabled = true;
+    try {
+      const url = singleUrl(text);
+      if (url) await resolveUrl(url);
+      else await resolveText(text);
     } finally {
       go.disabled = false;
     }

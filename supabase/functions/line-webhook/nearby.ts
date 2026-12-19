@@ -16,6 +16,7 @@ export interface NearPlace {
   lng: number | null;
   status: string;
   liked_by?: string[] | null;
+  reactions?: unknown;
 }
 
 export interface NearGuideStop {

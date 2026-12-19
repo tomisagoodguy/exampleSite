@@ -42,10 +42,18 @@ export const TAG_RULES: { tag: string; label: string; re: RegExp }[] = [
 
 export const TAG_LABEL: Record<string, string> = Object.fromEntries(TAG_RULES.map((r) => [r.tag, r.label]));
 
+/** Threads 帳號推薦、到官網核對過的活動（每日收集排程寫入，external_id 開頭固定是 threads-） */
+export const THREADS_LABEL = '🧵 Threads 推薦';
+export const THREADS_ID_PREFIX = 'threads-';
+export function isThreadsPick(ev: { source: string; external_id: string }): boolean {
+  return ev.source === 'curated' && ev.external_id.startsWith(THREADS_ID_PREFIX);
+}
+
 /** 排序用得到的活動欄位（LINE 的 EventRow、網頁的 EventEntry 都有） */
 export interface EventRankRow {
   id: number;
   source: string;
+  external_id: string;
   category: RealEventCategory;
   start_date: string;
   end_date: string;
@@ -200,15 +208,35 @@ export function sortEvents<T extends EventRankRow>(rows: T[], today: string, wkn
   return rows;
 }
 
+/** 推薦第一頁最多放幾場 Threads 推薦的：它們都算精選、分數高，不限制會把其他來源擠出第一頁 */
+export const THREADS_FIRST_PAGE_MAX = 3;
+
+/** 第一頁超過上限的 Threads 推薦往後挪到第二頁開頭，其他順序不變；別的活動不夠補滿時照樣放（原地調整） */
+export function capThreads<T extends EventRankRow>(rows: T[], page: number): void {
+  const head: T[] = [];
+  const held: T[] = [];
+  let threads = 0;
+  let i = 0;
+  for (; i < rows.length && head.length < page; i++) {
+    if (isThreadsPick(rows[i]) && threads >= THREADS_FIRST_PAGE_MAX) held.push(rows[i]);
+    else {
+      if (isThreadsPick(rows[i])) threads++;
+      head.push(rows[i]);
+    }
+  }
+  rows.splice(0, i, ...head, ...held);
+}
+
 /**
  * 換換口味：前 page−1 個都是學過的類型時，把後面第一個還沒學過的移到第 page 格，回傳它的 id（原地調整）。
- * 沒有任何活動反應、或活動不夠一頁時不動
+ * 沒有任何活動反應、或活動不夠一頁時不動。前面的 Threads 推薦已到上限時，不再挑 Threads 的
  */
 export function placeExplore<T extends EventRankRow>(rows: T[], taste: EventTaste, page: number): number | null {
   if (!taste.hasSignals || rows.length <= page) return null;
   const head = rows.slice(0, page - 1);
   if (head.some((ev) => isUnexplored(ev, taste))) return null;
-  const idx = rows.findIndex((ev, i) => i >= page - 1 && isUnexplored(ev, taste));
+  const threadsFull = head.filter(isThreadsPick).length >= THREADS_FIRST_PAGE_MAX;
+  const idx = rows.findIndex((ev, i) => i >= page - 1 && isUnexplored(ev, taste) && !(threadsFull && isThreadsPick(ev)));
   if (idx < 0) return null;
   const [pick] = rows.splice(idx, 1);
   rows.splice(page - 1, 0, pick);

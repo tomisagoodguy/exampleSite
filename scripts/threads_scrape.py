@@ -2,7 +2,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.45"]
 # ///
-"""抓 Threads 旅遊貼文，存進破關地圖的候選表 dating_map_threads_posts，給每週去哪玩排程當點子來源。
+"""抓 Threads 旅遊、美食或活動貼文，存進破關地圖的候選表 dating_map_threads_posts。
+
+旅遊給每日收集懶人包當點子來源；美食給「🥂 吃大餐」找店，店名要人核對過才會放進精選店；
+活動給「🎪 活動」找最近台北有什麼好玩的，每日收集排程核對過日期場地才寫入。
 
 不用登入：用 Playwright 開公開頁面，從頁面內嵌的 JSON（script[type=application/json][data-sjs]）
 取出貼文。做法搬自 Kang-Core 的 services/threads-scraper（scrape_search／scrape_profile／scrape_thread）。
@@ -10,11 +13,12 @@
 用法：
     uv run scripts/threads_scrape.py --dry-run            # 只抓不寫，印出會寫入的貼文
     uv run scripts/threads_scrape.py --dry-run --out posts.json
+    uv run scripts/threads_scrape.py --topic food         # 美食（預設 travel，活動是 events）
     uv run scripts/threads_scrape.py                      # 抓完寫進 Supabase（要 DATING_MAP_PASSPHRASE）
 
 第一次在本機跑要先裝瀏覽器：uv run --with playwright playwright install chromium
 
-抓什麼看 scripts/threads_sources.json：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
+抓什麼看 scripts/threads_sources.json（旅遊）、threads_sources_food.json（美食）與 threads_sources_events.json（活動）：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
 量刻意開小（Meta 條款不允許自動抓取，量大容易被擋）：每次最多 6 個關鍵字、5 個帳號、
 每頁只捲 1 次，頁與頁之間隨機等 15–30 秒；讚數最高的幾篇另外打開貼文頁，
 把作者自己接在後面的串文補進 thread_text（很多行程是一篇拆成好幾則）。
@@ -39,7 +43,14 @@ from typing import Any, Iterable, Iterator
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).resolve().parent / "threads_sources.json"
+CONFIGS = {
+    "travel": CONFIG,
+    "food": CONFIG.with_name("threads_sources_food.json"),
+    "events": CONFIG.with_name("threads_sources_events.json"),
+}
 BASE = "https://www.threads.com"
+# 開頁面用 .net（會轉址到 .com），與抓得到的 Kang-Core threads-scraper 一致；存進資料庫的網址仍用 BASE
+FETCH_BASE = "https://www.threads.net"
 
 # 與 layouts/adventure-map/list.html 相同的 publishable key，設計上可公開
 SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
@@ -84,11 +95,11 @@ def post_url(username: str, code: str) -> str:
 
 
 def search_url(keyword: str) -> str:
-    return f"{BASE}/search?" + urllib.parse.urlencode({"q": keyword, "serp_type": "default"})
+    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type=default"
 
 
 def profile_url(account: str) -> str:
-    return f"{BASE}/@{account.lstrip('@')}"
+    return f"{FETCH_BASE}/@{account.lstrip('@')}"
 
 
 def parse_post(item: dict) -> dict | None:
@@ -160,8 +171,30 @@ def author_continuation(thread: list[dict], main: dict) -> str:
     return "\n\n".join(parts)[:MAX_TEXT]
 
 
+def related_texts(threads: list[list[dict]], main: dict) -> str:
+    """貼文頁上別人的貼文，讚多的在前，一則一行；只留文字，不存帳號。
+
+    沒登入時這一區多半是 Threads 配的相關貼文，不是底下的留言，所以不能當成對主文的回覆。
+    """
+    others = {
+        p["post_id"]: p
+        for thread in threads
+        for p in thread
+        if p["post_id"] != main["post_id"] and p["username"] != main["username"] and p["text"]
+    }
+    ranked = sorted(others.values(), key=lambda p: p["like_count"], reverse=True)
+    return "\n".join(f"【相關貼文】{' '.join(p['text'].split())}" for p in ranked)[:MAX_TEXT]
+
+
+def expand_targets(posts: list[dict], cfg: dict) -> list[dict]:
+    """要另外打開的貼文：預設讚最多的幾篇，expand_by=replies 時挑留言最多的。"""
+    by_replies = cfg.get("expand_by") == "replies"
+    ranked = sorted(posts, key=lambda p: p["reply_count"], reverse=True) if by_replies else posts
+    return ranked[: cfg.get("expand_top", 0)]
+
+
 def is_candidate(post: dict, cfg: dict, now: datetime, must_match: list[str] | None = None) -> bool:
-    """夠長、夠新、有一點讚；追蹤帳號的貼文另外要提到旅遊相關的字。"""
+    """夠長、夠新、有一點讚；有給 must_match（設定檔的 account／search_must_match）時另外要提到其中一個字。"""
     text = post.get("text") or ""
     if len(text) < cfg["min_text_length"]:
         return False
@@ -215,17 +248,27 @@ def load_config(path: Path = CONFIG) -> dict:
 
 def read_datasets(page: Any, url: str, scrolls: int) -> list[str]:
     """打開頁面、捲幾次，回傳所有內嵌 JSON 的文字。逾時照樣解析已經載入的部分。"""
+    status: int | None = None
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        response = page.goto(url, wait_until="networkidle", timeout=30000)
+        status = response.status if response else None
+    except Exception as e:  # noqa: BLE001 - networkidle 常逾時，頁面多半已可解析
+        print(f"  ⚠ 開頁逾時，照樣解析：{type(e).__name__}")
+    try:
         page.wait_for_selector("[data-pressable-container=true]", timeout=15000)
         for _ in range(scrolls):
             page.mouse.wheel(0, 4000)
             page.wait_for_timeout(2500)
-    except Exception as e:  # noqa: BLE001 - Playwright 逾時類型多，一律照樣解析
-        print(f"  ⚠ 載入不完整，照樣解析：{type(e).__name__}")
-    return page.eval_on_selector_all(
-        'script[type="application/json"][data-sjs]', "els => els.map(e => e.textContent || '')"
-    )
+        return page.eval_on_selector_all(
+            'script[type="application/json"][data-sjs]', "els => els.map(e => e.textContent || '')"
+        )
+    except Exception as e:  # noqa: BLE001 - 留下狀態碼與落點，才分得出限流、要求登入或改版
+        print(f"  ⚠ 沒等到貼文：{type(e).__name__}，HTTP {status}，停在 {page.url.split('?')[0]}")
+        try:
+            print(f"  頁面文字：{' / '.join(page.inner_text('body').split())[:200]}")
+        except Exception as e2:  # noqa: BLE001 - 只是除錯資訊
+            print(f"  讀不到頁面文字：{type(e2).__name__}")
+        return []
 
 
 def pause(cfg: dict) -> None:
@@ -246,7 +289,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=headless)
         context = browser.new_context(
-            viewport={"width": 1440, "height": 1000}, user_agent=USER_AGENT, locale="zh-TW"
+            viewport={"width": 1440, "height": 1000}, user_agent=USER_AGENT
         )
         page = context.new_page()
         for i, (kind, query, url) in enumerate(targets):
@@ -259,28 +302,32 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
                 empty += 1
                 print("  ⚠ 沒解析到貼文（可能被要求登入或頁面改版）")
                 continue
-            must = cfg.get("account_must_match") if kind == "account" else None
+            must = cfg.get("account_must_match" if kind == "account" else "search_must_match")
             kept = 0
             for thread in threads:
                 main = thread[0]
                 if kind == "account" and main["username"].lower() != query.lower():
                     continue
                 if is_candidate(main, cfg, now, must):
-                    found.append({**main, "found_by": kind, "query": query, "thread_text": author_continuation(thread, main)})
+                    found.append({**main, "found_by": kind, "query": cfg.get("query_prefix", "") + query, "thread_text": author_continuation(thread, main)})
                     kept += 1
             print(f"  ✓ {sum(len(t) for t in threads)} 則，留 {kept} 篇")
 
         selected = select_posts(found, cfg["max_posts"])
-        for post in selected[: cfg.get("expand_top", 0)]:
-            if post["thread_text"]:
+        for post in expand_targets(selected, cfg):
+            if post["thread_text"] and not cfg.get("with_related"):
                 continue
             pause(cfg)
             print(f"📖 展開串文 {post['url']}")
             pages += 1
-            for thread in posts_from_datasets(read_datasets(page, post["url"], 0)):
+            threads = posts_from_datasets(read_datasets(page, post["url"], 0))
+            for thread in threads:
                 if thread and thread[0]["post_id"] == post["post_id"]:
-                    post["thread_text"] = author_continuation(thread, thread[0])
+                    post["thread_text"] = author_continuation(thread, thread[0]) or post["thread_text"]
                     break
+            if cfg.get("with_related"):
+                parts = [post["thread_text"], related_texts(threads, post)]
+                post["thread_text"] = "\n\n".join(p for p in parts if p)[:MAX_TEXT]
         browser.close()
     return selected, pages, empty
 
@@ -316,11 +363,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="只抓不寫入資料庫")
     ap.add_argument("--out", type=Path, help="把結果另存成 JSON")
-    ap.add_argument("--config", type=Path, default=CONFIG)
+    ap.add_argument("--topic", choices=sorted(CONFIGS), default="travel", help="抓旅遊、美食還是活動")
+    ap.add_argument("--config", type=Path, help="改用別的設定檔（蓋過 --topic）")
     ap.add_argument("--headed", action="store_true", help="顯示瀏覽器視窗（除錯用）")
     args = ap.parse_args()
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config or CONFIGS[args.topic])
     passphrase = None
     if not args.dry_run:
         passphrase = load_passphrase()
@@ -333,6 +381,10 @@ def main() -> int:
     print(f"\n共 {len(rows)} 篇候選（開了 {pages} 頁，{empty} 頁沒解析到貼文）")
     for r in rows[:10]:
         print(f"  ❤️ {r['like_count']:>5}  @{r['username']}  {r['text'][:40].replace(chr(10), ' ')}")
+    if args.dry_run:
+        for r in rows:
+            print(f"\n── @{r['username']} {r['published_at'][:10]} 圖 {r['image_count']} 張 {r['url']}")
+            print(f"{r['text'][:600]}\n[串文] {r['thread_text'][:600]}")
     if args.out:
         args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"💾 {args.out}")

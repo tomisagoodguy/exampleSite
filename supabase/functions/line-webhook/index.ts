@@ -19,8 +19,8 @@ import {
   type FoodKind,
   type PriceTier,
 } from './food.ts';
-import { LISTS, MEALS, type ListKey, type Meal } from './foodrules.ts';
-import { DETECTIVE_PERSON, ORIGIN, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
+import { MEALS, listInfo, type ListPick, type Meal } from './foodrules.ts';
+import { DETECTIVE_PERSON, ORIGIN, fetchGuide, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
 import { checkRain, decodeKeep, decodeSwap, encodeSwap, decodeUndo, encodeUndo, fetchAreaForecast, keepPlan, needsPlanB, rainRecipients, recordSwap, swapToPlanB, undoSwap, type RainCheck } from './rain.ts';
@@ -35,28 +35,39 @@ import { isOutingStep, isWeeklyPicks, logOuting, outingMessage, weatherTag, week
 import { EVENT_REACT_RE, eventReply, isEventStep, reactToEvent, syncEvents, weeklyEventsMessage, type EventStep } from './events.ts';
 import { transitReport } from './tdx.ts';
 import { finishReminder, parseReminder, runReminder, sendMorning, type ReminderStep } from './remind.ts';
-import { isWishStep, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
+import { isWishStep, runReaction, runWish, wishList, type WishReply, type WishStep } from './wish.ts';
+import { isReactionStep, type ReactionStep } from './reactions.ts';
+import { extractPlaceNames, isPasteStep, looksLikePastedPost, pasteData, pastePrefix, PASTE_MAX, type PasteStep } from './pasteparse.ts';
+import { pasteListText, pasteSavedText, resolvePaste, savePasted } from './paste.ts';
 import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
+import { feastReact, feastReply, isFeastReactStep, isFeastStep, NO_DATE, type FeastReactStep, type FeastStep } from './feast.ts';
+import { fetchMealStops } from './mealdb.ts';
 import { webFoodReply, webFoodStep } from './webfood.ts';
 import { answerDuel, isDuelData, startDuel, tasteReport, type DetectiveReply } from './detective.ts';
 import { planDay, planRoute } from './dayplan.ts';
 import { dayPlanMessage, routeText } from './dayplan-cards.ts';
 import { checkupReply } from './checkup.ts';
+import { TRIP_USAGE, planTripReply, tripCommand, type TripRequest } from './tripplan.ts';
+import { feedbackView } from './feedback.ts';
+import { feedbackHistoryText } from './feedback-core.ts';
 import { offlineReply, tripNextReply } from './offline.ts';
 import { parseRecall, recallPlace, recallYearAgo } from './recall.ts';
 import { travelNews } from './travelnews.ts';
-import { extractLinks, type LinkCandidate } from './linkparse.ts';
+import { extractLinks, hasLink, type LinkCandidate } from './linkparse.ts';
 import { isLinkPick, optionLabel, pickData, pickToCandidate, resolveLink, saveCandidate, withBadges, type Resolved } from './linkshare.ts';
 import { nearbyText } from './nearby.ts';
 import { nearbyFor } from './nearby-db.ts';
 import { GROUP_HELP, GROUP_ID_RE, boundGroup, groupStatusText, setGroup } from './group.ts';
 import { MENU_NAME, MENU_PREFIX, cleanLiffId, imageUrl, richMenuBody } from './richmenu.ts';
-import { balanceThrough, expensesIn, spendByCategory, sumAmount } from './ledger-rules.ts';
+import { balanceThrough, expensesIn, monthlyBudgetFrom, spendByCategory, sumAmount } from './ledger-rules.ts';
+import { afterSaveLines, budgetLines, drinkLine } from './ledger-line.ts';
 import { toWebReply } from './webview.ts';
 import { alertsOn, fetchCwaWarnings, splitArea } from './cwa.ts';
+import { MENU_TEXT, UNKNOWN_TEXT, WEB_ASK_TYPES, fillByKey, fillText, isFillStep } from './menu.ts';
+import { menuMessage } from './menu-cards.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -90,15 +101,19 @@ interface QuickReplyItem {
 /** 這則訊息從哪來：group 是兩人群組的 ID（私訊為 null）；群組裡只回確定有東西的，不打擾聊天 */
 interface Ctx {
   group: string | null;
+  /** 一對一私訊（或網頁小幫手）；群組、多人聊天室是 false，看不懂的話不出聲 */
+  direct: boolean;
 }
 
-const DIRECT: Ctx = { group: null };
+const DIRECT: Ctx = { group: null, direct: true };
 
 interface Category {
   key: string;
   label: string;
   emoji: string;
   hidden: boolean;
+  /** 分類每月上限（網頁「⚙️ 分類」設的）；null＝不設 */
+  monthly_budget: number | null;
 }
 
 /** 草稿放在 postback 裡來回傳：s 步驟、m 原訊息 id、w 記帳的人、a 金額、n 備註、d 日期、c 分類、p 付款方式 */
@@ -124,6 +139,8 @@ interface LedgerRow {
   checked: boolean;
   spent_on: string;
   category: string | null;
+  /** 🧋 寶寶的飲料標記（網頁和 LINE 同一個欄位） */
+  is_drink: boolean;
 }
 
 interface UndoResult {
@@ -216,14 +233,17 @@ const IDEA_BUTTONS: QuickReplyItem[] = [
 /** 去哪玩的卡片底下也放一顆，挑行程時順手看清單 */
 const WISH_LIST_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📝 想做清單', text: '想做清單' } };
 
-/** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
+/** 每則回覆都放，不用記關鍵字 */
+const MENU_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📋 全部功能', text: MENU_TEXT } };
+
+/** 每則回覆都附表單與全部功能按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
 function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyItem[] {
   if (items.length >= QUICK_REPLY_MAX) return items;
   const liffId = Deno.env.get('LINE_LIFF_ID');
   const form: QuickReplyItem[] = liffId
     ? [{ type: 'action', action: { type: 'uri', label: '📝 記一筆', uri: `https://liff.line.me/${liffId}` } }]
     : [];
-  return [...items, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)];
+  return [...items, MENU_BUTTON, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)].slice(0, QUICK_REPLY_MAX);
 }
 
 /** /web-ask 進行中的回覆收集處；key 是 web: 開頭的假 replyToken */
@@ -261,7 +281,7 @@ async function replyMessage(replyToken: string, message: Message, items?: QuickR
   if (message.type === 'flex') await reply(replyToken, FAILURE_TEXT);
 }
 
-function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep): QuickReplyItem {
+function button(label: string, data: Postback | ReminderStep | OutingStep | EventStep | WishStep | ReactionStep | PasteStep | FeastStep | FeastReactStep): QuickReplyItem {
   const chars = Array.from(label);
   const short = chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : label;
   return {
@@ -300,7 +320,7 @@ async function retryOnTimeout<T extends { error: { code?: string } | null }>(run
 
 async function fetchCategories(db: SupabaseClient): Promise<Category[]> {
   const { data, error } = await retryOnTimeout(() =>
-    db.from('dating_map_ledger_categories').select('key,label,emoji,hidden').order('sort_order')
+    db.from('dating_map_ledger_categories').select('key,label,emoji,hidden,monthly_budget').order('sort_order')
   );
   if (error) throw error;
   // 密碼不對時 RLS 回空陣列而不是錯誤，這裡不擋會變成沒有分類的空選單
@@ -315,13 +335,25 @@ async function fetchLedger(db: SupabaseClient): Promise<LedgerRow[]> {
     const { data, error } = await retryOnTimeout(() =>
       db
         .from('dating_map_ledger')
-        .select('kind,amount,method,checked,spent_on,category')
+        .select('kind,amount,method,checked,spent_on,category,is_drink')
         .order('id')
         .range(from, from + PAGE - 1)
     );
     if (error) throw error;
     rows.push(...((data ?? []) as LedgerRow[]));
     if (!data || data.length < PAGE) return rows;
+  }
+}
+
+/** 每月總預算（dating_map_settings.ledger_monthly_budget）；讀不到沿用和網頁一樣的備援值 */
+async function fetchMonthlyBudget(db: SupabaseClient): Promise<number | null> {
+  try {
+    const { data, error } = await db.from('dating_map_settings').select('key,value').eq('key', 'ledger_monthly_budget');
+    if (error) throw error;
+    return monthlyBudgetFrom((data ?? []) as { key: string; value: unknown }[]);
+  } catch (err) {
+    console.error('[line-webhook] 每月總預算讀取失敗', err instanceof Error ? err.message : 'unknown');
+    return monthlyBudgetFrom([]);
   }
 }
 
@@ -392,7 +424,17 @@ async function saveExpense(db: SupabaseClient, replyToken: string, step: Complet
     await reply(replyToken, '這筆已經記過了');
     return;
   }
-  await reply(replyToken, summary, [button('↩️ 復原', { s: 'undo', w: step.w, m: step.m })]);
+  // 預算用到 9 成以上、或這筆是飲料，就在同一則回覆多一兩行（和網頁同一份規則；讀不到就只回原本那行）
+  let extra: string[] = [];
+  try {
+    const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
+    // 打字記帳沒帶飲料勾選時，RPC 依分類判斷（咖啡甜點＝飲料），這裡用同一條
+    const drink = step.drink ?? step.c === 'cafe';
+    extra = afterSaveLines(rows, categories, monthlyBudget, todayInTaipei(), { category: step.c, drink, spentOn: step.d });
+  } catch (err) {
+    console.error('[line-webhook] 記帳後預算讀取失敗', err instanceof Error ? err.message : 'unknown');
+  }
+  await reply(replyToken, [summary, ...extra].join('\n'), [button('↩️ 復原', { s: 'undo', w: step.w, m: step.m })]);
 }
 
 /** 文字 復原 刪最新一筆；按鈕帶 messageId，只刪它顯示的那筆，連點才不會多刪前一筆 */
@@ -430,15 +472,21 @@ function monthSummary(rows: LedgerRow[], categories: Category[], today: string):
   return [`📅 ${Number(month.slice(5))} 月花了 ${money(total)}`, ...lines].join('\n');
 }
 
+/** 本月小計後面接 🎯 預算和 🧋 寶寶的飲料（和網頁 💰 公帳回顧同一份算法） */
+function monthDetail(rows: LedgerRow[], categories: Category[], monthlyBudget: number | null, today: string): string {
+  const budget = budgetLines(rows, categories, monthlyBudget, today);
+  return [monthSummary(rows, categories, today), ...(budget.length ? ['', ...budget] : []), '', drinkLine(rows, today)].join('\n');
+}
+
 async function replyBalance(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
-  const [rows, categories] = await Promise.all([fetchLedger(db), fetchCategories(db)]);
+  const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
   const balance = balanceThrough(rows, today);
-  await reply(replyToken, `🐷 公帳餘額 ${money(balance)}\n\n${monthSummary(rows, categories, today)}`);
+  await reply(replyToken, `🐷 公帳餘額 ${money(balance)}\n\n${monthDetail(rows, categories, monthlyBudget, today)}`);
 }
 
 async function replyMonth(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
-  const [rows, categories] = await Promise.all([fetchLedger(db), fetchCategories(db)]);
-  await reply(replyToken, monthSummary(rows, categories, today));
+  const [rows, categories, monthlyBudget] = await Promise.all([fetchLedger(db), fetchCategories(db), fetchMonthlyBudget(db)]);
+  await reply(replyToken, monthDetail(rows, categories, monthlyBudget, today));
 }
 
 /** 點「找吃的」時請使用者分享 LINE 當下定位；30 分鐘內有定位則順便提供沿用選項 */
@@ -473,6 +521,16 @@ async function foodListsText(
   return given || recent ? text : text + noLocationHint;
 }
 
+/** 🥂 吃大餐：選類型就列全部（預設平常日、不限預算），日子和預算在下面的按鈕換 */
+async function replyFeast(db: SupabaseClient, replyToken: string, actor: string, step: FeastStep): Promise<void> {
+  // 30 分鐘內分享過定位就從那裡算距離，否則士林站
+  const recent = step.k ? await getSavedLocation(db, actor) : null;
+  const origin = recent ? { lat: recent.lat, lng: recent.lng, label: recent.label === '目前位置' ? '你' : recent.label } : undefined;
+  const res = await feastReply(db, step, todayInTaipei(), origin);
+  const last = res.messages[res.messages.length - 1];
+  await replyMessage(replyToken, last, res.buttons.map((b) => button(b.label, b.data)), res.messages.slice(0, -1));
+}
+
 async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: string, meal?: Meal): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   const mealWord = meal ? MEALS[meal].short : '吃的';
@@ -498,7 +556,7 @@ async function askFoodLocation(db: SupabaseClient, replyToken: string, actor: st
 }
 
 /** 直接點名單（「米其林」「500碗」）：有近期定位直接找附近有開的名單店，否則記下名單並問定位 */
-async function handleFoodList(db: SupabaseClient, replyToken: string, actor: string, list: ListKey): Promise<void> {
+async function handleFoodList(db: SupabaseClient, replyToken: string, actor: string, list: ListPick): Promise<void> {
   const recent = await getSavedLocation(db, actor);
   if (recent) {
     const message = await outingMessage(db, foodAt('cafe', [recent.lat, recent.lng], recent.label, undefined, undefined, list));
@@ -508,7 +566,7 @@ async function handleFoodList(db: SupabaseClient, replyToken: string, actor: str
   await setPendingFood(db, actor, { mode: 'list', list });
   await reply(
     replyToken,
-    `📍 要找哪裡附近的「${LISTS[list].short}」？\n點下面分享目前位置，只列現在有開的店`,
+    `📍 要找哪裡附近的「${listInfo(list).short}」？\n點下面分享目前位置，只列現在有開的店`,
     [locationButton('📍 分享目前位置'), button('🏠 士林站附近', foodNearHome('cafe', 1, undefined, list))]
   );
 }
@@ -735,6 +793,30 @@ async function onLink(db: SupabaseClient, replyToken: string, actor: string, tex
   return true;
 }
 
+/** 一個地點的 📌 按鈕：按了存這個，剩下的下一輪再給按鈕 */
+function pasteButtons(names: string[]): QuickReplyItem[] {
+  if (!names.length) return [];
+  const all = names.length > 1 ? [button(`✅ 全部收藏 ${names.length} 個`, pasteData(names))] : [];
+  return [...all, ...names.slice(0, PASTE_MAX).map((n) => button(`📌 ${n}`, pasteData([n], names.filter((x) => x !== n))))];
+}
+
+async function onPaste(db: SupabaseClient, replyToken: string, body: string): Promise<void> {
+  const names = extractPlaceNames(body);
+  if (!names.length) {
+    await reply(replyToken, '📋 沒拆出地點名稱\n把部落格、IG 或 ChatGPT 排的行程整段貼在「拆行程」後面，一行一個地點最好認');
+    return;
+  }
+  try {
+    const items = await resolvePaste(db, names);
+    // 去過的不給按鈕
+    const open = items.filter((it) => it.existing?.status !== 'done').map((it) => it.name);
+    await reply(replyToken, pasteListText(items), pasteButtons(open));
+  } catch (err) {
+    console.error('[line-webhook] 拆行程失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '📋 網站暫時讀不到，等一下再貼一次');
+  }
+}
+
 async function onGroupCommand(db: SupabaseClient, replyToken: string, actor: string, type: string, ctx: Ctx): Promise<void> {
   try {
     if (type === 'group_status') {
@@ -953,6 +1035,41 @@ async function replyReadOnly(replyToken: string, label: string, run: () => Promi
   }
 }
 
+/** 「回饋」：還有沒答的就回週一那張回饋卡（同一組按鈕），都答完了列最近的回饋；只讀、只回覆 */
+async function replyFeedback(db: SupabaseClient, replyToken: string, actor: string, today: string): Promise<void> {
+  try {
+    const { pending, history } = await feedbackView(db, actor, today);
+    if (pending.length) await replyMessage(replyToken, feedbackAskMessage(pending));
+    else await reply(replyToken, feedbackHistoryText(history), [messageButton('🎯 推薦準不準', '推薦準不準')]);
+  } catch (err) {
+    console.error('[line-webhook] 回饋讀取失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '回饋暫時讀不到，等一下再傳一次「回饋」');
+  }
+}
+
+const TRIP_DAY_BUTTONS = [2, 3, 4, 5].map((n) => messageButton(`🧳 ${n} 天`, `連假 ${n}天`));
+
+/**
+ * 「連假 3天」：🧳 長假規劃器（和網頁同一份 tripplan-core.ts），只讀。
+ * 按鈕：每天的懶人包詳細、下一個方案、換天數；不主動推播
+ */
+async function replyTripPlan(db: SupabaseClient, replyToken: string, req: TripRequest, today: string): Promise<void> {
+  try {
+    const { reply: r } = await planTripReply(db, req, today);
+    const items: QuickReplyItem[] = [];
+    r.option?.days.forEach((d, i) => items.push(button(`📖 Day${i + 1} ${d.info.guide.title}`, { s: 'info', g: d.info.guide.id })));
+    if (r.total > 1) {
+      const next = r.pick % r.total + 1;
+      items.push(messageButton(`➡️ 換方案 ${next}`, tripCommand(req, next)));
+    }
+    items.push(...TRIP_DAY_BUTTONS.filter((b) => b.action.type === 'message' && b.action.text !== `連假 ${req.days}天`));
+    await reply(replyToken, r.text, items.slice(0, 13));
+  } catch (err) {
+    console.error('[line-webhook] 長假規劃失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '長假規劃暫時讀不到，等一下再傳一次');
+  }
+}
+
 /** 「點亮」：只讀資料算進度與下一塊拼圖；讀失敗回一句話，不讓 bot 沒反應 */
 async function replyLightUp(db: SupabaseClient, replyToken: string, today: string): Promise<void> {
   try {
@@ -982,9 +1099,30 @@ async function onText(
 ): Promise<void> {
   const today = todayInTaipei();
   const db = dbFor(actor);
+  // 📋 貼文字變行程：「拆行程 ＋整段文字」任何地方都拆；私訊裡貼一整篇行程（拆得出好幾個地點）也自動拆
+  const explicitPaste = pastePrefix(text);
+  if (explicitPaste !== null) {
+    await onPaste(db, replyToken, explicitPaste);
+    return;
+  }
+  const autoPaste = !ctx.group && looksLikePastedPost(text);
+  // 貼文裡夾著連結、但拆得出 3 個以上地點：照貼文拆，不只收連結那一個
+  if (autoPaste && hasLink(text) && extractPlaceNames(text).length >= 3) {
+    await onPaste(db, replyToken, text);
+    return;
+  }
   if (await onLink(db, replyToken, actor, text, ctx)) return;
   const parsed = parseText(text, today);
-  if (!parsed) return;
+  if (!parsed) {
+    if (autoPaste) await onPaste(db, replyToken, text);
+    else if (ctx.direct) await reply(replyToken, UNKNOWN_TEXT);
+    return;
+  }
+
+  if (parsed.type === 'menu') {
+    const owner = reminderKey(actor, ctx.direct ? 'user' : 'group') !== null;
+    await replyMessage(replyToken, menuMessage({ liffId: cleanLiffId(Deno.env.get('LINE_LIFF_ID')), owner }));
+  }
 
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
@@ -992,6 +1130,9 @@ async function onText(
   if (parsed.type === 'route') await reply(replyToken, routeText(await planRoute(db, parsed.names, actor, today)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
   if (parsed.type === 'light_up') await replyLightUp(db, replyToken, today);
+  if (parsed.type === 'feedback') await replyFeedback(db, replyToken, actor, today);
+  if (parsed.type === 'trip_help') await reply(replyToken, TRIP_USAGE, TRIP_DAY_BUTTONS);
+  if (parsed.type === 'trip_plan') await replyTripPlan(db, replyToken, parsed.req, today);
   if (parsed.type === 'explore') await replyExplore(db, replyToken, today);
   if (parsed.type === 'rain_check') await replyRainCheck(db, replyToken);
   if (parsed.type === 'night_check') await replyNightCheck(db, replyToken, actor);
@@ -1023,12 +1164,16 @@ async function onText(
   if (parsed.type === 'wish') {
     await replyWish(replyToken, await runWish(db, passphrase(), actor, { s: 'wish', a: parsed.a, q: parsed.q }, today));
   }
+  if (parsed.type === 'react') {
+    await replyWish(replyToken, await runReaction(db, passphrase(), actor, { r: parsed.r, q: parsed.q }, Object.values(loadUsers())));
+  }
   if (parsed.type === 'events') {
     const res = await eventReply(db, parsed.step);
     await replyMessage(replyToken, res.message, res.buttons.map((b) => button(b.label, b.data)));
   }
   if (parsed.type === 'transit') await replyTransit(db, replyToken, actor);
   if (parsed.type === 'food_lists') await replyFoodLists(db, replyToken, actor);
+  if (parsed.type === 'feast') await replyFeast(db, replyToken, actor, { s: 'ft', o: NO_DATE });
   if (parsed.type === 'food_ask') await askFoodLocation(db, replyToken, actor, parsed.meal);
   if (parsed.type === 'food_list') await handleFoodList(db, replyToken, actor, parsed.list);
   if (parsed.type === 'food_kind') await handleFoodKind(db, replyToken, actor, parsed.kind, parsed.price);
@@ -1050,6 +1195,35 @@ async function onText(
   if (parsed.type === 'group_bind' || parsed.type === 'group_unbind' || parsed.type === 'group_status') {
     await onGroupCommand(db, replyToken, actor, parsed.type, ctx);
   }
+}
+
+const RECALL_BUTTONS = 8;
+
+/** 選單裡要補內容的那幾顆：手機會同時打開鍵盤，這裡回範例與不用打字的選項；回憶列最近去過的地方 */
+async function replyFill(db: SupabaseClient, replyToken: string, key: string): Promise<void> {
+  const item = fillByKey(key);
+  if (!item?.fill) {
+    await reply(replyToken, UNKNOWN_TEXT);
+    return;
+  }
+  const texts = [...(item.fill.ready ?? [])];
+  if (key === 'recall') {
+    const { data, error } = await db
+      .from('dating_map_places')
+      .select('name')
+      .eq('status', 'done')
+      .not('visit_date', 'is', null)
+      .order('visit_date', { ascending: false })
+      .limit(RECALL_BUTTONS);
+    if (error) console.error('[line-webhook] 讀去過的地點失敗', error.message);
+    const names = ((data ?? []) as { name: string }[]).map((p) => p.name).filter((n) => parseRecall(`回憶 ${n}`));
+    texts.unshift(...[...new Set(names)].map((n) => `回憶 ${n}`));
+  }
+  const items = texts.map((t) => {
+    const chars = Array.from(t);
+    return messageButton(chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : t, t);
+  });
+  await reply(replyToken, fillText(item), items);
 }
 
 function isExpenseStep(data: Postback): data is ExpenseStep {
@@ -1109,6 +1283,10 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     return;
   }
   const parsedData: unknown = JSON.parse(raw);
+  if (isFillStep(parsedData)) {
+    await replyFill(dbFor(actor), replyToken, parsedData.k);
+    return;
+  }
   if (isLinkPick(parsedData)) {
     const db = dbFor(actor);
     const [c] = await withBadges(db, [pickToCandidate(parsedData)]);
@@ -1116,9 +1294,23 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     await reply(replyToken, saved.text, [WISH_LIST_BUTTON]);
     return;
   }
-  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep;
+  const data = parsedData as Postback | OutingStep | EventStep | WishStep | PickStep | ReactionStep | PasteStep;
   if (isPickStep(data)) {
     await replyMessage(replyToken, pickMessage(data.o, data.x), [messageButton('🎲 附近隨便吃', '隨便吃')]);
+    return;
+  }
+  if (isPasteStep(data)) {
+    const res = await savePasted(dbFor(actor), passphrase(), actor, data.n, 'LINE');
+    await reply(replyToken, pasteSavedText(res), [...pasteButtons(data.r ?? []).slice(0, 12), WISH_LIST_BUTTON]);
+    return;
+  }
+  if (isReactionStep(data)) {
+    try {
+      await replyWish(replyToken, await runReaction(dbFor(actor), passphrase(), actor, data, Object.values(loadUsers())));
+    } catch (err) {
+      console.error('[line-webhook] 投表情失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
     return;
   }
   if (isWishStep(data)) {
@@ -1126,6 +1318,20 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     // 打完卡（包括旅途中「🏁 到了」）順手給「下一站」，出遊中不用再打字
     const tail = data.a === 'done' ? [messageButton('🎒 下一站', '下一站')] : [];
     await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), ...tail]);
+    return;
+  }
+  if (isFeastReactStep(parsedData)) {
+    try {
+      const res = await feastReact(dbFor(actor), passphrase(), actor, parsedData);
+      await reply(replyToken, res.text, [...res.buttons.map((b) => button(b.label, b.data)), button('🥂 再看大餐', { s: 'ft', o: NO_DATE, k: 'all' })]);
+    } catch (err) {
+      console.error('[line-webhook] 記大餐回饋失敗', err instanceof Error ? err.message : JSON.stringify(err));
+      await reply(replyToken, '沒記到，等一下再按一次');
+    }
+    return;
+  }
+  if (isFeastStep(parsedData)) {
+    await replyFeast(dbFor(actor), replyToken, actor, parsedData);
     return;
   }
   if (isEventStep(data)) {
@@ -1138,7 +1344,19 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     const isFood = data.s === 'eat' || data.s === 'food' || data.s === 'price' || data.s === 'blind' || data.s === 'lists';
     if (isFood && data.clr === 1) await setPendingFood(db, actor, null);
     const message = await outingMessage(db, data, actor);
-    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [WISH_LIST_BUTTON]);
+    if (data.s === 'share' && message.type === 'text' && message.text.startsWith('🗺️')) {
+      // 說明另外一則，下面那則只有路線，長按轉傳給朋友就是乾淨的
+      const hint: Message = {
+        type: 'text',
+        text: message.text.includes('🔗')
+          ? '👇 長按下面那則 →「分享」就能傳給朋友。連結只看得到這條路線（住宿那站不列），看不到帳本、收藏和投票'
+          : '👇 長按下面那則 →「分享」就能傳給朋友（分享連結暫時開不了，先傳文字）',
+      };
+      await replyMessage(replyToken, message, [button('🔒 關掉分享連結', { s: 'unshare', g: data.g }), WISH_LIST_BUTTON], [hint]);
+      return;
+    }
+    const shareItems = data.s === 'info' || data.s === 'story' ? [button('📤 傳給朋友', { s: 'share', g: data.g })] : [];
+    await replyMessage(replyToken, message, isFood ? [locationButton('📍 換個位置'), messageButton('🤝 找兩人中間', '約中間')] : [...shareItems, WISH_LIST_BUTTON]);
     if (data.s === 'like' || data.s === 'save') await notifyMatches(db, actor, data.g);
     return;
   }
@@ -1214,7 +1432,7 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   }
   const userId = event.source?.userId;
   if (!replyToken || !userId) return;
-  const ctx: Ctx = { group: groupId };
+  const ctx: Ctx = { group: groupId, direct: event.source?.type === 'user' };
 
   const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text?.trim() : undefined;
 
@@ -2230,6 +2448,23 @@ async function webAuth(req: Request): Promise<{ actor: string; body: Record<stri
   }
 }
 
+/** 網頁展開懶人包時的吃飯站：跟 LINE 卡片同一套，但只用快取的營業時間，不花 Google 額度。body { guide } */
+async function handleWebMeal(req: Request): Promise<Response> {
+  const auth = await webAuth(req);
+  if (auth instanceof Response) return auth;
+  const guideId = Number(auth.body.guide);
+  if (!Number.isInteger(guideId) || guideId <= 0) return webResponse({ error: 'invalid' }, 400);
+  try {
+    const db = dbFor(auth.actor);
+    const guide = await fetchGuide(db, guideId);
+    const now = new Date();
+    return webResponse({ meals: guide ? await fetchMealStops(db, guide, weekendDates(now)[0], { lookups: 0, now }) : [] });
+  } catch (err) {
+    console.error('[line-webhook] 網頁吃飯站失敗', err instanceof Error ? err.message : 'unknown');
+    return webResponse({ error: 'failed' }, 500);
+  }
+}
+
 async function handleWebMatch(req: Request): Promise<Response> {
   const auth = await webAuth(req);
   if (auth instanceof Response) return auth;
@@ -2321,14 +2556,6 @@ async function handleWebText(req: Request): Promise<Response> {
   }
 }
 
-/**
- * 網頁「🤖 小幫手」能用的 LINE 指令：去哪玩、明天排一天、順路排路線、附近交通、約中間、幫我選（抽籤）、二選一偵探。
- * 記帳、群組、想做清單這類會改資料或只適合在 LINE 用的不收
- */
-const WEB_ASK_TYPES = new Set([
-  'outing', 'outing_menu', 'day_plan', 'route', 'transit',
-  'mid_ask', 'mid_kind', 'mid_blind', 'pick', 'pick_help', 'duel', 'taste_report',
-]);
 const WEB_ASK_TEXT_MAX = 120;
 
 function webTextOk(text: string): boolean {
@@ -2361,7 +2588,11 @@ async function handleWebAsk(req: Request): Promise<Response> {
   const { actor, body } = auth;
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   const data = typeof body.data === 'string' ? body.data : '';
-  if (text ? !webTextOk(text) : !(data && webDataOk(data))) return webResponse({ error: 'invalid' }, 400);
+  // 打了網頁不收的話：說清楚，不要讓網頁顯示成連線失敗
+  if (text && !webTextOk(text)) {
+    return webResponse({ replies: [{ text: '這句我看不懂，或是只能在 LINE 用。按上面的按鈕選，黃色的可以再補幾個詞', buttons: [] }] });
+  }
+  if (!text && !(data && webDataOk(data))) return webResponse({ error: 'invalid' }, 400);
 
   const token = `web:${crypto.randomUUID()}`;
   const captured: { message: Message; items: QuickReplyItem[] }[] = [];
@@ -2659,7 +2890,7 @@ async function handleWebLink(req: Request): Promise<Response> {
   }
   const actor = decodeWho(req.headers.get('x-dating-map-who'));
   if (!actor || !Object.values(loadUsers()).includes(actor)) return webResponse({ error: 'who' }, 403);
-  let body: { action?: unknown; url?: unknown; pick?: unknown };
+  let body: { action?: unknown; url?: unknown; pick?: unknown; text?: unknown; names?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -2678,6 +2909,18 @@ async function handleWebLink(req: Request): Promise<Response> {
         sure: res.sure ? pickData(res.sure, res.link.url) : null,
         options: res.options.map((c) => ({ label: optionLabel(c), address: c.address, badges: c.badges, pick: pickData(c, res.link.url) })),
       });
+    }
+    // 📋 貼文字變行程：拆名稱、對網站上的地點（不查 Google）
+    if (body?.action === 'paste') {
+      if (typeof body.text !== 'string' || body.text.length > 8000) return webResponse({ error: 'invalid' }, 400);
+      const names = extractPlaceNames(body.text);
+      return webResponse({ items: names.length ? await resolvePaste(db, names) : [] });
+    }
+    if (body?.action === 'paste-save') {
+      const step = { s: 'ps', n: body.names };
+      if (!isPasteStep(step)) return webResponse({ error: 'invalid' }, 400);
+      const res = await savePasted(db, passphrase(), actor, step.n, '網頁');
+      return webResponse({ ...res, text: pasteSavedText(res) });
     }
     if (body?.action === 'save' && isLinkPick(body.pick)) {
       const [c] = await withBadges(db, [pickToCandidate(body.pick)]);
@@ -2766,6 +3009,7 @@ Deno.serve(async (req) => {
   if (pathname.endsWith('/liff')) return handleForm(req);
   if (pathname.endsWith('/web-match')) return handleWebMatch(req);
   if (pathname.endsWith('/web-food')) return handleWebFood(req);
+  if (pathname.endsWith('/web-meal')) return handleWebMeal(req);
   if (pathname.endsWith('/web-text')) return handleWebText(req);
   if (pathname.endsWith('/web-ask')) return handleWebAsk(req);
   if (pathname.endsWith('/web-weather')) return handleWebWeather(req);

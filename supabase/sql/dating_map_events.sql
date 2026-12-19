@@ -18,7 +18,7 @@ create table if not exists public.dating_map_events (
   is_indoor boolean not null default true,
   is_free boolean not null default false,
   cost text check (cost is null or char_length(cost) <= 80),
-  summary text check (summary is null or char_length(summary) <= 300),
+  summary text check (summary is null or char_length(summary) <= 2000),
   url text check (url is null or char_length(url) <= 500),
   featured boolean not null default false,
   created_at timestamptz not null default now(),
@@ -136,7 +136,7 @@ begin
       coalesce((v_item->>'is_indoor')::boolean, true),
       coalesce((v_item->>'is_free')::boolean, false),
       nullif(left(trim(coalesce(v_item->>'cost', '')), 80), ''),
-      nullif(left(trim(coalesce(v_item->>'summary', '')), 300), ''),
+      nullif(left(trim(coalesce(v_item->>'summary', '')), 2000), ''),
       v_url,
       coalesce((v_item->>'featured')::boolean, p_source = 'curated'),
       now()
@@ -239,7 +239,7 @@ begin
       coalesce(p_is_indoor, true),
       coalesce(p_is_free, false),
       nullif(left(trim(coalesce(p_cost, '')), 80), ''),
-      nullif(left(trim(coalesce(p_summary, '')), 300), ''),
+      nullif(left(trim(coalesce(p_summary, '')), 2000), ''),
       v_url,
       coalesce(p_featured, true),
       now()
@@ -259,7 +259,7 @@ begin
       is_indoor = coalesce(p_is_indoor, true),
       is_free = coalesce(p_is_free, false),
       cost = nullif(left(trim(coalesce(p_cost, '')), 80), ''),
-      summary = nullif(left(trim(coalesce(p_summary, '')), 300), ''),
+      summary = nullif(left(trim(coalesce(p_summary, '')), 2000), ''),
       url = v_url,
       featured = coalesce(p_featured, true),
       updated_at = now()

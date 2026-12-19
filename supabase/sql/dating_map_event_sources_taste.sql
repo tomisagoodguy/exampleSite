@@ -132,7 +132,7 @@ begin
       coalesce((v_item->>'is_indoor')::boolean, true),
       coalesce((v_item->>'is_free')::boolean, false),
       nullif(left(trim(coalesce(v_item->>'cost', '')), 80), ''),
-      nullif(left(trim(coalesce(v_item->>'summary', '')), 300), ''),
+      nullif(left(trim(coalesce(v_item->>'summary', '')), 2000), ''),
       v_url,
       coalesce((v_item->>'featured')::boolean, p_source = 'curated'),
       v_tags,

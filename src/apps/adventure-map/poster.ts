@@ -11,6 +11,8 @@ export interface PosterStop {
   categoryLabel: string | null;
   /** 卡片第三行（必點、花費、地址等），沒有就留空 */
   extra: string | null;
+  /** 導遊避雷／小提醒，空間夠時獨立一行顯示，否則併入第三行 */
+  tip?: string | null;
 }
 
 export interface PosterData {
@@ -285,9 +287,25 @@ export function drawPoster(canvas: HTMLCanvasElement, data: PosterData) {
     const meta = [stop.timeText, stop.categoryLabel].filter(Boolean).join('  ·  ');
     if (meta) lines.push({ text: meta, f: font(700, 22 * scale), color: stop.color });
     lines.push({ text: stop.label, f: font(800, 32 * scale), color: C.ink });
-    if (stop.extra && cardH > 90 * scale) lines.push({ text: stop.extra, f: font(500, 21 * scale), color: C.inkLight });
-
     const lineH = (l: { f: string }) => parseFloat(l.f.split(' ')[1]) * 1.35;
+    const tipText = stop.tip ? `💡 ${stop.tip}` : null;
+    if (cardH > 90 * scale) {
+      if (stop.extra && tipText) {
+        const extraLine = { text: stop.extra, f: font(500, 21 * scale), color: C.inkLight };
+        const tipLine = { text: tipText, f: font(500, 19 * scale), color: C.accent };
+        const needed = [...lines, extraLine, tipLine].reduce((s, l) => s + lineH(l), 0);
+        if (needed <= cardH - 14 * scale) {
+          lines.push(extraLine, tipLine);
+        } else {
+          lines.push({ text: `${stop.extra}  ·  ${tipText}`, f: font(500, 20 * scale), color: C.inkLight });
+        }
+      } else if (stop.extra) {
+        lines.push({ text: stop.extra, f: font(500, 21 * scale), color: C.inkLight });
+      } else if (tipText) {
+        lines.push({ text: tipText, f: font(500, 20 * scale), color: C.accent });
+      }
+    }
+
     const total = lines.reduce((s, l) => s + lineH(l), 0);
     let ly = y - total / 2;
     ctx.textAlign = 'left';

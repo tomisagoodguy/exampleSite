@@ -8,19 +8,25 @@ import {
   nameMatch,
   sameSpotMatch,
   searchText,
+  spansText,
   type DayHours,
   type GooglePlace,
 } from './hours.ts';
 import { ORIGIN } from './suggest.ts';
+import { isNoped } from './reactions.ts';
 import { boxAround, fetchListed, matchListed, type ListedShop } from './foodlists.ts';
 
 import {
+  EXPERT,
   FOOD,
   PRICE_TIER,
   fitBoost,
+  fitText,
   isFoodKind,
-  isListKey,
+  isListPick,
   isPriceTier,
+  NEAR_LIST_KM,
+  NEAR_LIST_MAX,
   openFit,
   placeUrl,
   resolveWhen,
@@ -28,13 +34,14 @@ import {
   taipeiClock,
   type FoodKind,
   type ListKey,
+  type ListPick,
   type Meal,
   type OpenFit,
   type PriceTier,
   type When,
 } from './foodrules.ts';
 
-export { FOOD, PRICE_TIER, type FoodKind, type ListKey, type Meal, type PriceTier };
+export { FOOD, PRICE_TIER, type FoodKind, type ListKey, type ListPick, type Meal, type PriceTier };
 
 /** 找哪一種、以哪裡為中心（n 是顯示用的地名）、哪一天（沒有就是今天）、從第幾家開始、價位（不限省略） */
 export interface FoodStep {
@@ -49,8 +56,8 @@ export interface FoodStep {
   clr?: 1;
   /** 早午晚餐：選了就看那一餐的時間有沒有開，沒選就看現在 */
   m?: Meal;
-  /** 只找某份美食名單（米其林、必比登、500碗…）上的店；有這個就不看 c */
-  l?: ListKey;
+  /** 只找美食名單上的店：某一份（米其林、必比登、500碗…），或 'expert' 六份一起；有這個就不看 c */
+  l?: ListPick;
 }
 
 export type PendingMode = 'food' | 'mid' | 'rnd' | 'midrnd' | 'list' | 'ask';
@@ -59,7 +66,7 @@ export interface PendingFood {
   mode: PendingMode;
   kind?: FoodKind;
   price?: PriceTier;
-  list?: ListKey;
+  list?: ListPick;
   meal?: Meal;
 }
 
@@ -137,7 +144,7 @@ export const foodAt = (
   n: string,
   clr?: 1,
   pr?: PriceTier,
-  l?: ListKey,
+  l?: ListPick,
   m?: Meal
 ): FoodStep => ({
   s: 'food',
@@ -151,7 +158,7 @@ export const foodAt = (
   ...(m ? { m } : {}),
 });
 
-export const foodNearHome = (c: FoodKind, clr?: 1, pr?: PriceTier, l?: ListKey, m?: Meal): FoodStep =>
+export const foodNearHome = (c: FoodKind, clr?: 1, pr?: PriceTier, l?: ListPick, m?: Meal): FoodStep =>
   foodAt(c, [ORIGIN.lat, ORIGIN.lng], '士林站', clr, pr, l, m);
 
 /** 餐別在 pending_kind 裡用一碼，避開 breakfast/night 跟食物種類撞名，也守住 20 字上限 */
@@ -189,7 +196,7 @@ export function decodePendingFood(raw: string | null | undefined): PendingFood |
   const withMeal = meal ? { meal } : {};
 
   const first = parts[0];
-  if (first === 'l') return isListKey(parts[1]) ? { mode: 'list', list: parts[1] } : null;
+  if (first === 'l') return isListPick(parts[1]) ? { mode: 'list', list: parts[1] } : null;
   if (first === 'a') return { mode: 'ask', ...withMeal };
   if (first === 'm' || first === 'r' || first === 'mr') {
     const mode: PendingMode = first === 'm' ? 'mid' : first === 'r' ? 'rnd' : 'midrnd';
@@ -358,6 +365,9 @@ interface SavedPlaceRow {
   name: string;
   lat: number;
   lng: number;
+  category?: string;
+  /** 表情投票；有 👎 的店不推 */
+  reactions?: unknown;
 }
 
 interface GoogleSavedRow {
@@ -376,8 +386,10 @@ export interface FoodResult {
   when: When;
   /** 查的時候台北的今天，卡片寫「今天／明天」用 */
   todayDate: string;
-  /** 只找名單店時是哪份名單 */
-  list?: ListKey;
+  /** 只找名單店時是哪份名單（'expert'＝六份一起） */
+  list?: ListPick;
+  /** 一般找吃的：附近 1 公里內、這頁沒列到的專家名單店（最多 3 家），不另外查 Google */
+  nearListed: NearListed[];
   /** 下一頁從第幾家開始；沒有更多就回 0 從頭輪 */
   next: number;
   total: number;
@@ -445,10 +457,10 @@ function box([lat, lng]: [number, number], radius: number) {
   return { south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng };
 }
 
-async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
+export async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<SavedPlaceRow[]> {
   const { data, error } = await db
     .from('dating_map_places')
-    .select('name,lat,lng')
+    .select('name,lat,lng,category,reactions')
     .in('category', ['food', 'cafe'])
     .gte('lat', area.south).lte('lat', area.north)
     .gte('lng', area.west).lte('lng', area.east)
@@ -460,7 +472,7 @@ async function fetchSaved(db: SupabaseClient, area: ReturnType<typeof box>): Pro
   return (data ?? []) as SavedPlaceRow[];
 }
 
-async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<GoogleSavedRow[]> {
+export async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>): Promise<GoogleSavedRow[]> {
   const { data, error } = await db
     .from('dating_map_google_saved')
     .select('name,lat,lng,list_names,food_kinds')
@@ -474,14 +486,14 @@ async function fetchGoogleSaved(db: SupabaseClient, area: ReturnType<typeof box>
   return (data ?? []) as GoogleSavedRow[];
 }
 
-function matchesSaved(saved: { name: string; lat: number; lng: number }, name: string, at: { lat: number; lng: number }): boolean {
+export function matchesSaved(saved: { name: string; lat: number; lng: number }, name: string, at: { lat: number; lng: number }): boolean {
   const away = km(saved, at.lat, at.lng);
   if (away <= SAVED_KM && nameMatch(saved.name, name) >= 0.5) return true;
   return away <= SAME_SPOT_KM && sameSpotMatch(saved.name, name);
 }
 
 /** 優先呈現自訂分類清單名，預設清單（如「想去的地方」）放後面 */
-function pickDisplayLists(raw: string[] | null | undefined): string[] {
+export function pickDisplayLists(raw: string[] | null | undefined): string[] {
   if (!raw?.length) return [];
   const unique = [...new Set(raw.map((s) => s.trim()).filter(Boolean))];
   const custom = unique.filter((s) => !GENERIC_GOOGLE_LISTS.has(s));
@@ -518,11 +530,17 @@ function toRestaurant(
   if (!p.displayName || !p.location) return null;
   const at = { lat: p.location.latitude, lng: p.location.longitude };
   const name = p.displayName.text;
-  const inDatingMap = datingMapSaved.some((s) => matchesSaved(s, name, at));
+  const hits = datingMapSaved.filter((s) => matchesSaved(s, name, at));
+  // 破關地圖上有人按 👎 的店：找吃的、盲抽都不推
+  if (hits.some((s) => isNoped(s))) return null;
+  const inDatingMap = hits.length > 0;
   const googleHit = forcedGoogle ?? googleSaved.find((g) => matchesSaved(g, name, at));
   const googleLists = pickDisplayLists(googleHit?.list_names);
   const listHit = forcedListed ?? matchListed(listed, name, at);
   const hours = hoursOn(p, when.date, today);
+  // 名單店在資料庫已經連好破關地圖地點和 Google 收藏：這附近沒對到時也算，兩邊顯示一樣
+  const linkedInMap = inDatingMap || listHit?.place_id != null;
+  const linkedLists = googleLists.length ? googleLists : pickDisplayLists(listHit?.google_lists);
   return {
     name,
     type: p.primaryTypeDisplayName?.text ?? null,
@@ -532,9 +550,9 @@ function toRestaurant(
     km: km(origin, at.lat, at.lng),
     hours,
     fit: openFit(hours, when),
-    saved: inDatingMap || googleLists.length > 0,
-    inDatingMap,
-    googleLists,
+    saved: linkedInMap || linkedLists.length > 0,
+    inDatingMap: linkedInMap,
+    googleLists: linkedLists,
     listBadges: listHit?.badges ?? [],
     listRank: listHit?.rank ?? 0,
     url: placeUrl(name, p.id),
@@ -559,6 +577,8 @@ export async function findFood(
   const extraLookupCache = new Map<string, FoodPlace | null>();
 
   let found: Restaurant[] = [];
+  /** 最後一輪查到的名單店，拿來找「附近也有」 */
+  let lastListed: ListedShop[] = [];
   for (const radius of RADIUS_KM) {
     const access = await mapsAccess(db, 1);
     if ('failure' in access) return access;
@@ -588,6 +608,7 @@ export async function findFood(
       console.error('[line-webhook] 找吃的失敗', err instanceof Error ? err.message : 'unknown');
       return { failure: failureText(err) };
     }
+    lastListed = listed;
 
     const seenIds = new Set<string>();
     found = places.flatMap((p) => {
@@ -670,10 +691,82 @@ export async function findFood(
   // 營業狀態壓過收藏與名單：現在有開的一定排在快打烊、沒寫營業時間的前面
   const order = (r: Restaurant) => fitBoost(r.fit) * 20 + savedBoost(r) + listBoost(r) + score(r);
   found.sort((a, b) => order(b) - order(a));
-  return page(found, step, pageSize, when, today);
+  const result = page(found, step, pageSize, when, today);
+  const nearListed = await nearListedFor(db, lastListed, result.items, step.c, origin, when, today, now);
+  return { ...result, nearListed };
 }
 
-function page(found: Restaurant[], step: FoodStep, pageSize: number, when: When, today: string, list?: ListKey): FoodResult {
+// ───────────── 附近也有專家名單店 ─────────────
+
+export interface NearListed {
+  name: string;
+  /** 最有名的那個徽章，例如「🍽️ 必比登」 */
+  badge: string;
+  km: number;
+  /** 營業時間有查過才有：「🟢 現在有開・11:00–21:00」；沒查過是 null，不亂猜 */
+  hours: string | null;
+  url: string;
+}
+
+/**
+ * 從已經查到的名單店挑 NEAR_LIST_KM 內、這一頁沒列到的，最多 NEAR_LIST_MAX 家：
+ * 同類的先、再來名氣高、再來近。只讀營業時間快取，不另外花 Google 額度；
+ * 快取說那個時間沒開的不列，沒查過的照列但不寫營業時間
+ */
+export function pickNearListed(
+  listed: ListedShop[],
+  shown: { name: string; listRank: number }[],
+  kind: FoodKind,
+  origin: { lat: number; lng: number },
+  limit = NEAR_LIST_MAX * 3
+): { shop: ListedShop; away: number }[] {
+  const shownNames = shown.filter((r) => r.listRank > 0).map((r) => r.name);
+  return listed
+    .map((shop) => ({ shop, away: km(origin, shop.lat, shop.lng) }))
+    .filter((x) => x.away <= NEAR_LIST_KM)
+    .filter((x) => !shownNames.some((n) => nameMatch(x.shop.name, n) >= 0.5 || sameSpotMatch(x.shop.name, n)))
+    .sort(
+      (a, b) =>
+        Number(b.shop.food_kinds.includes(kind)) - Number(a.shop.food_kinds.includes(kind)) ||
+        b.shop.rank - a.shop.rank ||
+        a.away - b.away
+    )
+    .slice(0, limit);
+}
+
+async function nearListedFor(
+  db: SupabaseClient,
+  listed: ListedShop[],
+  shown: Restaurant[],
+  kind: FoodKind,
+  origin: { lat: number; lng: number },
+  when: When,
+  today: string,
+  now: Date
+): Promise<NearListed[]> {
+  const picks = pickNearListed(listed, shown, kind, origin);
+  if (!picks.length) return [];
+  const ids = picks.flatMap((x) => (x.shop.id != null ? [x.shop.id] : []));
+  const cache = await readShopGoogle(db, ids);
+  const out: NearListed[] = [];
+  for (const { shop } of picks) {
+    if (out.length >= NEAR_LIST_MAX) break;
+    const row = shop.id != null ? cache.get(shop.id) : undefined;
+    const known = row?.place && isFresh(row, now) ? row.place : null;
+    const r = listedRestaurant(shop, known, origin, when, today);
+    if (known && r.fit.fit === 'no') continue;
+    out.push({
+      name: shop.name,
+      badge: shop.badges[0] ?? EXPERT.label,
+      km: r.km,
+      hours: known && r.fit.fit !== 'unknown' ? fitText(r.fit, when, r.hours.state === 'open' ? spansText(r.hours.spans) : null) : null,
+      url: r.url,
+    });
+  }
+  return out;
+}
+
+function page(found: Restaurant[], step: FoodStep, pageSize: number, when: When, today: string, list?: ListPick): FoodResult {
   const start = step.o < found.length ? step.o : 0;
   const next = start + pageSize;
   return {
@@ -686,6 +779,7 @@ function page(found: Restaurant[], step: FoodStep, pageSize: number, when: When,
     next: next < found.length ? next : 0,
     total: found.length,
     notice: step.o > 0 && start === 0 ? '附近的都看過了，從頭再輪一次' : null,
+    nearListed: [],
   };
 }
 
@@ -706,7 +800,7 @@ interface ShopGoogleRow {
   checked_at: string;
 }
 
-async function readShopGoogle(db: SupabaseClient, ids: number[]): Promise<Map<number, ShopGoogleRow>> {
+export async function readShopGoogle(db: SupabaseClient, ids: number[]): Promise<Map<number, ShopGoogleRow>> {
   if (!ids.length) return new Map();
   const { data, error } = await db.from('dating_map_food_shop_google').select('shop_id,google_id,place,checked_at').in('shop_id', ids);
   if (error) {
@@ -760,9 +854,9 @@ export function listedRestaurant(shop: ListedShop, place: FoodPlace | null, orig
     km: km(origin, shop.lat, shop.lng),
     hours,
     fit: openFit(hours, when),
-    saved: shop.place_id != null,
+    saved: shop.place_id != null || (shop.google_lists?.length ?? 0) > 0,
     inDatingMap: shop.place_id != null,
-    googleLists: [],
+    googleLists: pickDisplayLists(shop.google_lists),
     listBadges: shop.badges,
     listRank: shop.rank,
     url: place?.id ? placeUrl(shop.name, place.id) : shopSearchUrl(shop.name, shop.address),

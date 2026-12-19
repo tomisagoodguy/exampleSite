@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "skills": {
+    "archify": {
+      "commit": "694919b8b402137380e97b4f65f0f9ae244cf622",
+      "computedHash": "fd04c61ec2090e0cec23f45547bf7ed00a38e965893a531e55c2dd99a612e866",
+      "installMode": "copy",
+      "skillPath": "archify/SKILL.md",
+      "source": "tt-a1i/archify",
+      "sourceType": "github"
+    },
+    "travel-agent": {
+      "source": "the-jared/travel-agent",
+      "sourceType": "github",
+      "skillPath": "travel-agent/SKILL.md",
+      "computedHash": "7a2ec853b8ce6f98769354f3585f9b6c277cb4d9a076fbac8bf52646322070c5"
+    },
+    "travel-itinerary-book": {
+      "source": "jechiu16/travel-itinerary-book",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "30ab183b33f18278ced92731c7496cfe86699fdb82db549b46699aabba262ab2"
+    },
+    "travel-planner": {
+      "source": "mistlemma/travel-planner",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "3099028fb60ffe501fecf96e39ecbf5e9d624867b230010987ac198885f1cfc5"
+    },
+    "trip-pack": {
+      "source": "fdjkgh580/claude-trip-skills",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/trip-pack/SKILL.md",
+      "computedHash": "aca94840aaba700464428808f99fc2b7e8edeb2a98c3dc05de835a583ecff475"
+    },
+    "trip-planner": {
+      "source": "aliasunder/agent-skills",
+      "sourceType": "github",
+      "skillPath": "skills/trip-planner/SKILL.md",
+      "computedHash": "133a9665f76687d9ebc6f4f10d38e1f75aee51928c487b81c79c4f300336d3fd"
+    },
+    "trip-research": {
+      "source": "fdjkgh580/claude-trip-skills",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/trip-research/SKILL.md",
+      "computedHash": "dee49965961c0a767e3cc8dd4f6652a6a88553b81ee7d8f66c73c693ab6d286d"
+    },
+    "trip-review": {
+      "source": "fdjkgh580/claude-trip-skills",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/trip-review/SKILL.md",
+      "computedHash": "be18135d1b1dd5d1d9654e27adc13c1a075b8b6dbde90d32d273c5b3d210f03d"
+    }
+  }
+}

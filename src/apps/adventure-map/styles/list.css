@@ -125,6 +125,94 @@
   color: var(--adv-on-flat);
 }
 
+/* ─── 表情投票：🔥 超想去、💸 太貴、👎 不要；手機一排三顆，每顆至少 44px 高 ─── */
+.adv-react-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.adv-react-btn {
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.85rem;
+  line-height: 1.2;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.adv-react-btn small {
+  font-size: 0.72rem;
+  opacity: 0.85;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adv-react-btn--on.adv-react-btn--fire {
+  background: var(--adv-coral-l);
+}
+
+.adv-react-btn--on.adv-react-btn--pricey {
+  background: var(--adv-bamboo);
+  color: var(--adv-on-flat);
+}
+
+.adv-react-btn--on.adv-react-btn--nope {
+  background: var(--adv-ink);
+  color: var(--adv-card);
+}
+
+.adv-react-hint {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  color: var(--adv-muted);
+}
+
+.adv-row-react {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.adv-row-detail .adv-react-row {
+  margin-top: 8px;
+}
+
+.adv-tripmap__pop-react {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.adv-tripmap__pop-react button {
+  font: inherit;
+  font-size: 0.8rem;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  cursor: pointer;
+}
+
+.adv-tripmap__pop-react button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
 /* 提案卡：定案跟按讚同一列，其餘操作收在右上「⋯」；沒有拖曳把手，⋯ 靠右上角 */
 .adv-like-row .adv-confirm-btn {
   flex-shrink: 0;
@@ -674,6 +762,45 @@
 .adv-day-poster:hover {
   background: var(--adv-yellow);
   color: var(--adv-on-flat);
+}
+
+/* 📤 傳給朋友：上面是要傳的文字，下面一顆一列的大按鈕（手機好按） */
+.adv-modal.adv-modal--share {
+  max-width: 520px;
+}
+
+.adv-share-hint {
+  font-size: 0.85rem;
+  color: var(--adv-muted);
+  margin: 6px 0 10px;
+}
+
+.adv-share-preview {
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--adv-ink);
+  background: var(--adv-chip);
+  border: 2px solid var(--adv-ink);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  max-height: 38vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.adv-share-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.adv-share-actions .adv-modal-btn {
+  width: 100%;
+  min-height: 44px;
 }
 
 /* 行程海報 Modal：比一般表單寬，讓預覽看得清楚 */
@@ -1644,6 +1771,18 @@ body.adv-tripmap-open {
   border: 2px dashed var(--adv-ink);
 }
 
+/* 🍴 吃飯站：自動插的，底色跟原本的站分開 */
+.adv-guide-meal {
+  margin: 4px 0;
+}
+
+.adv-guide-meal .adv-guide-stop-body {
+  padding: 6px 10px;
+  border: 2px dashed var(--adv-soft);
+  border-radius: 12px;
+  background: var(--adv-chip);
+}
+
 .adv-guide-stop-body {
   flex: 1;
   min-width: 0;
@@ -1671,6 +1810,23 @@ body.adv-tripmap-open {
   color: var(--adv-ink);
   line-height: 1.6;
   margin-top: 2px;
+}
+
+/* 🧭 誠實提醒（honest.ts）：一句一塊，手機上自動換行，不用小於 0.8rem 的字 */
+.adv-guide-stop-honest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--adv-coral-deep);
+}
+
+.adv-guide-stop-honest span + span::before {
+  content: '・';
+  color: var(--adv-muted);
 }
 
 .adv-guide-stop-extra {
@@ -4545,6 +4701,11 @@ button.adv-ach-place small {
   color: var(--adv-on-flat);
 }
 
+.adv-ev-badge--threads {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
 .adv-ev-badge--new {
   background: var(--adv-bamboo);
   color: var(--adv-on-flat);
@@ -4573,6 +4734,29 @@ button.adv-ach-place small {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.adv-ev-item__summary.is-open {
+  display: block;
+  overflow: visible;
+}
+
+.adv-ev-item__more {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 4px 8px 4px 0;
+  border: 0;
+  background: none;
+  color: var(--adv-coral-deep);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.adv-ev-item__more[hidden] {
+  display: none;
 }
 
 .adv-ev-item__actions {
@@ -4649,6 +4833,12 @@ button.adv-ach-place small {
 }
 
 /* 活動排序：快結束的／離我近的 */
+.adv-ev-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .adv-ev-sort {
   display: inline-flex;
   align-self: flex-start;
@@ -5170,10 +5360,171 @@ button.adv-ach-place small {
   color: var(--adv-muted);
 }
 
+/* 「只看一份名單」平常收起來，「🏅 專家說好吃的」是六份一起 */
+.adv-ff-onelist {
+  margin-top: 4px;
+}
+
+.adv-ff-onelist summary {
+  cursor: pointer;
+  margin: 0 0 6px;
+  /* 手機上整行好點：至少 44px 高 */
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  list-style-position: inside;
+}
+
+.adv-ff-onelist summary::before {
+  content: '▸ ';
+}
+
+.adv-ff-onelist[open] summary::before {
+  content: '▾ ';
+}
+
+.adv-ff-onelist summary::-webkit-details-marker {
+  display: none;
+}
+
+.adv-ff-near .adv-ff-item {
+  border-style: dashed;
+}
+
 .adv-ff-sources a,
 .adv-ff-listlink a {
   color: var(--adv-ink);
   text-decoration: underline;
+}
+
+/* 懶人包分頁的「📝 週末去了嗎？」出遊回饋（feedback.ts，動態載入；選項與要答哪些跟 LINE 週一推播同一份）。
+   手機優先：回答按鈕兩欄、至少 44px 高，標題可換行 */
+.adv-feedback-mount[hidden] {
+  display: none;
+}
+
+.adv-feedback {
+  display: grid;
+  gap: 10px;
+  margin: 0 2px 12px;
+  padding: 12px 14px;
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+  color: var(--adv-ink);
+}
+
+.adv-feedback__head {
+  font-family: var(--adv-font);
+  font-size: 1rem;
+}
+
+.adv-feedback__sub {
+  margin-left: 8px;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.adv-feedback__list,
+.adv-feedback__history {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-feedback__item + .adv-feedback__item {
+  padding-top: 12px;
+  border-top: 1px dashed var(--adv-ink);
+}
+
+.adv-feedback__title {
+  font-weight: 700;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.adv-feedback__meta {
+  margin-top: 2px;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.adv-feedback__btns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.adv-feedback__btn {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.95rem;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.adv-feedback__btn:first-child {
+  background: var(--adv-chip);
+}
+
+.adv-feedback__btn.is-active {
+  border-width: 3px;
+  font-weight: 700;
+}
+
+.adv-feedback__btn:disabled:not(.is-active) {
+  opacity: 0.45;
+}
+
+/* 桌面寬度四顆排一列 */
+@media (min-width: 600px) {
+  .adv-feedback__btns {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.adv-feedback__more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.adv-feedback__history li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.adv-feedback__emoji {
+  font-size: 1.2rem;
+  line-height: 1.3;
+}
+
+.adv-feedback__htext {
+  display: grid;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.adv-feedback__htext small {
+  opacity: 0.75;
+}
+
+.adv-feedback__empty {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
 }
 
 /* 懶人包分頁的「🤖 小幫手」（helper.ts renderHelperCard，動態載入；文字由 LINE bot /web-text 回，跟 LINE 一樣） */
@@ -5209,6 +5560,33 @@ button.adv-ach-place small {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.adv-helper__title {
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  color: var(--adv-ink);
+}
+
+/* 要再補幾個詞的指令：黃底，跟 LINE 選單卡片同色 */
+.adv-helper__btns .adv-helper__fill {
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-helper__guide {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 2px dashed var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-washi);
+  color: var(--adv-ink);
+  font-size: 0.9rem;
+}
+
+.adv-helper__guide[hidden] {
+  display: none;
 }
 
 .adv-helper__input {
@@ -5687,4 +6065,167 @@ body.adv-offline-open {
 .adv-explore-actions {
   display: flex;
   justify-content: flex-end;
+}
+
+/* ─── 🥂 過節大餐（feast.ts）與訂位提醒（index.ts renderFeastRemind） ─── */
+.adv-feast-remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 16px 0;
+  padding: 8px 8px 8px 14px;
+  border: 2px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+}
+
+.adv-feast-remind[hidden] {
+  display: none;
+}
+
+.adv-feast-remind__text {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.95rem;
+}
+
+.adv-feast-remind__go,
+.adv-feast-remind__close {
+  flex: none;
+  min-height: 44px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  font-family: var(--adv-font);
+  cursor: pointer;
+}
+
+.adv-feast-remind__go {
+  padding: 0 16px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-feast-remind__close {
+  width: 44px;
+  background: transparent;
+  color: var(--adv-ink);
+}
+
+.adv-feast-other input[type="date"] {
+  margin-top: 4px;
+}
+
+.adv-feast-saved {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.adv-feast-saved li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.adv-feast-add {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  align-items: center;
+}
+
+.adv-feast-add input {
+  margin: 0;
+  min-width: 0;
+}
+
+.adv-feast-error {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: var(--adv-coral-deep);
+}
+
+.adv-feast-name {
+  font-size: 1.05rem;
+  color: var(--adv-ink);
+}
+
+.adv-feast-price {
+  margin-top: 4px;
+  color: var(--adv-ink);
+}
+
+.adv-feast-reason {
+  margin: 4px 0;
+  font-size: 0.92rem;
+  color: var(--adv-ink);
+}
+
+.adv-feast-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.adv-feast-actions .adv-modal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-height: 44px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* 站台的 a:hover 會把字變成跟底色差不多的珊瑚色 */
+.adv-feast-actions a.adv-modal-btn--primary:hover {
+  color: var(--adv-on-flat);
+}
+
+.adv-feast-actions a.adv-modal-btn--ghost:hover {
+  color: var(--adv-ink);
+}
+
+/* 回饋：手機兩顆一列，人名寫在按鈕第二行 */
+.adv-feast-react {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.adv-feast-react .adv-guide-season {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.adv-feast-react small {
+  font-size: 0.75rem;
+}
+
+.adv-feast-react[data-busy] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.adv-feast-item.is-noped > :not(.adv-feast-name, .adv-feast-react) {
+  display: none;
+}
+
+.adv-feast-explore {
+  font-size: 0.85rem;
+  color: var(--adv-coral-deep);
+}
+
+.adv-feast-saved .adv-modal-btn {
+  flex: 0 0 auto;
+  padding: 8px 16px;
 }

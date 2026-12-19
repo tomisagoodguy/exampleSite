@@ -31,8 +31,15 @@ import {
 } from './supabase';
 import { esc, openModal, showToast } from './ui';
 import {
+  BUDGET_TIGHT,
   balanceThrough as sharedBalanceThrough,
+  budgetLeft,
+  budgetUsedText as sharedBudgetUsedText,
+  categoryBudgetUse,
+  drinkFreeDays,
+  drinkWeeks,
   expensesIn as sharedExpensesIn,
+  isDrink,
   isSelfPaid as sharedIsSelfPaid,
   signedAmount,
   sumAmount,
@@ -995,11 +1002,10 @@ interface BudgetRow {
   spent: number;
 }
 
+/** 有設上限的分類：用量和 LINE「本月」同一支 categoryBudgetUse */
 function budgetRows(entries: LedgerEntry[], month: string): BudgetRow[] {
-  const cur = expensesIn(entries, month);
-  return Object.entries(LEDGER_CATEGORY)
-    .filter(([, cfg]) => cfg.budget)
-    .map(([key, cfg]) => ({ key, cfg, budget: cfg.budget as number, spent: sum(cur.filter((e) => e.category === key)) }));
+  const cats = Object.entries(LEDGER_CATEGORY).map(([key, cfg]) => ({ key, budget: cfg.budget }));
+  return categoryBudgetUse(entries, month, cats).map((u) => ({ ...u, cfg: LEDGER_CATEGORY[u.key] }));
 }
 
 /** 每月總預算那一條：所有支出合計 */
@@ -1008,51 +1014,21 @@ function totalBudgetRow(entries: LedgerEntry[], month: string): { budget: number
   return budget ? { budget, spent: sum(expensesIn(entries, month)) } : null;
 }
 
-const budgetUsedText = (spent: number, budget: number) =>
-  spent > budget ? `超過預算 ${money(spent - budget)}` : `已用 ${Math.round((spent / budget) * 100)}%`;
+const budgetUsedText = (spent: number, budget: number) => sharedBudgetUsedText(spent, budget, money);
 
 /** 流水頂端只提醒用到 90% 以上的總預算與分類 */
 function budgetRemindHTML(entries: LedgerEntry[], month: string): string {
   const total = totalBudgetRow(entries, month);
-  const tight = budgetRows(entries, month).filter((r) => r.spent >= r.budget * 0.9);
+  const tight = budgetRows(entries, month).filter((r) => r.spent >= r.budget * BUDGET_TIGHT);
   const spans = [
-    ...(total && total.spent >= total.budget * 0.9 ? [`<span>🎯 這個月總共 ${budgetUsedText(total.spent, total.budget)}</span>`] : []),
+    ...(total && total.spent >= total.budget * BUDGET_TIGHT ? [`<span>🎯 這個月總共 ${budgetUsedText(total.spent, total.budget)}</span>`] : []),
     ...tight.map((r) => `<span>${esc(r.cfg.emoji)} ${esc(r.cfg.label)} ${budgetUsedText(r.spent, r.budget)}</span>`),
   ];
   if (!spans.length) return '';
   return `<div class="adv-ledger-remind adv-ledger-remind--budget">${spans.join('')}</div>`;
 }
 
-/** 這天所在那週的週一；用本地日期算，toISOString 是 UTC 會差一天 */
-function weekStart(day: string): string {
-  const d = new Date(`${day}T00:00:00`);
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return localDate(d);
-}
-
-function addDays(day: string, n: number): string {
-  const d = new Date(`${day}T00:00:00`);
-  d.setDate(d.getDate() + n);
-  return localDate(d);
-}
-
-/** 退款是負數，不算喝了一次 */
-const isDrink = (e: LedgerEntry) => e.kind === 'expense' && e.is_drink && e.amount >= 0;
-
-/** 最近幾週（舊到新，最後一格是這週）的次數；跨全部流水算，跨月的週不會被切斷 */
-function drinkWeeks(entries: LedgerEntry[], today: string, weeks: number): { start: string; count: number }[] {
-  const counts = new Map<string, number>();
-  for (const e of entries) {
-    if (!isDrink(e)) continue;
-    const start = weekStart(e.spent_on);
-    counts.set(start, (counts.get(start) || 0) + 1);
-  }
-  const thisWeek = weekStart(today);
-  return Array.from({ length: weeks }, (_, i) => {
-    const start = addDays(thisWeek, (i - weeks + 1) * 7);
-    return { start, count: counts.get(start) || 0 };
-  });
-}
+// 週一到週日的計次（weekStart、isDrink、drinkWeeks）在 ledger-rules.ts，LINE「本月」「餘額」和記一筆飲料後的回覆也用同一份
 
 const CUP_SVG = `<svg viewBox="0 0 24 32" aria-hidden="true"><path class="adv-drink-cup__straw" d="M14 9 16 2h4" /><path class="adv-drink-cup__body" d="M4 9h16l-2 20a2 2 0 0 1-2 1.8H8A2 2 0 0 1 6 29Z" /><path class="adv-drink-cup__lid" d="M2.5 9h19" /></svg>`;
 
@@ -1066,15 +1042,10 @@ function drinkCupsHTML(count: number): string {
   return `<span class="adv-drink-cups" role="img" aria-label="本週喝了 ${count} 次，上限 ${LEDGER_DRINK_WEEKLY_LIMIT} 次">${cups}</span>`;
 }
 
-function daysBetween(from: string, to: string): number {
-  return Math.round((new Date(`${to}T00:00:00`).getTime() - new Date(`${from}T00:00:00`).getTime()) / 86400000);
-}
-
-/** 距離上次喝幾天；未來日期不算，從沒標記過就不顯示 */
+/** 距離上次喝幾天；未來日期不算，從沒標記過就不顯示（天數和 LINE 同一支 drinkFreeDays） */
 function drinkFreeText(entries: LedgerEntry[], today: string): string {
-  const last = entries.filter((e) => isDrink(e) && e.spent_on <= today).map((e) => e.spent_on).sort().pop();
-  if (!last) return '';
-  const days = daysBetween(last, today);
+  const days = drinkFreeDays(entries, today);
+  if (days == null) return '';
   return days ? `🌱 已經 <b>${days}</b> 天沒喝` : '今天喝過';
 }
 
@@ -1151,12 +1122,13 @@ function budgetBoxHTML(entries: LedgerEntry[], month: string, forecast: Forecast
   const isNow = month === currentMonth();
   const dim = daysInMonth(month);
   const today = new Date().getDate();
-  const left = dim - today + 1;
   const pace = isNow ? (today / dim) * 100 : 0;
 
   const bar = (label: string, color: string, spent: number, budget: number) => {
     const over = spent > budget;
     const remain = budget - spent;
+    // 剩幾天、每天約多少：和 LINE「本月」同一支 budgetLeft
+    const left = budgetLeft(spent, budget, localDate());
     return `
       <div class="adv-ledger-bar ${over ? 'adv-ledger-bar--over' : ''}" style="--cat-color:${color}">
         <span class="adv-ledger-bar__label">${label}</span>
@@ -1166,7 +1138,7 @@ function budgetBoxHTML(entries: LedgerEntry[], month: string, forecast: Forecast
         </span>
         <span class="adv-ledger-bar__amt">${money(spent)}<small>／${money(budget)}</small></span>
         <span class="adv-ledger-bar__note">${
-          over ? `超過 ${money(-remain)}` : isNow ? `還能花 ${money(remain)}，剩 ${left} 天每天約 ${money(Math.floor(remain / left))}` : `剩 ${money(remain)}`}</span>
+          over ? `超過 ${money(-remain)}` : isNow ? `還能花 ${money(remain)}，剩 ${left.daysLeft} 天每天約 ${money(left.perDay)}` : `剩 ${money(remain)}`}</span>
       </div>`;
   };
 

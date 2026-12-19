@@ -1,28 +1,26 @@
 /**
  * 🧭 行程分頁的天氣小標與「☔ 雨天備案」：7 天內有排的日子各查一次那天行程附近的 open-meteo 逐時天氣（9–18 點，模組內快取 1 小時），
  * 會下雨（跟 LINE rain.ts 同一支 isWet，在 line-webhook/weather-rules.ts：降雨機率 ≥ 60、雨量 > 2 mm 或有大雨／豪雨／颱風特報）
- * 就列附近室內為主的懶人包與室內地點。特報由 opts.alerts 向 LINE bot 拿（氣象署要金鑰）。
- * 由 index.ts 動態載入；只用 import type，不從主程式拿任何東西
+ * 就列附近室內為主的懶人包與室內地點。挑哪些當備案跟 LINE 雨天 B 計畫共用 line-webhook/rainplan-core.ts。
+ * 特報由 opts.alerts 向 LINE bot 拿（氣象署要金鑰）。由 index.ts 動態載入
  */
 import type { PlaceEntry } from '../../shared/types';
 import type { Guide } from './supabase';
 import { isWet } from '../../../supabase/functions/line-webhook/weather-rules';
+import { toCandidate } from '../../../supabase/functions/line-webhook/ranking';
+import {
+  B_PICKS,
+  rainDayShape,
+  rainGuidePool,
+  rainPlaceOrder,
+  type LatLng,
+} from '../../../supabase/functions/line-webhook/rainplan-core';
+import { toGuideRow, toPlace } from './pairtaste';
 
-const ORIGIN = { lat: 25.0936, lng: 121.5262 };
 const DAY_FROM = 9;
 const DAY_TO = 18;
 const DAYS_AHEAD = 7;
 const TTL_MS = 60 * 60 * 1000;
-/** 與 LINE 雨天 B 計畫相同：懶人包最遠一站離行程中心 15 公里內、室內地點離戶外站 3 公里內 */
-const GUIDE_KM = 15;
-const PLACE_KM = 3;
-const PICKS = 3;
-const PLACE_CATEGORIES = ['museum', 'cafe', 'shop', 'diy', 'food'];
-
-interface LatLng {
-  lat: number;
-  lng: number;
-}
 
 interface DayWeather {
   rainChance: number;
@@ -64,16 +62,6 @@ function shiftDate(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-function km(a: LatLng, b: LatLng): number {
-  const rad = Math.PI / 180;
-  const h =
-    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
-    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.sqrt(h));
-}
-
-const located = (p: PlaceEntry | undefined): p is PlaceEntry & LatLng => p != null && p.lat != null && p.lng != null;
-
 /** 7 天內有排行程的日子 → 那天的地點 */
 function upcomingDays(places: PlaceEntry[], today: string): Map<string, PlaceEntry[]> {
   const last = shiftDate(today, DAYS_AHEAD - 1);
@@ -86,14 +74,9 @@ function upcomingDays(places: PlaceEntry[], today: string): Map<string, PlaceEnt
   return days;
 }
 
-/** 戶外站（沒座標就全部有座標的站）的中心，查天氣與找備案都以它為準 */
+/** 戶外站（沒座標就全部有座標的站）的中心，查天氣與找備案都以它為準（跟 LINE 共用） */
 function dayShape(places: PlaceEntry[]): { anchor: LatLng; around: LatLng[] } {
-  const withCoords = places.filter(located);
-  const outdoor = withCoords.filter((p) => p.is_indoor !== true);
-  const around = outdoor.length ? outdoor : withCoords;
-  if (!around.length) return { anchor: ORIGIN, around: [ORIGIN] };
-  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
-  return { anchor: { lat: mean(around.map((p) => p.lat)), lng: mean(around.map((p) => p.lng)) }, around };
+  return rainDayShape(places.map(toPlace));
 }
 
 interface OpenMeteoHourly {
@@ -188,39 +171,19 @@ function weatherIcon(w: DayWeather): string {
   return w.rainChance >= 30 ? '⛅' : '☀️';
 }
 
-function indoorMajority(guide: Guide, placeById: Map<number, PlaceEntry>): boolean {
-  const linked = guide.stops.map((s) => (s.place_id != null ? placeById.get(s.place_id) : undefined)).filter((p): p is PlaceEntry => p != null);
-  return linked.length > 0 && linked.filter((p) => p.is_indoor === true).length / linked.length >= 0.5;
-}
-
-/** 那天附近的室內為主懶人包（最遠一站 15 公里內、不是整條去過、不是已排進那天的）與 3 公里內的室內地點 */
+/** 那天附近的備案：室內為主的懶人包與戶外站附近的室內地點，規則跟 LINE 雨天 B 計畫同一份（rainplan-core.ts） */
 function backups(dayPlaces: PlaceEntry[], opts: RainPlanOptions) {
   const placeById = new Map(opts.places.map((p) => [p.id, p]));
-  const dayIds = new Set(dayPlaces.map((p) => p.id));
+  const exclude = { placeIds: new Set(dayPlaces.map((p) => p.id)) };
   const { anchor, around } = dayShape(dayPlaces);
-
-  const guides = opts.guides
-    .filter((g) => !g.trip_key && (g.duration === 'half' || g.duration === 'day') && indoorMajority(g, placeById))
-    .flatMap((g) => {
-      const stops = g.stops.map((s) => (s.place_id != null ? placeById.get(s.place_id) : undefined)).filter(located);
-      if (!stops.length) return [];
-      if (stops.every((p) => p.status === 'done' || dayIds.has(p.id))) return [];
-      const far = Math.max(...stops.map((p) => km(anchor, p)));
-      return far <= GUIDE_KM ? [{ guide: g, km: far }] : [];
-    })
-    .sort((a, b) => a.km - b.km)
-    .slice(0, PICKS);
-
-  const near = opts.places
-    .filter(located)
-    .filter((p) => p.is_indoor === true && p.status !== 'done' && !dayIds.has(p.id) && PLACE_CATEGORIES.includes(p.category))
-    .map((p) => ({ place: p, km: Math.min(...around.map((o) => km(o, p))) }))
-    .filter((x) => x.km <= PLACE_KM)
-    .sort((a, b) => a.km - b.km);
-  // 分類盡量不重複
-  const seen = new Set<string>();
-  const varied = [...near.filter((x) => !seen.has(x.place.category) && seen.add(x.place.category)), ...near];
-  const places = [...new Map(varied.map((x) => [x.place.id, x])).values()].slice(0, PICKS);
+  const candidates = opts.guides.flatMap((g) => {
+    const c = toCandidate(toGuideRow(g, placeById), anchor);
+    return c ? [c] : [];
+  });
+  const guides = rainGuidePool(candidates, exclude)
+    .slice(0, B_PICKS)
+    .map((c) => ({ guide: c.guide, km: c.km }));
+  const places = rainPlaceOrder(opts.places.map(toPlace), around, exclude).slice(0, B_PICKS);
   return { guides, places };
 }
 

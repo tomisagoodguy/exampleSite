@@ -2,9 +2,13 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
+import { MEAL_LOOKUPS, fetchMealStops } from './mealdb.ts';
+import type { MealStop } from './mealstop.ts';
 import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
+import { guideDay } from './tripplan-core.ts';
+import { guideHasNope, isNoped } from './reactions.ts';
 import {
   contextWeights,
   dateContext,
@@ -220,11 +224,8 @@ export function targetDates(when: SuggestWhen, now: Date): string[] {
   return when === 'wknd' ? weekendDates(now) : [tomorrowDate(now)];
 }
 
-/** 解析多日旅行標題中的第幾天與路線（例如「Day 3 路線 A」），沒有寫回 null */
-export function guideDay(title: string): { day: number; route: string } | null {
-  const m = /Day\s*(\d+)(?:\s*路線\s*([A-Z]))?/i.exec(title);
-  return m ? { day: Number(m[1]), route: m[2]?.toUpperCase() || '' } : null;
-}
+/** 解析多日旅行標題中的第幾天與路線：網頁長假規劃器和 LINE 共用同一份（tripplan-core.ts） */
+export { guideDay };
 
 function guideRiskText(guide: GuideRow): string {
   return [guide.title, guide.summary, ...guide.stops.flatMap((s) => [s.label, s.tip])].join(' ');
@@ -247,6 +248,8 @@ export function toCandidates(
     if (tagged.length && !hit.length) return [];
     if (!hit.length && guide.seasons?.length && !guide.seasons.includes(season)) return [];
     if (NOT_CASUAL.test(guideRiskText(guide))) return [];
+    // 有人按 👎 的地點：整條路線不推（網頁 💞 適合我們排最後）
+    if (guideHasNope(guide)) return [];
     const candidate = toCandidate(guide, origin);
     if (!candidate) return [];
     if (candidate.doneShare < 1) return [{ ...candidate, occasions: hit }];
@@ -326,7 +329,7 @@ export function buildMultiTrips(guides: GuideRow[]): RawMultiTrip[] {
     });
   }
 
-  const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g))));
+  const safe = all.filter((t) => !t.guides.some((g) => NOT_CASUAL.test(guideRiskText(g)) || guideHasNope(g)));
   const base = safe.length ? safe : all;
   // 整趟都去過的不再推；全部都去過才留著，至少有東西可看
   const fresh = base.filter((t) => !t.allDone);
@@ -555,7 +558,7 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 }
 
 const GUIDE_SELECT =
-  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,status,area,visit_date,updated_at))';
+  'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,reactions,status,area,visit_date,updated_at))';
 
 export async function fetchGuides(
   db: SupabaseClient,
@@ -582,7 +585,7 @@ async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, h
   const { lat, lng } = c.spot;
   const { data, error } = await db
     .from('dating_map_places')
-    .select('id,name,category,lat,lng,is_indoor,liked_by,status')
+    .select('id,name,category,lat,lng,is_indoor,liked_by,reactions,status')
     .eq('is_indoor', true)
     .neq('status', 'done')
     .in('category', ['food', 'cafe', 'museum', 'shop', 'diy'])
@@ -596,7 +599,7 @@ async function fetchBackup(db: SupabaseClient, { candidate: c, date }: Option, h
   const inGuide = new Set(c.guide.stops.map((s) => s.place?.id));
   const near = ((data ?? []) as Place[])
     .filter(isLocated)
-    .filter((p) => !inGuide.has(p.id))
+    .filter((p) => !inGuide.has(p.id) && !isNoped(p))
     .map((place) => ({ place, km: distanceKm(c.spot, place) }))
     .filter((x) => x.km <= BACKUP_KM)
     .sort((a, b) => a.km - b.km)
@@ -628,6 +631,8 @@ export interface Plan {
   stories?: GuideStories | null;
   /** 偏好偵探線索夠時的一行，例如「🕵️ 寶寶最近偏好：⛰️ 山・☕ 咖啡甜點」 */
   tasteHint?: string;
+  /** 🍴 路線沒排吃的時插的吃飯站（mealstop.ts） */
+  meals?: MealStop[];
 }
 
 /** 與目標日期有交集的節慶列；讀不到回 null（有標節慶的路線就不推，其他照常） */
@@ -724,8 +729,23 @@ export async function fetchTaste(db: SupabaseClient): Promise<Map<string, number
   }
 }
 
+/** 讀取對得上自己 Google 收藏的地點 id（view dating_map_saved_matches）；失敗或 view 還沒建時回空 Set，排序不受影響 */
+export async function fetchSavedPlaces(db: SupabaseClient): Promise<Set<number>> {
+  try {
+    const { data, error } = await db.from('dating_map_saved_matches').select('ref').eq('kind', 'place');
+    if (error) {
+      console.error('[line-webhook] 收藏比對查詢失敗', error.message);
+      return new Set();
+    }
+    return new Set(((data ?? []) as { ref: string }[]).map((r) => Number(r.ref)).filter(Number.isFinite));
+  } catch (err) {
+    console.error('[line-webhook] 收藏比對查詢例外', err instanceof Error ? err.message : 'unknown');
+    return new Set();
+  }
+}
+
 /** 讀取每個人的個人喜好（偏好偵探 view）：人 → 列；失敗或 view 還沒建時回空 Map，排序與卡片不受影響 */
-async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
+export async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, TastePersonRow[]>> {
   const byPerson = new Map<string, TastePersonRow[]>();
   try {
     const { data, error } = await db
@@ -748,7 +768,7 @@ async function fetchAllPersonTaste(db: SupabaseClient): Promise<Map<string, Tast
 }
 
 /** 讀取情境喜好（季節、平假日、天氣）；view 還沒建或失敗回空陣列，就只用整體喜好 */
-async function fetchTasteContext(db: SupabaseClient): Promise<ContextRow[]> {
+export async function fetchTasteContext(db: SupabaseClient): Promise<ContextRow[]> {
   try {
     const { data, error } = await db.from('dating_map_taste_context').select('person,dim,ctx,key,weight');
     if (error) {
@@ -845,7 +865,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   const when: SuggestWhen = req.when ?? 'tmr';
   const dates = targetDates(when, now);
   const today = taipeiToday(now);
-  const [guides, occasions, taste, thrifty, recent, byPerson, ctxRows] = await Promise.all([
+  const [guides, occasions, taste, thrifty, recent, byPerson, ctxRows, saved] = await Promise.all([
     fetchGuides(db),
     fetchOccasions(db, dates),
     fetchTaste(db),
@@ -853,6 +873,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     fetchRecent(db, req.person, now),
     fetchAllPersonTaste(db),
     fetchTasteContext(db),
+    fetchSavedPlaces(db),
   ]);
   const personRows = byPerson.get(DETECTIVE_PERSON) ?? [];
   const personTaste = new Map(personRows.map((r) => [r.key, r.weight]));
@@ -864,7 +885,7 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   );
   if (!all.length) throw new Error('沒有可用的懶人包');
 
-  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste, ...pairContext(byPerson, ctxRows, dates[0]) };
+  const rankCtx: RankingContext = { taste, thrifty, recent, personTaste, saved, ...pairContext(byPerson, ctxRows, dates[0]) };
   const { sample, notice } = sampleCandidates(all, req, Math.random, rankCtx);
   const forecasts = await fetchWeather(sample, dates);
   const hours = new HoursLookup(db, today);
@@ -886,8 +907,12 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
   ];
   const finalNotice = [originNotice, note].filter(Boolean).join('；') || null;
   const tasteHint = tasteHintLine(personRows, displayName(DETECTIVE_PERSON), guideFeatures(picked.candidate.guide)) ?? undefined;
-  const [backup, stories] = await Promise.all([fetchBackup(db, picked, hours), fetchGuideStories(db, picked.candidate.guide)]);
-  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, ...(tasteHint ? { tasteHint } : {}) };
+  const [backup, stories, meals] = await Promise.all([
+    fetchBackup(db, picked, hours),
+    fetchGuideStories(db, picked.candidate.guide),
+    fetchMealStops(db, picked.candidate.guide, picked.date, { lookups: MEAL_LOOKUPS, now }),
+  ]);
+  return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, meals, ...(tasteHint ? { tasteHint } : {}) };
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
@@ -970,8 +995,12 @@ export async function planFor(db: SupabaseClient, wanted: { guide: number; date:
     const { date } = wanted[i];
     const option = { candidate, date, weather: forecasts?.[i]?.find((w) => w.date === date) ?? null };
     const badges = occasionBadges(candidate.guide, occasions ?? [], date);
-    const [backup, stories] = await Promise.all([fetchBackup(db, option, hours), fetchGuideStories(db, candidate.guide)]);
-    return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories };
+    const [backup, stories, meals] = await Promise.all([
+      fetchBackup(db, option, hours),
+      fetchGuideStories(db, candidate.guide),
+      fetchMealStops(db, candidate.guide, date, { lookups: MEAL_LOOKUPS, now }),
+    ]);
+    return { pick: { ...option, notice: null }, backup, hours, originLabel: SHILIN_LABEL, badges, stories, meals };
   }));
 }
 

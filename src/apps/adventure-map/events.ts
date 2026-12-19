@@ -2,9 +2,12 @@
 import type { EventCategory, EventEntry, EventInput } from './supabase';
 import {
   EMPTY_TASTE,
+  capThreads,
   eventTasteLine,
+  isThreadsPick,
   placeExplore,
   sortEvents,
+  THREADS_LABEL,
   type EventTaste,
 } from '../../../supabase/functions/line-webhook/event-rank';
 import { geocodePlace, lookupArea } from './geocode';
@@ -28,11 +31,17 @@ const FILTER_ORDER: EventFilter[] = ['all', 'exhibition', 'market', 'season', 'm
 const INITIAL_LIMIT = 8;
 
 let showAll = false;
+/** 說明展開中的活動，重畫後保持展開 */
+const openSummaries = new Set<number>();
+let summaryObserver: ResizeObserver | null = null;
 
 /** 票價篩選：all 不限／free 免費／paid 需購票（is_free 為 false 的都算需購票） */
 type PriceFilter = 'all' | 'free' | 'paid';
 let priceFilter: PriceFilter = 'all';
 const PRICE_LABEL: Record<PriceFilter, string> = { all: '不限', free: '🆓 免費', paid: '🎫 需購票' };
+
+/** 🧵 專區：只看 Threads 推薦的，可以跟類型、票價疊加 */
+let threadsOnly = false;
 
 function escapeHtml(text: string): string {
   return text
@@ -66,7 +75,7 @@ function badgeHTML(ev: EventEntry, today: string): string {
   const toStart = daysBetween(today, ev.start_date);
   if (left === 0) return '<span class="adv-ev-badge adv-ev-badge--urgent">🔥 今天結束</span>';
   if (left > 0 && left <= 7) return `<span class="adv-ev-badge adv-ev-badge--urgent">🔥 剩 ${left} 天</span>`;
-  if (ev.featured || ev.source === 'curated') return '<span class="adv-ev-badge adv-ev-badge--pick">⭐ 精選</span>';
+  if (!isThreadsPick(ev) && (ev.featured || ev.source === 'curated')) return '<span class="adv-ev-badge adv-ev-badge--pick">⭐ 精選</span>';
   if (toStart > 0 && toStart <= 7) return `<span class="adv-ev-badge adv-ev-badge--new">🆕 ${shortDate(ev.start_date)} 開始</span>`;
   if (toStart <= 0 && toStart >= -7) return '<span class="adv-ev-badge adv-ev-badge--new">🆕 新開展</span>';
   return '';
@@ -143,12 +152,17 @@ export function renderRecentEvents(
   });
 
   const q = search.trim().toLowerCase();
-  const searched = events.filter((ev) => {
+  const matched = events.filter((ev) => {
     if (!q) return true;
     return [ev.title, ev.venue, ev.area, ev.address, ev.summary]
       .filter(Boolean)
       .some((v) => v!.toLowerCase().includes(q));
   });
+
+  const threadsCount = matched.filter(isThreadsPick).length;
+  // 一個都沒有時按鈕會藏起來，篩選也要跟著失效，不然會卡在空清單
+  const onlyThreads = threadsOnly && threadsCount > 0;
+  const searched = onlyThreads ? matched.filter(isThreadsPick) : matched;
 
   const byCat = filter === 'all' ? searched : searched.filter((ev) => ev.category === filter);
   const priceCounts: Record<PriceFilter, number> = {
@@ -171,6 +185,7 @@ export function renderRecentEvents(
   // 依距離排時全部列出，避免近的被「先列幾筆」截掉
   // 推薦順序：跟 LINE「近期活動」同一個分數（event-rank.ts），按過沒興趣的不列，第一頁最後一格換換口味
   const recommended = sortEvents(filtered.filter((ev) => !eventTaste.skip.has(ev.id)), today, weekendOf(today), eventTaste);
+  capThreads(recommended, INITIAL_LIMIT);
   const exploreId = nearby ? null : placeExplore(recommended, eventTaste, INITIAL_LIMIT);
   const ranked: { ev: EventEntry; km: number | null }[] = nearby
     ? sortByDistance(filtered, origin)
@@ -185,6 +200,10 @@ export function renderRecentEvents(
       return `<button type="button" class="adv-ev-sort__btn${active ? ' is-active' : ''}" data-ev-sort="${key}" aria-pressed="${active}">${label}</button>`;
     })
     .join('');
+
+  const threadsHTML = threadsCount
+    ? `<button type="button" class="adv-ev-sort__btn${onlyThreads ? ' is-active' : ''}" data-ev-threads aria-pressed="${onlyThreads}">${THREADS_LABEL} ${threadsCount}</button>`
+    : '';
 
   const chipHTML = FILTER_ORDER.map((key) => {
     const label = key === 'all' ? '全部' : `${CAT_META[key].emoji} ${CAT_META[key].label}`;
@@ -220,6 +239,7 @@ export function renderRecentEvents(
               <div class="adv-ev-item__top">
                 <div class="adv-ev-item__title-wrap">
                   ${badgeHTML(ev, today)}
+                  ${isThreadsPick(ev) ? `<span class="adv-ev-badge adv-ev-badge--threads">${THREADS_LABEL}</span>` : ''}
                   <span class="adv-ev-item__title">${escapeHtml(ev.title)}</span>
                 </div>
                 <span class="adv-ev-item__cat">${meta.emoji} ${meta.label}</span>
@@ -235,7 +255,8 @@ export function renderRecentEvents(
                 const line = eventTasteLine(ev, eventTaste, exploreId);
                 return line ? `<p class="adv-ev-item__taste">${escapeHtml(line)}</p>` : '';
               })()}
-              ${ev.summary ? `<p class="adv-ev-item__summary">${escapeHtml(ev.summary)}</p>` : ''}
+              ${ev.summary ? `<p class="adv-ev-item__summary${openSummaries.has(ev.id) ? ' is-open' : ''}" id="adv-ev-sum-${ev.id}">${escapeHtml(ev.summary)}</p>
+              <button type="button" class="adv-ev-item__more" data-ev-sum="${ev.id}" aria-controls="adv-ev-sum-${ev.id}" aria-expanded="${openSummaries.has(ev.id)}"${openSummaries.has(ev.id) ? '' : ' hidden'}>${openSummaries.has(ev.id) ? '收起' : '看全文'}</button>` : ''}
               <div class="adv-ev-item__actions">
                 ${url ? `<a class="adv-ev-btn" href="${escapeHtml(url)}" target="_blank" rel="noopener">🔗 詳情</a>` : ''}
                 ${mHref ? `<a class="adv-ev-btn" href="${escapeHtml(mHref)}" target="_blank" rel="noopener">📍 地圖</a>` : ''}
@@ -255,7 +276,10 @@ export function renderRecentEvents(
 
   mount.innerHTML = `
     <div class="adv-ev-body">
-      <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
+      <div class="adv-ev-top">
+        <div class="adv-ev-sort" role="group" aria-label="活動排序">${sortHTML}</div>
+        ${threadsHTML ? `<div class="adv-ev-sort" role="group" aria-label="Threads 推薦專區">${threadsHTML}</div>` : ''}
+      </div>
       <div class="adv-ev-toolbar">
         <div class="adv-ev-chips" role="group" aria-label="篩選活動類型">${chipHTML}</div>
         <div class="adv-ev-chips" role="group" aria-label="篩選票價">${priceHTML}</div>
@@ -284,6 +308,12 @@ export function renderRecentEvents(
     });
   });
 
+  mount.querySelector('[data-ev-threads]')?.addEventListener('click', () => {
+    threadsOnly = !onlyThreads;
+    showAll = false;
+    renderRecentEvents(events, search, filter, sort, origin, handlers);
+  });
+
   const newBtn = document.getElementById('adv-ev-new');
   if (newBtn) newBtn.onclick = () => handlers.onAddEvent();
 
@@ -291,6 +321,8 @@ export function renderRecentEvents(
     showAll = !showAll;
     renderRecentEvents(events, search, filter, sort, origin, handlers);
   });
+
+  setupSummaryToggles(mount);
 
   const byId = new Map(visible.map((e) => [e.id, e]));
   mount.querySelectorAll<HTMLButtonElement>('[data-ev-idea]').forEach((btn) => {
@@ -309,6 +341,31 @@ export function renderRecentEvents(
     btn.addEventListener('click', () => {
       const ev = byId.get(Number(btn.dataset.evDel));
       if (ev) handlers.onDeleteEvent(ev);
+    });
+  });
+}
+
+/** 說明超過兩行才出現「看全文」；分頁藏著時量不到高度，所以用 ResizeObserver 等顯示或改寬度再量 */
+function setupSummaryToggles(mount: HTMLElement): void {
+  summaryObserver?.disconnect();
+  summaryObserver = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const btn = target.nextElementSibling;
+      if (!(btn instanceof HTMLButtonElement) || target.clientHeight === 0) continue;
+      if (!target.classList.contains('is-open')) btn.hidden = target.scrollHeight <= target.clientHeight + 1;
+    }
+  });
+  mount.querySelectorAll<HTMLButtonElement>('[data-ev-sum]').forEach((btn) => {
+    const text = btn.previousElementSibling;
+    if (!text) return;
+    summaryObserver?.observe(text);
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.evSum);
+      const open = text.classList.toggle('is-open');
+      if (open) openSummaries.add(id);
+      else openSummaries.delete(id);
+      btn.textContent = open ? '收起' : '看全文';
+      btn.setAttribute('aria-expanded', String(open));
     });
   });
 }

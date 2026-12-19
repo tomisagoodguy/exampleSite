@@ -215,6 +215,7 @@ const SOURCE_WORD: Record<string, (n: number) => string> = {
   pick: (n) => `按「就去這條」${n} 次`,
   went: (n) => `真的出門 ${n} 次`,
   react: (n) => `按喜歡或收藏 ${n} 次`,
+  emoji: (n) => `投表情 ${n} 次`,
 };
 
 /** 線索來源的簡稱（偵探報告、網頁偵探卡共用） */
@@ -227,12 +228,13 @@ export const SOURCE_SHORT: Record<string, string> = {
   pick: '就去這條',
   react: '喜歡收藏',
   went: '出門',
+  emoji: '表情',
 };
 
 /** 白話線索：只算跟這個方向同邊的，例如「二選一選了 3 次、按讚 1 個地點」 */
 export function evidenceText(row: TastePersonRow): string {
   const idx = row.raw >= 0 ? 0 : 1;
-  const parts = ['vote', 'like', 'proposal', 'feedback', 'pick', 'react', 'went', 'swap'].flatMap((src) => {
+  const parts = ['vote', 'like', 'proposal', 'feedback', 'pick', 'react', 'emoji', 'went', 'swap'].flatMap((src) => {
     const n = Number(row.evidence?.[src]?.[idx] ?? 0);
     // 換一個是負向線索：只有在講「不愛」那邊時才算數
     if (src === 'swap' && idx === 0) return [];

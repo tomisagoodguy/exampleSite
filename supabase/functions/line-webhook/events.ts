@@ -27,9 +27,13 @@ import {
   buildEventTaste,
   EMPTY_TASTE,
   EVENT_CATEGORY_META,
+  capThreads,
   eventTasteLine,
+  isThreadsPick,
   placeExplore,
   sortEvents,
+  THREADS_ID_PREFIX,
+  THREADS_LABEL,
   type EventCategory,
   type EventTaste,
   type RealEventCategory,
@@ -47,6 +51,8 @@ export interface EventStep {
   in?: 1;
   /** 1 表示只看免費 */
   fr?: 1;
+  /** 1 表示只看 Threads 推薦的 */
+  th?: 1;
   /** 分頁偏移量 */
   o: number;
 }
@@ -138,6 +144,7 @@ export function isEventStep(data: unknown): data is EventStep {
   if (d.w !== undefined && d.w !== 'wknd') return false;
   if (d.in !== undefined && d.in !== 1) return false;
   if (d.fr !== undefined && d.fr !== 1) return false;
+  if (d.th !== undefined && d.th !== 1) return false;
   return Number.isInteger(d.o) && (d.o as number) >= 0;
 }
 
@@ -533,6 +540,7 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
   if (step.c !== 'all') q = q.eq('category', step.c);
   if (step.in === 1) q = q.eq('is_indoor', true);
   if (step.fr === 1) q = q.eq('is_free', true);
+  if (step.th === 1) q = q.eq('source', 'curated').like('external_id', `${THREADS_ID_PREFIX}%`);
 
   const [{ data, error }, taste] = await Promise.all([q.limit(400), loadEventTaste(db)]);
   if (error) throw error;
@@ -543,6 +551,7 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
   }
 
   sortEvents(rows, today, wknd, taste);
+  capThreads(rows, EVENT_PAGE);
   // 第一頁留最後一格給還沒學過的類型（換換口味），讓喜好有機會長出新方向
   const exploreId = step.o === 0 ? placeExplore(rows, taste, EVENT_PAGE) : null;
 
@@ -584,7 +593,7 @@ function badgeText(ev: EventRow, today: string): { label: string; bg: string; co
   const daysToStart = daysBetween(today, ev.start_date);
   if (daysLeft === 0) return { label: '🔥 今天最後一天', bg: C.coralBg, color: C.coral };
   if (daysLeft > 0 && daysLeft <= 7) return { label: `🔥 剩 ${daysLeft} 天結束`, bg: C.coralBg, color: C.coral };
-  if (ev.featured || ev.source === 'curated') return { label: '⭐ 精選推薦', bg: C.yellow, color: C.ink };
+  if (!isThreadsPick(ev) && (ev.featured || ev.source === 'curated')) return { label: '⭐ 精選推薦', bg: C.yellow, color: C.ink };
   if (daysToStart > 0 && daysToStart <= 7) return { label: `🆕 ${shortDate(ev.start_date)} 開始`, bg: C.green, color: C.ink };
   if (daysToStart <= 0 && daysToStart >= -7) return { label: '🆕 新開展', bg: C.green, color: C.ink };
   return null;
@@ -629,24 +638,30 @@ function eventBubble(ev: EventRow, ctx: CardContext, size: string): Flex {
   ].join('・');
 
   const body: Flex[] = [];
-  if (badge) {
+  const badges = [badge, isThreadsPick(ev) ? { label: THREADS_LABEL, bg: C.sky, color: C.ink } : null].filter(
+    (b) => b !== null
+  );
+  if (badges.length) {
     body.push(
-      fRow([
-        fCol([fText(badge.label, { size: 'xs', weight: 'bold', color: badge.color, wrap: false })], {
-          backgroundColor: badge.bg,
-          cornerRadius: 'md',
-          paddingTop: 'xs',
-          paddingBottom: 'xs',
-          paddingStart: 'sm',
-          paddingEnd: 'sm',
-          flex: 0,
-        }),
-      ])
+      fRow(
+        badges.map((b) =>
+          fCol([fText(b.label, { size: 'xs', weight: 'bold', color: b.color, wrap: false })], {
+            backgroundColor: b.bg,
+            cornerRadius: 'md',
+            paddingTop: 'xs',
+            paddingBottom: 'xs',
+            paddingStart: 'sm',
+            paddingEnd: 'sm',
+            flex: 0,
+          })
+        ),
+        { spacing: 'sm' }
+      )
     );
   }
 
   body.push(
-    fText(clip(ev.title, 70), { weight: 'bold', size: 'lg', margin: badge ? 'sm' : 'none', maxLines: 2 }),
+    fText(clip(ev.title, 70), { weight: 'bold', size: 'lg', margin: badges.length ? 'sm' : 'none', maxLines: 2 }),
     fText(`📅 ${period}${distText ? `・${distText}` : ''}`, { color: C.soft, size: 'xs', margin: 'sm' }),
     fText(tags, { color: C.ink, size: 'xs', margin: 'xs' }),
     ...(why ? [fText(why, { color: C.coral, size: 'xs', margin: 'xs', weight: 'bold' })] : []),
@@ -742,13 +757,16 @@ function buildQuickButtons(step: EventStep, total: number, shownCount: number): 
 
   const cats: EventCategory[] = ['all', 'exhibition', 'market', 'season', 'music'];
   for (const c of cats) {
-    if (c === step.c && !step.w && !step.in && !step.fr) continue;
+    if (c === step.c && !step.w && !step.in && !step.fr && !step.th) continue;
     buttons.push({
       label: EVENT_CATEGORY_META[c].label,
       data: { s: 'ev', c, ...(step.w ? { w: step.w } : {}), o: 0 },
     });
   }
 
+  if (step.th !== 1) {
+    buttons.push({ label: THREADS_LABEL, data: { s: 'ev', c: 'all', th: 1, o: 0 } });
+  }
   if (step.w !== 'wknd') {
     buttons.push({ label: '🗓️ 這週末', data: { s: 'ev', c: step.c, w: 'wknd', o: 0 } });
   }
@@ -768,6 +786,7 @@ export async function eventReply(db: SupabaseClient, step: EventStep, now: Date 
     step.w === 'wknd' ? '這週末' : '最近',
     step.in === 1 ? '室內' : '',
     step.fr === 1 ? '免費' : '',
+    step.th === 1 ? 'Threads 推薦' : '',
     EVENT_CATEGORY_META[step.c].short,
   ].filter(Boolean);
 

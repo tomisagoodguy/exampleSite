@@ -1,0 +1,170 @@
+{
+ "麟聚": {
+  "cuisine": "粵菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "榕居": {
+  "cuisine": "粵菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "同": {
+  "cuisine": "粵菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "興蓬萊台菜": {
+  "cuisine": "台灣菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "雍翠庭": {
+  "cuisine": "台灣菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "叁酒弍沏": {
+  "cuisine": "台灣菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "欣葉小聚 (南港)": {
+  "cuisine": "台灣菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "小品雅廚": {
+  "cuisine": "台灣菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "五月雪客家私房珍釀": {
+  "cuisine": "客家菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "北馥樓": {
+  "cuisine": "江浙菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "穆記牛肉麵": {
+  "cuisine": "麵食",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "麻糬寶寶": {
+  "cuisine": "小吃",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "好朋友涼麵": {
+  "cuisine": "小吃",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "真的好海鮮": {
+  "cuisine": "海鮮",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "筌": {
+  "cuisine": "日本菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "魚庒": {
+  "cuisine": "日本菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "和蒔炭火割烹": {
+  "cuisine": "日本菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "亘一郎": {
+  "cuisine": "日本菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "KUR": {
+  "cuisine": "時尚日本菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "笹鮨": {
+  "cuisine": "壽司",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "鮨天本 登龍門": {
+  "cuisine": "壽司",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "鮨野村": {
+  "cuisine": "壽司",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "天婦羅 杉村": {
+  "cuisine": "天婦羅",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Robin's 鐵板燒": {
+  "cuisine": "鐵板燒",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "N°168 Prime牛排館 (中山）": {
+  "cuisine": "牛排館",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "教父牛排": {
+  "cuisine": "牛排館",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Clover": {
+  "cuisine": "時尚法國菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Lin": {
+  "cuisine": "時尚法國菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "巴黎廳1930x高山英紀": {
+  "cuisine": "時尚法國菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Chaud Doux": {
+  "cuisine": "時尚法國菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "總裁藝文空間": {
+  "cuisine": "時尚歐陸菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "老烤箱": {
+  "cuisine": "義大利菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "頁小館": {
+  "cuisine": "國際菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Set.": {
+  "cuisine": "現代菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "Thai & Thai": {
+  "cuisine": "泰國菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "伊茲密爾土耳其廚房": {
+  "cuisine": "土耳其菜",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "陽明春天": {
+  "cuisine": "素食",
+  "source": "https://margaret.tw/the-plate-michelin-taipei/"
+ },
+ "A": {
+  "cuisine": "時尚法國菜",
+  "source": "https://dinelog.com.tw/guides/michelin-taiwan-2026"
+ },
+ "牡丹": {
+  "cuisine": "日式天婦羅",
+  "source": "https://dinelog.com.tw/guides/michelin-taiwan-2026"
+ },
+ "掬": {
+  "cuisine": "日本菜",
+  "source": "https://dinelog.com.tw/guides/michelin-taiwan-2026"
+ },
+ "Circum-": {
+  "cuisine": "創新菜",
+  "source": "https://dinelog.com.tw/guides/michelin-taiwan-2026"
+ },
+ "A Cut": {
+  "cuisine": "牛排屋",
+  "source": "https://dinelog.com.tw/guides/michelin-taiwan-2026"
+ }
+}

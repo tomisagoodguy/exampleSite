@@ -227,12 +227,13 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   }
 }
 
-/* 桌面：Hero 壓成一列（標題｜行程鈕｜身份與分類），原本約 200px 高，清單第一屏只看得到幾列 */
+/* 桌面：Hero 壓成兩列（標題｜身份與分類，下面一列功能按鈕）；五顆按鈕擠在同一列會折成兩三行字 */
 @media (min-width: 900px) {
   .adv-hero {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
+    gap: 10px 12px;
     padding: 12px 20px;
   }
 
@@ -244,6 +245,8 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     display: flex;
     align-items: baseline;
     gap: 14px;
+    /* 留剛好放得下身份與分類的寬度，按鈕一律從第二列開始 */
+    flex: 1 0 calc(100% - 420px);
   }
 
   .adv-hero .adv-hero__title {
@@ -255,17 +258,13 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   .adv-hero .adv-hero__next-trip-btn {
     order: 1;
     width: auto;
-    margin: 0 0 0 auto;
+    margin: 0;
     padding: 7px 20px;
     font-size: 0.95rem;
-  }
-
-  .adv-hero .adv-hero__food-btn {
-    margin-left: 0;
+    white-space: nowrap;
   }
 
   .adv-hero .adv-hero__actions {
-    order: 2;
     flex-direction: row;
     align-items: center;
     margin-right: 150px;
@@ -386,6 +385,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-hero__food-btn {
   margin-top: 10px;
   background: var(--adv-washi);
+  color: var(--adv-ink);
 }
 
 .adv-hero__next-trip-btn:active {
@@ -2033,7 +2033,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   border-radius: 999px;
   background: var(--adv-card);
   border: 2px solid var(--adv-ink);
-  color: var(--adv-on-flat);
+  color: var(--adv-ink);
   font-family: var(--adv-font);
   font-size: 0.88rem;
   cursor: pointer;
@@ -2092,4 +2092,47 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 
 .adv-lt-badges {
   font-size: 0.85rem;
+}
+
+/* 📋 貼文拆地點：一列一個，整列可點（手機至少 44px 高） */
+.adv-lt-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+
+.adv-lt-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  cursor: pointer;
+}
+
+.adv-modal .adv-lt-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+}
+
+.adv-lt-check span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.adv-lt-check small {
+  color: var(--adv-ink-soft, inherit);
+}
+
+.adv-lt-paste-save {
+  width: 100%;
+  min-height: 48px;
 }

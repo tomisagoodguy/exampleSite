@@ -2,12 +2,13 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { blindFoodMessage, detailText, foodMenu, foodMessage, listMenu, multiTripMessage, planMessage, plansMessage, priceMenu, storyText, typeMenu, type Message, type OutingStep } from './cards.ts';
 import { FOOD, PRICE_TIER, findFood, getSavedLocation, isValidCoord } from './food.ts';
-import { isListKey, isMeal } from './foodrules.ts';
+import { isListPick, isMeal } from './foodrules.ts';
 import { listedNearStops, listedNearText } from './foodlists.ts';
 import { findBlindFood } from './pick.ts';
 import { fetchGuideStories } from './stories.ts';
 import { fetchGuide, isWet, planFor, suggest, suggestMulti, SUGGEST_LABEL, type DayWeather, type Plan } from './suggest.ts';
 import { transitReport } from './tdx.ts';
+import { shareLink, shareText } from './share-core.ts';
 
 const PICKS_MAX = 5;
 const WHY_MAX = 80;
@@ -32,7 +33,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
     );
   }
   if (d.s === 'type') return isIds(d.x) && isKm(d.km) && isWhen(d.w);
-  if (d.s === 'info' || d.s === 'story') return isId(d.g);
+  if (d.s === 'info' || d.s === 'story' || d.s === 'share' || d.s === 'unshare') return isId(d.g);
   if (d.s === 'take' || d.s === 'like' || d.s === 'save') return isId(d.g) && isDate(d.d) && (d.l === undefined || isId(d.l));
   if (d.s === 'tr') return isCoord(d.p) && typeof d.n === 'string' && d.n.length <= 40;
   if (d.s === 'eat' || d.s === 'food' || d.s === 'price' || d.s === 'blind' || d.s === 'lists') {
@@ -41,7 +42,7 @@ export function isOutingStep(data: unknown): data is OutingStep {
       (d.d === undefined || isDate(d.d)) && Number.isInteger(d.o) && (d.o as number) >= 0 &&
       (d.pr === undefined || Object.hasOwn(PRICE_TIER, String(d.pr))) &&
       (d.m === undefined || isMeal(d.m)) &&
-      (d.l === undefined || isListKey(d.l)) &&
+      (d.l === undefined || isListPick(d.l)) &&
       (d.any === undefined || d.any === 1) &&
       (d.clr === undefined || d.clr === 1)
     );
@@ -153,6 +154,19 @@ export async function outingMessage(
       const nearFood = await listedNearStops(db, guide.stops.map((s) => ({ lat: s.place?.lat ?? null, lng: s.place?.lng ?? null })));
       return { type: 'text', text: detailText(guide, true, storied, nearFood) };
     }
+    case 'share': {
+      if (!actor) return { type: 'text', text: '這個按鈕只給 LINE 帳號有登記的人用' };
+      const guide = await fetchGuide(db, step.g);
+      if (!guide) return { type: 'text', text: '這條懶人包已經刪掉了，按「換一個」看別的' };
+      const token = await openShareLink(db, guide.id, actor);
+      return { type: 'text', text: shareText(guide, shareLink(token)) };
+    }
+    case 'unshare': {
+      if (!actor) return { type: 'text', text: '這個按鈕只給 LINE 帳號有登記的人用' };
+      const closed = await closeShareLink(db, step.g);
+      if (closed === null) return { type: 'text', text: '沒關成功，等一下再按一次' };
+      return { type: 'text', text: closed ? '🔒 分享連結關掉了，之前傳出去的連結打不開了；要再分享按「📤 傳給朋友」會換新網址' : '這條本來就沒有開分享連結' };
+    }
     case 'story': {
       const guide = await fetchGuide(db, step.g);
       if (!guide) return { type: 'text', text: '這條懶人包已經刪掉了，按「換一個」看別的' };
@@ -257,4 +271,32 @@ export async function weeklyMessage(db: SupabaseClient, picks: WeeklyPick[]) {
   const plans = await planFor(db, picks);
   const message = plansMessage(plans, picks.map((p) => p.why), picks.map((p) => p.guide));
   return { message, report: plans.map(report) };
+}
+
+/** 開（或拿回原本的）分享連結；SQL 還沒跑或失敗回 null，照樣分享文字 */
+export async function openShareLink(db: SupabaseClient, guideId: number, actor: string): Promise<string | null> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return null;
+  try {
+    const { data, error } = await db.rpc('dating_map_share_guide', { p_passphrase: pass, p_guide_id: guideId, p_by: actor });
+    if (error) throw error;
+    return typeof data === 'string' ? data : null;
+  } catch (err) {
+    console.error('[line-webhook] 開分享連結失敗', err instanceof Error ? err.message : 'unknown');
+    return null;
+  }
+}
+
+/** 關掉分享連結：true 關了、false 本來就沒開、null 失敗 */
+async function closeShareLink(db: SupabaseClient, guideId: number): Promise<boolean | null> {
+  const pass = Deno.env.get('DATING_MAP_PASSPHRASE') ?? '';
+  if (!pass) return null;
+  try {
+    const { data, error } = await db.rpc('dating_map_unshare_guide', { p_passphrase: pass, p_guide_id: guideId });
+    if (error) throw error;
+    return data === true;
+  } catch (err) {
+    console.error('[line-webhook] 關分享連結失敗', err instanceof Error ? err.message : 'unknown');
+    return null;
+  }
 }

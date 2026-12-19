@@ -16,6 +16,8 @@ import {
   IdeaTier,
   ideaTier,
   guideDay,
+  isWalkGuide,
+  isAfterWorkWalkGuide,
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
@@ -27,6 +29,9 @@ import { photoStripHTML } from './photos';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isIndoorMajority } from './occasions';
+import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
+import { mealLines, type MealStop } from '../../../supabase/functions/line-webhook/mealstop';
+import { guideStopHonest } from '../../../supabase/functions/line-webhook/honest';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
 import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
 
@@ -174,6 +179,8 @@ export interface CardActions {
   onMarkDone: (place: PlaceEntry) => void;
   onReopen: (place: PlaceEntry) => void;
   onToggleLike: (place: PlaceEntry) => void;
+  /** 投表情（🔥／💸／👎）；同一種再按一次取消 */
+  onReaction?: (place: PlaceEntry, reaction: Reaction) => void;
   onEdit: (place: PlaceEntry) => void;
   onDelete: (place: PlaceEntry) => void;
   onReschedule: (place: PlaceEntry) => void;
@@ -238,15 +245,34 @@ function canNavigate(place: PlaceEntry): boolean {
   return (place.lat != null && place.lng != null) || Boolean(place.address || place.mrt_station);
 }
 
+/** 表情投票列：🔥 超想去、💸 太貴、👎 不要；按的人是網頁目前的身分，跟 LINE「超想去 XX」同一份資料。手機一排三顆、每顆 44px 高 */
+function reactionRowHTML(place: PlaceEntry): string {
+  const buttons = REACTION_KEYS.map((r) => {
+    const who = whoReacted(place, r);
+    const info = REACTION_INFO[r];
+    return `<button type="button" class="adv-react-btn adv-react-btn--${r}${who.length ? ' adv-react-btn--on' : ''}" data-action="reaction" data-reaction="${r}" data-id="${place.id}" aria-pressed="${who.length > 0}">
+      <span>${info.emoji} ${info.label}</span>${who.length ? `<small>${who.map((w) => esc(w)).join('、')}</small>` : ''}
+    </button>`;
+  }).join('');
+  const hint = whoReacted(place, 'nope').length ? '<p class="adv-react-hint">👎 之後去哪玩、排行程、找吃的都不會推這個</p>' : '';
+  return `<div class="adv-react-row">${buttons}</div>${hint}`;
+}
+
+/** 剛投過表情的清單列：重畫後保持展開 */
+let keepDetailOpenId: number | null = null;
+
 function ideaRow(place: PlaceEntry, addedText = ''): string {
   const config = CATEGORY_CONFIG[place.category];
   const hasNote = Boolean(place.note);
+  const summary = reactionSummary(place);
+  const open = keepDetailOpenId === place.id;
   return `
     <div class="adv-row-wrap" data-place="${place.id}">
       <div class="adv-row" style="--cat-color:${config?.color || '#999'}">
         <span class="adv-row-dot" title="${config?.label || place.category}"></span>
-        <div class="adv-row-main" ${hasNote ? `data-action="expand" data-id="${place.id}"` : ''}>
+        <div class="adv-row-main" data-action="expand" data-id="${place.id}">
           <span class="adv-row-name">${place.name}</span>
+          ${summary ? `<span class="adv-row-react">${esc(summary)}</span>` : ''}
           ${metaLine(place) ? `<span class="adv-row-meta">${metaLine(place)}</span>` : ''}
           ${addedText ? `<span class="adv-row-added">${addedText}</span>` : ''}
         </div>
@@ -255,7 +281,7 @@ function ideaRow(place: PlaceEntry, addedText = ''): string {
         <button class="adv-row-delete" data-action="delete" data-id="${place.id}" title="刪除">🗑</button>
       </div>
       ${staleBannerHTML(place, true)}
-      ${hasNote ? `<div class="adv-row-detail" hidden>${noteHTML(place.note as string)}</div>` : ''}
+      <div class="adv-row-detail"${open ? '' : ' hidden'}>${hasNote ? `<div>${noteHTML(place.note as string)}</div>` : ''}${reactionRowHTML(place)}</div>
     </div>
   `;
 }
@@ -282,6 +308,7 @@ function proposedCard(place: PlaceEntry): string {
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
       ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
+      ${reactionRowHTML(place)}
       <div class="adv-like-row">
         ${likeButtons}
         <button class="adv-card-btn adv-card-btn--primary adv-confirm-btn" data-action="confirm" data-id="${place.id}">✅ 定案</button>
@@ -359,6 +386,10 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
       else if (action === 'done') actions.onMarkDone(place);
       else if (action === 'reopen') actions.onReopen(place);
       else if (action === 'like') actions.onToggleLike(place);
+      else if (action === 'reaction') {
+        if (el.closest('.adv-row-wrap')) keepDetailOpenId = place.id;
+        actions.onReaction?.(place, (el as HTMLElement).dataset.reaction as Reaction);
+      }
       else if (action === 'edit') actions.onEdit(place);
       else if (action === 'delete') actions.onDelete(place);
       else if (action === 'reschedule') actions.onReschedule(place);
@@ -851,6 +882,8 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
   const config = place ? CATEGORY_CONFIG[place.category] : undefined;
   const color = config?.color || 'var(--adv-muted)';
   const meta = place ? metaLine(place) : '';
+  // 🧭 誠實提醒：跟 LINE「📖 詳細」同一支（honest.ts），只看這站的原文與地點名稱、分類
+  const honest = guideStopHonest({ ...stop, place: place ? { name: place.name, category: place.category } : null });
 
   return `
     ${stop.transit && index > 0 ? `<div class="adv-guide-transit">${esc(stop.transit)}</div>` : ''}
@@ -869,6 +902,7 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
           ${stop.cost ? `<span class="adv-guide-chip">💰 ${esc(stop.cost)}</span>` : ''}
         </div>` : ''}
         ${stop.tip ? `<div class="adv-guide-stop-tip">💡 ${esc(stop.tip)}</div>` : ''}
+        ${honest.length ? `<div class="adv-guide-stop-honest" title="誠實提醒：實際可能跟想的不一樣">🧭 ${honest.map((n) => `<span>${esc(n.text)}</span>`).join('')}</div>` : ''}
         ${story ? storyHTML(story) : ''}
       </div>
       ${hasCoords(place)
@@ -876,6 +910,46 @@ function guideStopHTML(stop: GuideStop, place: PlaceEntry | undefined, index: nu
         : ''}
     </div>
   `;
+}
+
+/** 🍴 吃飯站：路線沒排吃的時，從自己的美食資料庫順路插一家；不編號，文字跟 LINE 卡片同一份 */
+function guideMealHTML(meal: MealStop): string {
+  const { title, note, hours } = mealLines(meal);
+  return `
+    <div class="adv-guide-stop adv-guide-meal">
+      <span class="adv-guide-stop-num adv-guide-stop-num--free" aria-hidden="true">🍴</span>
+      <div class="adv-guide-stop-body">
+        <div class="adv-guide-stop-name">${esc(title)}</div>
+        <div class="adv-card-meta">${esc(note)}</div>
+        <div class="adv-card-meta">${esc(hours)}</div>
+      </div>
+      <a class="adv-card-btn adv-card-btn--icon adv-guide-stop-nav" href="${esc(meal.url)}" target="_blank" rel="noopener" title="在地圖看 ${esc(meal.name)}">🗺️</a>
+    </div>`;
+}
+
+/** 這次開著頁面讀過的吃飯站；鍵含站序，改過路線就重讀 */
+const guideMeals = new Map<string, Promise<MealStop[]>>();
+
+/** 展開懶人包時才讀吃飯站並插進時間軸；讀不到就只有原本的站，下次展開再試 */
+async function showGuideMeals(guide: Guide, load: GuideHandlers['loadMeals']): Promise<void> {
+  const key = `${guide.id}:${guide.stops.map((s) => `${s.place_id ?? s.label}@${s.time_text ?? ''}`).join('|')}`;
+  let pending = guideMeals.get(key);
+  if (!pending) {
+    pending = load(guide);
+    guideMeals.set(key, pending);
+  }
+  let meals: MealStop[];
+  try {
+    meals = await pending;
+  } catch (err) {
+    console.warn('讀取吃飯站失敗', err);
+    guideMeals.delete(key);
+    return;
+  }
+  // 等資料時可能已經重畫過，一律找現在畫面上的那張
+  const timeline = document.querySelector(`#adv-guide-detail-${guide.id} .adv-guide-timeline`);
+  if (!timeline || timeline.querySelector('.adv-guide-meal')) return;
+  meals.forEach((m) => timeline.querySelector(`[data-stop-index="${m.after}"]`)?.insertAdjacentHTML('afterend', guideMealHTML(m)));
 }
 
 /** 加入幾天內算「新的」：卡片標 🆕、排到最前面 */
@@ -895,8 +969,14 @@ function guideNewBadge(guide: Guide): string {
 
 /** 各條懶人包的排序結果（跟 LINE「去哪玩」同一個分數）；null＝還沒算，排序維持新加入優先 */
 let guideRanks: ReadonlyMap<number, GuideRank> | null = null;
-/** 'taste'＝適合我們優先；'new'＝新加入優先（原本的排法） */
-let guideSortMode: 'taste' | 'new' = 'taste';
+/** 'taste'＝適合我們優先；'new'＝新加入優先（原本的排法）；'date'＝全部照加入日期新到舊 */
+let guideSortMode: 'taste' | 'new' | 'date' = 'taste';
+
+/** 加入時間（毫秒），讀不到當最舊 */
+function guideAddedAt(guide: Guide): number {
+  const t = Date.parse(guide.created_at);
+  return Number.isFinite(t) ? t : 0;
+}
 
 export function setGuideTaste(ranks: ReadonlyMap<number, GuideRank> | null): void {
   guideRanks = ranks && ranks.size ? ranks : null;
@@ -961,6 +1041,7 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
         <div class="adv-card-actions">
           ${speechSupported ? `<button class="adv-card-btn" data-guide-action="speak" data-guide-id="${guide.id}">🔊 聽導覽</button>` : ''}
           <button class="adv-card-btn" data-guide-action="poster" data-guide-id="${guide.id}">🎨 海報</button>
+          <button class="adv-card-btn" data-guide-action="share" data-guide-id="${guide.id}" title="給朋友一個只看得到這條路線的連結，看不到帳本和收藏">📤 傳給朋友</button>
           ${routeUrl ? `<a class="adv-card-btn" href="${routeUrl}" target="_blank" rel="noopener">🗺️ 整條路線</a>` : ''}
           ${guide.source_url ? `<a class="adv-card-btn adv-card-btn--ghost" href="${esc(guide.source_url)}" target="_blank" rel="noopener">🔗 原文</a>` : ''}
           <button class="adv-card-btn" data-guide-action="like" data-guide-id="${guide.id}" title="跟 LINE 的按鈕一樣，之後多推這類">❤️ 喜歡</button>
@@ -1048,9 +1129,11 @@ export interface GuideFilter {
   occasion: 'all' | string;
   /** 'indoor' = 只看室內為主的路線（occasions.ts isIndoorMajority，依各站地點的 is_indoor 判斷） */
   rain: 'all' | 'indoor';
+  /** 'walk' = 全程步行可達的散步路線；'afterwork' = 半日＋北北基捷運可達的下班散步路線 */
+  walk: 'all' | 'walk' | 'afterwork';
 }
 
-export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all' };
+export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all', walk: 'all' };
 
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
@@ -1075,6 +1158,8 @@ function matchOwn(guide: Guide, f: GuideFilter): boolean {
   if (f.scene !== 'all' && !guide.scenes.includes(f.scene)) return false;
   if (f.duration !== 'all' && guide.duration !== f.duration) return false;
   if (f.rain === 'indoor' && !isIndoorMajority(guide, guidePlaceById)) return false;
+  if (f.walk === 'walk' && !isWalkGuide(guide, guidePlaceById)) return false;
+  if (f.walk === 'afterwork' && !isAfterWorkWalkGuide(guide, guidePlaceById)) return false;
   return true;
 }
 
@@ -1115,10 +1200,8 @@ export function focusGuide(id: number): void {
   if (!card) return;
   const head = card.querySelector<HTMLElement>('.adv-guide-head');
   const detail = document.getElementById(`adv-guide-detail-${id}`);
-  if (detail && detail.hidden) {
-    detail.hidden = false;
-    head?.setAttribute('aria-expanded', 'true');
-  }
+  // 走標題的點擊，吃飯站才會一起讀
+  if (detail && detail.hidden) head?.click();
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1163,14 +1246,15 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bindHorizontalWheel(bar);
 
   type Key = keyof GuideFilter;
-  const chip = (key: Key, value: string, label: string) => {
+  const chip = (key: Key, value: string, label: string, title?: string) => {
     const active = current[key] === value;
     const count = filterGuideList(guides, { ...current, [key]: value } as GuideFilter).length;
-    return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}">${label}<span class="adv-guide-season-count">${count}</span></button>`;
+    const titleAttr = title ? ` title="${esc(title)}"` : '';
+    return `<button class="adv-guide-season ${active ? 'is-active' : ''}" data-gf-key="${key}" data-gf-value="${value}" aria-pressed="${active}"${titleAttr}>${label}<span class="adv-guide-season-count">${count}</span></button>`;
   };
   const sep = '<span class="adv-guide-filter-sep" aria-hidden="true"></span>';
   const noneActive =
-    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all';
+    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all' && current.walk === 'all';
   // 只列至少一條路線有標的節慶
   const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
 
@@ -1178,9 +1262,12 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
     chip('rain', 'indoor', '☔ 雨天也能走'),
+    chip('walk', 'walk', '🚶 散步路線', '非多日行程，各站相鄰步行 1.5 公里內、總步距 5 公里內'),
+    chip('walk', 'afterwork', '🌆 下班散步', '半日散步路線，且各站都在北北基捷運可達範圍'),
     ...(guideRanks
       ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="跟 LINE「去哪玩」同一套排序（想做清單、節慶、兩人口味、省錢月、去過、距離）；關掉就是新加入的排最前面">💞 適合我們</button>`]
       : []),
+    `<button class="adv-guide-season ${guideSortMode === 'date' ? 'is-active' : ''}" data-guide-date aria-pressed="${guideSortMode === 'date'}" title="全部照加入日期排，最新的在最上面（多日旅行整趟一起）">🕒 最新加入</button>`,
     ...(guidePicks.length
       ? [`<button class="adv-guide-season ${guideSavedOnly ? 'is-active' : ''}" data-guide-saved aria-pressed="${guideSavedOnly}" title="跟 LINE「我的收藏」同一份：你收藏的在前，再來是對方收藏的">📌 我的收藏<span class="adv-guide-season-count">${guidePicks.length}</span></button>`]
       : []),
@@ -1197,6 +1284,10 @@ function renderGuideFilterBar(guides: Guide[], current: GuideFilter, onChange: (
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
   bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
     guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
+    onChange(current);
+  });
+  bar.querySelector('[data-guide-date]')?.addEventListener('click', () => {
+    guideSortMode = guideSortMode === 'date' ? (guideRanks ? 'taste' : 'new') : 'date';
     onChange(current);
   });
   bar.querySelector('[data-guide-saved]')?.addEventListener('click', () => {
@@ -1223,6 +1314,10 @@ export interface GuideHandlers {
   onReact: (guide: Guide, action: 'like' | 'save' | 'pick') => void;
   onEdit: (guide: Guide) => void;
   onDelete: (guide: Guide) => void;
+  /** 📤 傳給朋友：開分享連結＋跟 LINE 同一份文字（share-core.ts） */
+  onShare: (guide: Guide) => void;
+  /** 🍴 展開時讀這條的吃飯站 */
+  loadMeals: (guide: Guide) => Promise<MealStop[]>;
 }
 
 /** 懶人包：別人怎麼排一日行程，每一站都對應到單一座標的地點 */
@@ -1247,7 +1342,9 @@ export function renderGuides(
   const byId = new Map(searchedGuides.map((g) => [g.id, g]));
   const guides = guideSavedOnly
     ? guidePicks.flatMap((p) => byId.get(p.guide) ?? [])
-    : ranks && guideSortMode === 'taste'
+    : guideSortMode === 'date'
+      ? sortByTaste(shown, guideAddedAt)
+      : ranks && guideSortMode === 'taste'
       ? sortByTaste(shown, (g) => ranks.get(g.id)?.score ?? 0)
       : [...shown.filter(guideIsNew), ...shown.filter((g) => !guideIsNew(g))];
 
@@ -1264,6 +1361,7 @@ export function renderGuides(
     const detail = document.getElementById(id);
     if (detail) detail.hidden = false;
   });
+  guides.filter((g) => openIds.has(`adv-guide-detail-${g.id}`)).forEach((g) => void showGuideMeals(g, handlers.loadMeals));
 
   mount.querySelectorAll('[data-guide-action]').forEach((el) => {
     const btn = el as HTMLElement;
@@ -1288,6 +1386,10 @@ export function renderGuides(
         handlers.onDelete(guide);
         return;
       }
+      if (btn.dataset.guideAction === 'share') {
+        handlers.onShare(guide);
+        return;
+      }
       if (btn.dataset.guideAction === 'poster') {
         openPosterModal(guidePosterData(guide, placeById));
         return;
@@ -1301,6 +1403,7 @@ export function renderGuides(
       if (!detail) return;
       detail.hidden = !detail.hidden;
       btn.setAttribute('aria-expanded', `${!detail.hidden}`);
+      if (!detail.hidden) void showGuideMeals(guide, handlers.loadMeals);
     });
   });
 
@@ -1312,9 +1415,9 @@ export function renderGuides(
 
 // ───────────────────────── 行程海報 ─────────────────────────
 
-function posterStop(seq: number, label: string, timeText: string | null, place: PlaceEntry | undefined, extra: string | null): PosterStop {
+function posterStop(seq: number, label: string, timeText: string | null, place: PlaceEntry | undefined, extra: string | null, tip: string | null = null): PosterStop {
   const config = place ? CATEGORY_CONFIG[place.category] : undefined;
-  return { seq, label, timeText, color: config?.color || '#8C6A55', categoryLabel: config?.label || null, extra };
+  return { seq, label, timeText, color: config?.color || '#8C6A55', categoryLabel: config?.label || null, extra, tip };
 }
 
 function safeFilename(text: string): string {
@@ -1324,8 +1427,8 @@ function safeFilename(text: string): string {
 function guidePosterData(guide: Guide, placeById: Map<number, PlaceEntry>): PosterData {
   const stops = guide.stops.map((s) => {
     const place = s.place_id != null ? placeById.get(s.place_id) : undefined;
-    const extra = [s.must_try ? `⭐ ${s.must_try}` : '', s.cost ? `💰 ${s.cost}` : ''].filter(Boolean).join('   ') || s.tip;
-    return posterStop(s.seq, s.label, s.time_text, place, extra || null);
+    const extra = [s.must_try ? `⭐ ${s.must_try}` : '', s.cost ? `💰 ${s.cost}` : ''].filter(Boolean).join('   ') || null;
+    return posterStop(s.seq, s.label, s.time_text, place, extra, s.tip);
   });
   const subtitle = [
     guide.region ? `📍 ${guide.region}` : '',
@@ -1354,6 +1457,75 @@ function dayPosterData(dayKey: string, places: PlaceEntry[]): PosterData {
     footnote: null,
     filename: `${safeFilename(dayKey === UNSCHEDULED_KEY ? '未排日期行程' : dayKey)}.png`,
   };
+}
+
+/**
+ * 📤 傳給朋友的面板：上面是要傳的文字（跟 LINE 同一份），下面四顆鈕。
+ * 手機優先：「分享」走系統分享面板直接選 LINE；不支援的瀏覽器改成複製
+ */
+export function openShareModal(opts: {
+  title: string;
+  text: string;
+  link: string | null;
+  onUnshare: () => Promise<boolean>;
+}): void {
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const { root, close } = openModal(`
+    <h3>📤 傳給朋友</h3>
+    <p class="adv-share-hint">${
+      opts.link
+        ? '朋友點連結只看得到這條路線（住宿那站不列），看不到帳本、收藏和投票。'
+        : '分享連結暫時開不了，先傳文字。'
+    }</p>
+    <pre class="adv-share-preview">${esc(opts.text)}</pre>
+    <div class="adv-share-actions">
+      ${canShare ? '<button class="adv-modal-btn adv-modal-btn--primary" data-share="native">📤 分享到 LINE…</button>' : ''}
+      <button class="adv-modal-btn${canShare ? '' : ' adv-modal-btn--primary'}" data-share="text">📋 複製文字</button>
+      ${opts.link ? '<button class="adv-modal-btn" data-share="link">🔗 只複製連結</button>' : ''}
+      ${opts.link ? '<button class="adv-modal-btn adv-modal-btn--ghost" data-share="off">🔒 關掉連結</button>' : ''}
+      <button class="adv-modal-btn adv-modal-btn--ghost" data-share="close">關閉</button>
+    </div>
+  `);
+  root.querySelector('.adv-modal')?.classList.add('adv-modal--share');
+
+  const copy = async (value: string, done: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      vibrate(8);
+      showToast(done);
+    } catch {
+      showToast('複製不了，長按上面的文字自己選取');
+    }
+  };
+
+  root.querySelectorAll<HTMLButtonElement>('[data-share]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.share;
+      if (act === 'close') return close();
+      if (act === 'text') return copy(opts.text, '已複製，貼到 LINE 就好');
+      if (act === 'link' && opts.link) return copy(opts.link, '已複製連結');
+      if (act === 'native') {
+        try {
+          await navigator.share({ title: opts.title, text: opts.text });
+        } catch {
+          // 使用者取消分享面板，不需處理
+        }
+        return;
+      }
+      if (act === 'off') {
+        btn.disabled = true;
+        try {
+          const was = await opts.onUnshare();
+          showToast(was ? '🔒 連結關掉了，傳出去的網址打不開了' : '這條本來就沒開連結');
+          close();
+        } catch (err) {
+          console.error('關分享連結失敗', err);
+          showToast('沒關成功，再按一次');
+          btn.disabled = false;
+        }
+      }
+    })
+  );
 }
 
 type PosterMode = 'poster' | 'gantt';

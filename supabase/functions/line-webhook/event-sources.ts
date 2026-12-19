@@ -73,6 +73,9 @@ export function inferCategory(sourceCat: number, title: string, desc: string): R
   return 'music';
 }
 
+/** 說明存全文（網頁可展開、LINE 卡片自己再截短）；上限跟 dating_map_events.summary 的 CHECK 一致 */
+const SUMMARY_MAX = 2000;
+
 export function cleanSummary(raw: string | undefined | null): string | null {
   if (!raw) return null;
   const plain = raw
@@ -82,7 +85,7 @@ export function cleanSummary(raw: string | undefined | null): string | null {
     .replace(/\r?\n+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return plain ? clip(plain, 220) : null;
+  return plain ? clip(plain, SUMMARY_MAX) : null;
 }
 
 export function safeUrl(raw: string | null | undefined): string | null {

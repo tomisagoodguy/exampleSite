@@ -1,14 +1,16 @@
 /** LINE 訊息的文字解析：固定規則、無副作用；之後接 Gemini 只換這一層 */
 import type { FoodKind, PriceTier } from './food.ts';
-import type { ListKey, Meal } from './foodrules.ts';
+import type { ListPick, Meal } from './foodrules.ts';
 import type { OutingStep } from './cards.ts';
 import type { EventCategory, EventStep } from './events.ts';
 import type { SuggestKind, SuggestWhen } from './suggest.ts';
 import { NAME_MAX as WISH_NAME_MAX, type WishAction } from './wish.ts';
+import { parseReactionCommand, type Reaction } from './reactions.ts';
 import { parsePickInput } from './pick.ts';
 import { parseDayRequest, parseRouteRequest, type DayRequest } from './dayplan-parse.ts';
 import { futureDate } from './checkup-date.ts';
 import { parseRecall } from './recall.ts';
+import { parseTripRequest, type TripRequest } from './tripplan.ts';
 
 export type Method = 'card' | 'account' | 'own';
 
@@ -33,7 +35,7 @@ export type Parsed =
   | { type: 'month' }
   | { type: 'balance' }
   | { type: 'food_ask'; meal?: Meal }
-  | { type: 'food_list'; list: ListKey }
+  | { type: 'food_list'; list: ListPick }
   | { type: 'food_kind'; kind: FoodKind; price?: PriceTier }
   | { type: 'food_blind'; kind?: FoodKind; price?: PriceTier; meal?: Meal }
   | { type: 'mid_ask'; price?: PriceTier }
@@ -49,7 +51,10 @@ export type Parsed =
   | { type: 'explore' }
   | { type: 'transit' }
   | { type: 'food_lists' }
+  /** 🥂 吃大餐（feast.ts） */
+  | { type: 'feast' }
   | { type: 'wish'; a: WishAction; q: string }
+  | { type: 'react'; r: Reaction; q: string }
   | { type: 'rain_check' }
   | { type: 'duel' }
   | { type: 'taste_report'; who: 'baby' | 'self' }
@@ -60,6 +65,9 @@ export type Parsed =
   | { type: 'checkup'; date: string | null }
   | { type: 'offline'; date: string | null }
   | { type: 'tripnext' }
+  | { type: 'trip_plan'; req: TripRequest }
+  | { type: 'trip_help' }
+  | { type: 'feedback' }
   | { type: 'recall'; q: string }
   | { type: 'year_ago' }
   | { type: 'travel_news' }
@@ -69,7 +77,9 @@ export type Parsed =
   | { type: 'group_unbind' }
   | { type: 'group_status' }
   | { type: 'night_check' }
-  | { type: 'vote' };
+  | { type: 'vote' }
+  /** 📋 全部功能（menu.ts） */
+  | { type: 'menu' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -87,7 +97,7 @@ function mealCommands(): Record<string, Parsed> {
 }
 
 /** 直接點名單：「米其林」「附近必比登」「500碗」 */
-const LIST_WORDS: Record<string, ListKey> = {
+const LIST_WORDS: Record<string, ListPick> = {
   米其林: 'michelin',
   米其林餐廳: 'michelin',
   必比登: 'bib',
@@ -97,6 +107,11 @@ const LIST_WORDS: Record<string, ListKey> = {
   黃仁勳: 'jensen',
   黃仁勳吃過: 'jensen',
   黃仁勳美食: 'jensen',
+  // 六份名單一起看
+  專家推薦: 'expert',
+  專家說好吃的: 'expert',
+  專家名單: 'expert',
+  名單推薦: 'expert',
 };
 
 function listCommands(): Record<string, Parsed> {
@@ -114,7 +129,21 @@ const ev = (c: EventCategory, extra: Partial<Omit<EventStep, 's' | 'c' | 'o'>> =
   step: { s: 'ev', c, ...extra, o: 0 },
 });
 
-const COMMANDS: Record<string, Parsed> = {
+/** 加新指令時 menu.ts 也要加一顆按鈕，menu_test.ts 會檢查 */
+export const COMMANDS: Record<string, Parsed> = {
+  全部功能: { type: 'menu' },
+  功能: { type: 'menu' },
+  功能選單: { type: 'menu' },
+  選單: { type: 'menu' },
+  說明: { type: 'menu' },
+  使用說明: { type: 'menu' },
+  怎麼用: { type: 'menu' },
+  指令: { type: 'menu' },
+  你會什麼: { type: 'menu' },
+  help: { type: 'menu' },
+  Help: { type: 'menu' },
+  '?': { type: 'menu' },
+  '？': { type: 'menu' },
   記帳: { type: 'form' },
   復原: { type: 'undo' },
   這個月: { type: 'month' },
@@ -187,11 +216,24 @@ const COMMANDS: Record<string, Parsed> = {
   演唱會: ev('music'),
   室內活動: ev('all', { in: 1 }),
   免費活動: ev('all', { fr: 1 }),
+  Threads: ev('all', { th: 1 }),
+  threads: ev('all', { th: 1 }),
+  Threads推薦: ev('all', { th: 1 }),
+  threads推薦: ev('all', { th: 1 }),
+  'Threads 推薦': ev('all', { th: 1 }),
   附近名店: { type: 'food_lists' },
   名店: { type: 'food_lists' },
   名單美食: { type: 'food_lists' },
   附近名單美食: { type: 'food_lists' },
   ...listCommands(),
+  吃大餐: { type: 'feast' },
+  平日大餐: { type: 'feast' },
+  約會餐廳: { type: 'feast' },
+  過節大餐: { type: 'feast' },
+  節日大餐: { type: 'feast' },
+  慶生餐廳: { type: 'feast' },
+  生日大餐: { type: 'feast' },
+  約會大餐: { type: 'feast' },
   附近交通: { type: 'transit' },
   即時交通: { type: 'transit' },
   附近公車: { type: 'transit' },
@@ -240,6 +282,10 @@ const COMMANDS: Record<string, Parsed> = {
   這週末投票: { type: 'vote' },
   // 📴 離線行程（offline.ts）：今天起第一個有計畫的日子寫成一則文字，留在聊天室沒訊號也看得到
   // 🎒 出遊當天：今天走到哪、下一站（網頁旅途中首頁同一套）
+  // 📝 出遊回饋：補答週一問過的、看最近的回饋（網頁懶人包分頁的回饋卡同一份）
+  回饋: { type: 'feedback' },
+  出遊回饋: { type: 'feedback' },
+  週末回饋: { type: 'feedback' },
   下一站: { type: 'tripnext' },
   今天行程: { type: 'tripnext' },
   今天走到哪: { type: 'tripnext' },
@@ -449,6 +495,9 @@ export function parseWish(trimmed: string): Parsed | null {
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
+  // 「連假 3天 預算20000」：要在記帳之前比，結尾的預算數字才不會被當成一筆帳
+  const trip = parseTripRequest(trimmed, today);
+  if (trip) return 'help' in trip ? { type: 'trip_help' } : { type: 'trip_plan', req: trip };
   // 「離線行程 明天」「存行程 12/20」
   const offline = /^(?:離線行程|存行程)\s*(.+)$/.exec(trimmed);
   if (offline) {
@@ -472,6 +521,9 @@ export function parseText(text: string, today: string): Parsed | null {
   // 在記帳之前比，「想去101」才不會被當成 101 元
   const wish = parseWish(trimmed);
   if (wish) return wish;
+  // 😀 表情投票：「超想去 XX」「太貴 XX」「不要 XX」（reactions.ts）
+  const react = parseReactionCommand(trimmed);
+  if (react && !NOT_A_NAME.test(react.q)) return { type: 'react', r: react.r, q: react.q };
   const midOrBlind = parseMidOrBlindFood(trimmed);
   if (midOrBlind) return midOrBlind;
   const pick = parsePickInput(trimmed);

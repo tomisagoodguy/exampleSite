@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertMatch } from 'jsr:@std/assert@1';
-import { betterOrder, checkupText, judgeHours, runCheckup, schedule, type CheckPlace } from './checkup.ts';
+import { betterOrder, checkupText, costEstimate, holidayOf, judgeHours, runCheckup, schedule, sunsetMinutes, type CheckPlace } from './checkup.ts';
 import { futureDate } from './checkup-date.ts';
 import { bestMatch, dayStory, parseRecall } from './recall.ts';
 import { dedupKey, NEWS_FEEDS, parseRss, pickNews, splitTitle } from './travelnews.ts';
@@ -103,4 +103,46 @@ Deno.test('travelnews：解析 RSS、拿掉媒體名、去重、排除出國', (
   assertEquals(pickNews([items]).length, 1);
   assertEquals(splitTitle('標題 - 媒體', '媒體'), '標題');
   assertEquals(dedupKey('A 1，b！'), 'a1b');
+});
+
+Deno.test('sunsetMinutes：台北冬天五點多、夏天六點多日落', () => {
+  const winter = sunsetMinutes('2026-12-17', 25.04, 121.56)!;
+  const summer = sunsetMinutes('2027-06-21', 25.04, 121.56)!;
+  assert(winter >= 17 * 60 && winter <= 17 * 60 + 15, `冬至前後 ${winter}`);
+  assert(summer >= 18 * 60 + 40 && summer <= 18 * 60 + 55, `夏至 ${summer}`);
+});
+
+Deno.test('holidayOf 與 costEstimate', () => {
+  assertEquals(holidayOf('2027-02-06')?.label, '春節連假');
+  assertEquals(holidayOf('2027-02-12'), null);
+  assertEquals(costEstimate([place(1, '餐廳', 'food', 25, 121), place(2, '步道', 'scenery', 25, 121), place(3, '飯店', 'stay', 25, 121)]), 800);
+});
+
+Deno.test('runCheckup：日落、連假、週一博物館、沒排吃的', () => {
+  // 2027-02-08 是春節連假的週一；10:00 出發排到傍晚才到觀景台
+  const ps = [
+    place(1, '美術館', 'museum', 25.04, 121.56, { is_indoor: true }),
+    place(2, '老街', 'shop', 25.05, 121.57, { is_indoor: false }),
+    place(3, '手作教室', 'diy', 25.05, 121.57, { is_indoor: true }),
+    place(4, '咖啡廳', 'cafe', 25.05, 121.57, { is_indoor: true }),
+    place(7, '桌遊店', 'diy', 25.05, 121.57, { is_indoor: true }),
+    place(5, '山頂觀景台', 'scenery', 25.06, 121.58),
+    place(6, '看夜景的平台', 'scenery', 25.06, 121.58),
+  ];
+  const c = runCheckup('2027-02-08', ps, () => null, null, false);
+  const texts = c.findings.map((f) => f.text).join('\n');
+  assertMatch(texts, /春節連假.*很多小店過年休息/);
+  assertMatch(texts, /週一休館，美術館/);
+  assertMatch(texts, /山頂觀景台 預計 .* 日落/);
+  assert(!/看夜景的平台 預計/.test(texts), '夜景不提醒日落');
+  assertMatch(texts, /中午沒排吃的/);
+  assert(c.sunset != null);
+  assertMatch(checkupText(c), /🌇 日落 1\d:\d\d・💰 兩人約 2,800 元/);
+});
+
+Deno.test('runCheckup：有排吃的就不提醒，短行程不管晚餐', () => {
+  const ps = [place(1, '早午餐', 'food', 25.04, 121.56), place(2, '公園', 'walk', 25.041, 121.561)];
+  const c = runCheckup('2026-12-22', ps, () => null, null, false);
+  assert(!c.findings.some((f) => /沒排吃的/.test(f.text)));
+  assert(!c.findings.some((f) => /日落|連假|週一/.test(f.text)));
 });

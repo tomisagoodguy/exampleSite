@@ -12,7 +12,6 @@ import { todayTaipei } from './occasions';
 import {
   OFFLINE_DAYS,
   OFFLINE_SNAPSHOT_VERSION,
-  liveLogs,
   offlineAddDays,
   offlineDayLabel,
   offlineDayText,
@@ -20,6 +19,8 @@ import {
   offlineNavUrl,
   nextStepIndex,
   pickOfflineDays,
+  plannedLogs,
+  tripDayStatus,
   tripSteps,
   type TripStep,
   type OfflineDay,
@@ -65,8 +66,8 @@ export function saveOfflineSnapshot(places: PlaceEntry[], guides: Guide[], today
   saving = saving.then(async () => {
     try {
       const to = offlineAddDays(today, OFFLINE_DAYS - 1);
-      const { logs, replacedIds } = await fetchOutingLogsRange(today, to);
-      const days = pickOfflineDays({ from: today, places, guides, logs: liveLogs(logs, replacedIds) });
+      const logs = await fetchOutingLogsRange(today, to);
+      const days = pickOfflineDays({ from: today, places, guides, logs: plannedLogs(logs) });
       const snap: OfflineSnapshot = { v: OFFLINE_SNAPSHOT_VERSION, savedAt: new Date().toISOString(), from: today, days };
       localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
       return snap;
@@ -178,7 +179,7 @@ function tripNextHTML(day: OfflineDay, live: boolean): string {
  * 🎒 旅途中首頁：今天有排行程或選好懶人包時，整頁最上面直接是今天走到哪、下一站。
  * 資料用離線版那份（跟 LINE「下一站」同一套規則）；打卡完 refresh 會重存一次，這塊跟著更新。過了這天就不見
  */
-export function renderTripDay(snap: OfflineSnapshot | null, onArrive: (placeId: number) => void, today = todayTaipei()): void {
+export function renderTripDay(snap: OfflineSnapshot | null, onArrive: (placeId: number) => void, onSkip: (logId: number, title: string) => void, today = todayTaipei()): void {
   const mount = document.getElementById('adv-tripday');
   if (!mount) return;
   const day = snap?.days.find((d) => d.date === today);
@@ -191,9 +192,11 @@ export function renderTripDay(snap: OfflineSnapshot | null, onArrive: (placeId: 
   }
   const next = nextStepIndex(steps);
   const doneCount = steps.filter((s) => s.done).length;
+  // 只有「👍 就去這條」選來的才能一鍵說沒去；排進 🧭 行程的用那邊的「↩️ 退回」
+  const skipLogId = !day.places.length && !doneCount ? day.guides[0]?.logId : undefined;
   mount.innerHTML = `
     <div class="adv-tripday__head">
-      <h2 class="adv-tripday__title">🎒 今天出遊中：${esc(title)}</h2>
+      <h2 class="adv-tripday__title">🎒 今天${tripDayStatus(steps)}：${esc(title)}</h2>
       <span class="adv-tripday__progress">走了 ${doneCount}／${steps.length} 站</span>
     </div>
     ${tripNextHTML(day, true)}
@@ -206,7 +209,11 @@ export function renderTripDay(snap: OfflineSnapshot | null, onArrive: (placeId: 
         </li>`
       )
       .join('')}</ol>
+    ${skipLogId != null ? '<div class="adv-tripday__actions"><button type="button" class="adv-tripday__btn" data-trip-skip>❌ 今天沒去</button></div>' : ''}
   `;
+  mount.querySelector<HTMLButtonElement>('[data-trip-skip]')?.addEventListener('click', () => {
+    if (skipLogId != null) onSkip(skipLogId, title);
+  });
   mount.querySelectorAll<HTMLButtonElement>('[data-trip-arrive]').forEach((btn) =>
     btn.addEventListener('click', () => onArrive(Number(btn.dataset.tripArrive)))
   );

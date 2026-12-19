@@ -1,7 +1,7 @@
 /** LINE 卡片（Flex Message）的排版：只把資料排成畫面，不查資料 */
 import { nearLine, type NearShop } from './foodlists.ts';
-import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type PriceTier, type Restaurant } from './food.ts';
-import { LISTS, LIST_ORDER, MEALS, MEAL_ORDER, fitText, kindsFor, resolveWhen, taipeiClock, whenText, type Meal } from './foodrules.ts';
+import { FOOD, FOOD_PAGE, PRICE_TIER, type FoodKind, type FoodResult, type FoodStep, type NearListed, type PriceTier, type Restaurant } from './food.ts';
+import { EXPERT, LISTS, LIST_ORDER, MEALS, MEAL_ORDER, fitText, kindsFor, listInfo, resolveWhen, taipeiClock, whenText, type Meal } from './foodrules.ts';
 import { spansText, timeConflict, type HoursLookup } from './hours.ts';
 import { mealGreeting, pickBlindKind, type BlindResult, type BlindStep } from './pick.ts';
 import { aqiLevel } from './aqi.ts';
@@ -30,7 +30,32 @@ import type { LightUpView } from './lightup.ts';
 import { axisCountText, axisPercent, nextStepText, POINTS_RULE_TEXT, type ExploreResult } from './explore-rules.ts';
 import { SITE_URL } from './richmenu.ts';
 import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
+import { mealLines, type MealStop } from './mealstop.ts';
 import { teaserBody, type GuideStories } from './stories.ts';
+import { FEEDBACK_OPTIONS, type FeedbackItem } from './feedback-core.ts';
+import { guideStopHonest, honestLine } from './honest.ts';
+import {
+  BUDGETS,
+  FEAST_KINDS,
+  FEAST_KIND_ORDER,
+  FEAST_TITLE,
+  ANY_DAY,
+  EXPLORE_TEXT,
+  reactionLabel,
+  reactionText,
+  type FeastReaction,
+  daysLeftText,
+  feastDay,
+  feastDistanceText,
+  holidayNote,
+  kindPickLabel,
+  type Budget,
+  type FeastDate,
+  type FeastKindPick,
+  type FeastOrigin,
+  type FeastPick,
+  type FeastResult,
+} from './feast-rules.ts';
 
 /**
  * 卡片按鈕的 postback。go 再推薦一條（km 目前這條的距離、x 看過的、w 日期模式、l 被換掉的推薦紀錄 id）、info 詳細、story 聽故事、type 挑類型、eat 挑吃的、price 挑價位、food 找店、
@@ -41,6 +66,9 @@ export type OutingStep =
   | { s: 'go'; k: SuggestKind; km?: number; x: number[]; w?: SuggestWhen; l?: number }
   | { s: 'info'; g: number }
   | { s: 'story'; g: number }
+  /** 📤 傳給朋友（開分享連結＋乾淨文字）、🔒 關掉分享連結（share-core.ts） */
+  | { s: 'share'; g: number }
+  | { s: 'unshare'; g: number }
   | { s: 'take'; g: number; d: string; l?: number }
   /** 每日推播的 ❤️ 喜歡、📌 收藏（加分線索；收藏另外列在「我的收藏」） */
   | { s: 'like'; g: number; d: string; l?: number }
@@ -55,20 +83,11 @@ export type OutingStep =
   /** tr 即時交通：p 座標、n 地名（卡片第一站或 LINE 定位） */
   | { s: 'tr'; p: [number, number]; n: string };
 
-export interface FeedbackDueItem {
-  log_id: number;
-  guide_id: number;
-  title: string;
-  target_date: string;
-  kind: string;
-}
+/** 週一要問的一條（和網頁回饋卡同一個形狀，feedback-core.ts） */
+export type FeedbackDueItem = FeedbackItem;
 
-export const FEEDBACK_OPTIONS: { rating: 'loved' | 'ok' | 'meh' | 'skipped'; label: string; emoji: string }[] = [
-  { rating: 'loved', label: '😍 超喜歡', emoji: '😍' },
-  { rating: 'ok', label: '🙂 還好', emoji: '🙂' },
-  { rating: 'meh', label: '😐 普通', emoji: '😐' },
-  { rating: 'skipped', label: '❌ 沒去', emoji: '❌' },
-];
+/** 回饋選項：網頁懶人包分頁的回饋卡用同一份（feedback-core.ts） */
+export { FEEDBACK_OPTIONS };
 
 type Flex = Record<string, unknown>;
 export type Message = { type: 'text'; text: string } | { type: 'flex'; altText: string; contents: Flex };
@@ -225,6 +244,16 @@ function stopRow(s: Stop, index: number, date: string, hours: HoursLookup): Flex
   ], place && mapUrl(place));
 }
 
+/** 吃飯站：不編號，跟前後的站分得出來 */
+function mealRow(m: MealStop): Flex {
+  const { title, note: from, hours } = mealLines(m);
+  return mapRow([
+    text(title, { weight: 'bold', color: C.coral }),
+    text(from, { size: 'xs', color: C.soft, margin: 'xs' }),
+    text(hours, { size: 'xs', color: m.open === 'open' ? C.soft : C.coral, margin: 'xs' }),
+  ], m.url);
+}
+
 /** 天氣小卡內容：降雨、體感、風；有氣象署特報與空品時各加一行 */
 export function weatherLines(w: DayWeather, head: string): { text: string; warn: boolean } {
   const icon = isWet(w) ? '🌧' : w.rainChance >= 30 ? '🌦' : '🌤';
@@ -282,7 +311,10 @@ export function planBubble(
   } else {
     body.push(note('🌡 這次查不到天氣，出門前看一下', C.coralBg));
   }
-  body.push(line, ...guide.stops.map((s, i) => stopRow(s, i, date, hours)), line);
+  body.push(line, ...guide.stops.flatMap((s, i) => [
+    stopRow(s, i, date, hours),
+    ...(plan.meals ?? []).filter((m) => m.after === i).map(mealRow),
+  ]), line);
   // 📖 景點故事：卡片只放第一個有故事那站的一句鉤子，完整故事按「📖 聽故事」
   const storied = plan.stories?.stops ?? [];
   if (storied.length) {
@@ -693,7 +725,8 @@ export function foodMenu(
   }
   const kinds = when.meal ? kindsFor(when.meal) : (Object.keys(FOOD) as FoodKind[]);
   const buttons: Flex[] = kinds.map((k) => button(FOOD[k].label, { ...base, s: 'food', c: k }, C.sky));
-  buttons.push(button('🏅 米其林・名單', { ...base, s: 'lists' }, C.green));
+  // 米其林、必比登、500碗…六份名單併成一顆；要只看一份，在結果卡片按「只看一份名單」
+  buttons.push(button(EXPERT.label, { ...base, s: 'food', l: 'expert' }, C.green));
   buttons.push(
     button(
       '🎲 隨便盲抽',
@@ -701,6 +734,7 @@ export function foodMenu(
       C.yellow
     )
   );
+  buttons.push(feastButton(FEAST_TITLE, { o: '-' }, C.coralBg));
   const full = opts?.showMidMap
     ? uriButton('📍 在 Google 地圖看中間點', mapUrl({ lat: p[0], lng: p[1] }), C.green)
     : undefined;
@@ -711,16 +745,16 @@ export function foodMenu(
   };
 }
 
-/** 🏅 挑美食名單：每份名單一顆按鈕，下面附名單整理頁連結 */
+/** 🏅 只看一份名單：每份名單一顆按鈕（最上面是六份一起看），下面附名單整理頁連結 */
 export function listMenu({ c, p, n, d, pr, m }: Pick<FoodStep, 'c' | 'p' | 'n' | 'd' | 'pr' | 'm'>, now: Date = new Date()): Message {
   const when = resolveWhen(now, m, d);
   const base = foodBase({ c, p, n, d, pr, m });
   return {
     type: 'flex',
-    altText: '🏅 要找哪份名單上的店？',
+    altText: '🏅 只看哪一份名單？',
     contents: bubble(
       [
-        text('🏅 要找哪份名單上的店？', { weight: 'bold', size: 'lg' }),
+        text('🏅 只看哪一份名單？', { weight: 'bold', size: 'lg' }),
         text(`${placeHeading(n)}・${whenText(when, taipeiClock(now).date)}有開的`, { color: C.soft, margin: 'sm' }),
         ...LIST_ORDER.map((k) =>
           text(`${LISTS[k].label}：看整份名單`, {
@@ -733,6 +767,7 @@ export function listMenu({ c, p, n, d, pr, m }: Pick<FoodStep, 'c' | 'p' | 'n' |
         ),
       ],
       [
+        button(`${EXPERT.label}（全部）`, { ...base, s: 'food', l: 'expert' }, C.green),
         ...LIST_ORDER.map((k) => button(LISTS[k].label, { ...base, s: 'food', l: k }, C.sky)),
         button('🍴 改挑種類', { ...base, s: 'eat' }, C.yellow),
       ],
@@ -792,7 +827,8 @@ export const restaurantHours = (r: Restaurant, result: Pick<FoodResult, 'when'>)
   fitText(r.fit, result.when, r.hours.state === 'open' ? spansText(r.hours.spans) : null);
 
 export function foodMessage(step: FoodStep, result: FoodResult): Message {
-  const list = step.l ? LISTS[step.l] : null;
+  const list = step.l ? listInfo(step.l) : null;
+  const expert = step.l === 'expert';
   const label = list ? list.label : FOOD[step.c].label;
   const when = whenText(result.when, result.todayDate);
   const priceShort = !list && step.pr ? PRICE_TIER[step.pr].short : null;
@@ -811,7 +847,9 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
   const again: OutingStep = { ...noList, s: 'eat' };
   const pickList: OutingStep = { ...noList, s: 'lists' };
   const pickPrice: OutingStep = { ...noList, s: 'price' };
-  const listLink = list ? [uriButton(`📖 整份${list.short}名單`, list.url, C.green)] : undefined;
+  const listLink = list?.url ? [uriButton(`📖 整份${list.short}名單`, list.url, C.green)] : undefined;
+  /** 專家推薦是六份一起，換成「只看一份」；單一份名單是「換名單」 */
+  const listSwitch = button(expert ? '🏅 只看一份名單' : '🏅 換名單', pickList, C.sky);
   if (!result.items.length) {
     const { pr: _pr, ...anyPrice } = base;
     const msg = list
@@ -828,11 +866,12 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
           text(label, { weight: 'bold', size: 'lg' }),
           text(msg, { margin: 'sm' }),
           text('上面的早午晚餐可以換個時段再找', { size: 'xs', color: C.soft, margin: 'sm' }),
+          ...nearListedRows(result.nearListed),
         ],
         [
           ...(priceShort ? [button('✨ 不限價位', anyPrice)] : []),
           button('🕒 換時段・換一種', again, priceShort ? C.sky : C.yellow),
-          ...(list ? [button('🏅 換名單', pickList, C.sky)] : []),
+          ...(list ? [listSwitch] : []),
         ],
         'mega',
         listLink
@@ -866,15 +905,41 @@ export function foodMessage(step: FoodStep, result: FoodResult): Message {
       ...(!list && result.items.some((r) => r.listBadges.length)
         ? [text('🏅 名單店排前面：米其林、必比登、黃仁勳吃過、500碗／盤／甜', { size: 'xxs', color: C.soft, margin: 'xs' })]
         : []),
+      ...(expert ? [text('專家名單：米其林、必比登、黃仁勳吃過、500碗／盤／甜', { size: 'xxs', color: C.soft, margin: 'xs' })] : []),
+      ...nearListedRows(result.nearListed),
     ], [
       ...(more ? [button(`🔄 再 ${FOOD_PAGE} 家`, { ...base, o: result.next })] : []),
       ...(list
-        ? [button('🏅 換名單', pickList, C.sky)]
+        ? [listSwitch]
         : [button(priceShort ? `💰 ${priceShort}` : '💰 價位', pickPrice, priceShort ? C.green : C.sky)]),
       button('🕒 換時段・換一種', again, C.sky),
     ], 'giga', listLink),
   };
 }
+
+/** 「附近也有專家名單店」：一般找吃的結果下面，最多 3 家，整列點開 Google 地圖 */
+function nearListedRows(near: NearListed[] | undefined): Flex[] {
+  if (!near?.length) return [];
+  return [
+    line,
+    text(`🏅 附近 1 公里也有專家說好吃的`, { weight: 'bold', size: 'sm', color: C.lantern, margin: 'lg' }),
+    ...near.map((x) =>
+      mapRow([
+        text(x.badge, { size: 'xs', color: C.lantern, weight: 'bold' }),
+        text(x.name, { weight: 'bold', size: 'sm', maxLines: 2 }),
+        text([distance(x.km), x.hours].filter(Boolean).join('・'), { color: C.soft, size: 'xs', margin: 'xs' }),
+      ], x.url)
+    ),
+    ...(near.some((x) => !x.hours) ? [text('沒寫營業時間的是還沒查過，出發前看一下', { size: 'xxs', color: C.soft, margin: 'sm' })] : []),
+  ];
+}
+
+/** 盲抽卡片上的一行：「🏅 附近也有：阿明豬心冬粉（必比登）300 公尺」 */
+export const nearListedLine = (near: NearListed[]): string =>
+  `🏅 附近也有專家名單：${near
+    .slice(0, 2)
+    .map((x) => `${x.name}（${x.badge.replace(/^\p{Extended_Pictographic}️?\s*/u, '')}）${distance(x.km)}`)
+    .join('、')}`;
 
 /** 附近美食單家盲抽卡片：幫選擇困難的兩個人直接決定一家 */
 export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date = new Date()): Message {
@@ -955,6 +1020,7 @@ export function blindFoodMessage(step: BlindStep, result: BlindResult, now: Date
       ],
       { backgroundColor: C.yellow, cornerRadius: 'lg', paddingAll: 'lg', margin: 'lg' }
     ),
+    ...(result.nearListed?.length ? [text(nearListedLine(result.nearListed), { size: 'xs', color: C.lantern, margin: 'md' })] : []),
     text('評分、價位與營業時間來自 Google 地圖', { size: 'xxs', color: C.soft, margin: 'lg' }),
   ];
 
@@ -995,6 +1061,8 @@ export function detailText(
     if (s.tip && withTips) lines.push(s.tip);
     if (s.must_try) lines.push(`👍 ${s.must_try}`);
     if (s.cost) lines.push(`💰 ${s.cost}`);
+    const honest = honestLine(guideStopHonest(s));
+    if (honest) lines.push(honest);
     const food = nearFood.get(i);
     if (food?.length) lines.push(nearLine(food));
   });
@@ -1278,4 +1346,135 @@ export function voteMessage(v: VoteState, nameOf: NameOf, me: string | null): Me
     altText: clip(v.status === 'decided' ? resultText(v, nameOf).replace('\n', '，') : `🗳️ ${dayText(v.target_date)} 去哪？「${v.a_title}」還是「${v.b_title}」`, ALT_MAX),
     contents: bubble(body, buttons, 'mega'),
   };
+}
+
+// ───────────── 🥂 吃大餐（feast.ts；規則在 feast-rules.ts） ─────────────
+
+/** 第一則卡片：說明＋最多前 11 家（LINE 一則最多 12 張、50 KB，太大就少放幾張）；其他的放第二則清單，一張 10 家 */
+const FEAST_CARDS = 11;
+const FEAST_MAX_BYTES = 48_000;
+const FEAST_ROWS = 10;
+
+const feastButton = (label: string, step: { o?: string; k?: FeastKindPick; b?: Budget }, bg = C.sky): Flex =>
+  rawPostbackButton(label, JSON.stringify({ s: 'ft', ...step }), bg);
+
+const feastMenu = (title: string, sub: string, buttons: Flex[]): Message => ({
+  type: 'flex',
+  altText: clip(`${FEAST_TITLE}：${title}`, ALT_MAX),
+  contents: bubble([text(`${FEAST_TITLE}`, { weight: 'bold', size: 'lg' }), text(title, { margin: 'sm' }), text(sub, { color: C.soft, size: 'xs', margin: 'sm' })], buttons, 'mega'),
+});
+
+const dayLabel = (day: FeastDate | null): string => (day ? `${day.emoji} ${day.label} ${feastDay(day.date)}` : ANY_DAY);
+
+export const feastDateMenu = (dates: FeastDate[]): Message =>
+  feastMenu('要過哪個日子？', '生日、紀念日在破關地圖網頁「🥂 吃大餐」裡存，兩個人都看得到', [
+    ...dates.slice(0, 12).map((d) => feastButton(`${d.emoji} ${d.label} ${feastDay(d.date)}`, { o: d.key }, d.daysLeft <= 21 ? C.yellow : C.sky)),
+    feastButton(ANY_DAY, { o: '-' }, C.green),
+  ]);
+
+export const feastKindMenu = (o: string, day: FeastDate | null): Message =>
+  feastMenu('想吃哪一種？', [dayLabel(day), day ? daysLeftText(day.daysLeft) : ''].filter(Boolean).join('・'), [
+    ...FEAST_KIND_ORDER.map((k) => feastButton(FEAST_KINDS[k], { o, k })),
+    feastButton(kindPickLabel('all'), { o, k: 'all' }, C.yellow),
+    feastButton(day ? '📅 換日子' : '📅 要過節？挑日子', {}, C.green),
+  ]);
+
+function feastBubble(p: FeastPick, size: string, origin?: FeastOrigin): Flex {
+  const far = feastDistanceText(p.km, origin);
+  const link = (s: { title: string; url: string }) =>
+    text(`🔗 ${s.title}`, { size: 'xs', color: C.link, margin: 'sm', decoration: 'underline', action: { type: 'uri', label: clip(s.title, NAME_MAX), uri: encodeURI(decodeURI(s.url)) } });
+  const rx = reactionText(p.reactions);
+  const react = (label: string, r: FeastReaction | 'ate', bg: string): Flex => rawPostbackButton(label, JSON.stringify({ s: 'fr', k: p.keys[0], r }), bg);
+  const body: Flex[] = [
+    ...(p.explore ? [text(EXPLORE_TEXT, { size: 'xs', color: C.coral, weight: 'bold' })] : []),
+    text(p.name, { weight: 'bold', size: 'lg' }),
+    ...(rx ? [text(rx, { size: 'xs', color: C.coral, weight: 'bold', margin: 'xs' })] : []),
+    text([p.area, p.kinds.map((k) => FEAST_KINDS[k]).join('・')].filter(Boolean).join('｜'), { size: 'xs', color: C.soft, margin: 'xs' }),
+    ...(far ? [text(far, { size: 'xs', color: C.soft, margin: 'xs' })] : []),
+    ...(p.badges.length ? [text(p.badges.join('・'), { size: 'xs', color: C.coral, weight: 'bold', margin: 'sm' })] : []),
+    text(`💰 ${p.price}`, { margin: 'md' }),
+    ...(p.reason ? [text(p.reason, { margin: 'md' })] : []),
+    ...(p.buzz ? [text(`💬 ${p.buzz}（討論量，不是評分）`, { size: 'xs', color: C.soft, margin: 'sm' })] : []),
+    ...(p.closedText ? [text(`🗓️ ${p.closedText}`, { size: 'xs', color: C.soft, margin: 'sm' })] : []),
+    ...(p.closedUnknown ? [text('公休日沒確認，訂位時問一下', { size: 'xs', color: C.coral, margin: 'sm' })] : []),
+    line,
+    ...p.sources.map(link),
+    ...(p.checkedAt ? [text(`${p.checkedAt} 查的，訂位時再確認`, { size: 'xxs', color: C.soft, margin: 'sm' })] : []),
+  ];
+  const buttons = [
+    ...(p.phone ? [uriButton('📞 訂位', `tel:${p.phone.replace(/\D/g, '')}`)] : []),
+    uriButton('📍 地圖', p.url, C.green),
+    react(reactionLabel('want'), 'want', C.yellow),
+    react('😋 吃過了', 'ate', C.yellow),
+    react(reactionLabel('nope'), 'nope', C.sky),
+  ];
+  return bubble(body, buttons, size);
+}
+
+/** 剩下的店一次列完：一家兩行，點店名開地圖 */
+function feastListBubbles(picks: FeastPick[], offset: number): Flex[] {
+  const pages = Array.from({ length: Math.min(12, Math.ceil(picks.length / FEAST_ROWS)) }, (_, i) => picks.slice(i * FEAST_ROWS, (i + 1) * FEAST_ROWS));
+  return pages.map((page, i) => {
+    const from = offset + i * FEAST_ROWS;
+    const card = bubble(
+      [
+        text(`第 ${from + 1}–${from + page.length} 家（點店名看地圖）`, { weight: 'bold' }),
+        ...page.flatMap((p) => [
+          text(p.name, { margin: 'lg', color: C.link, decoration: 'underline', action: { type: 'uri', label: clip(p.name, NAME_MAX), uri: p.url } }),
+          text([p.area, p.km == null ? '' : `${p.km < 10 ? p.km.toFixed(1) : Math.round(p.km)} 公里`, p.kinds.map((k) => FEAST_KINDS[k]).join('・'), p.badges.join('・'), reactionText(p.reactions), p.explore ? EXPLORE_TEXT : ''].filter(Boolean).join('｜'), { size: 'xxs', color: C.soft }),
+        ]),
+      ],
+      [],
+      'mega',
+    );
+    delete card.footer;
+    return card;
+  });
+}
+
+export function feastResultMessage(
+  result: FeastResult,
+  opts: { day: FeastDate | null; kind: FeastKindPick; budget: Budget; missing: string | null; origin?: FeastOrigin },
+): Message[] {
+  const all = [...result.picks, ...result.unknownPrice];
+  const none = !result.picks.length;
+  const head = [
+    `${dayLabel(opts.day)}・${kindPickLabel(opts.kind)}・${BUDGETS[opts.budget].label}`,
+    none
+      ? `沒有符合的店${opts.budget === 'any' ? '，換個類型看看' : '，可以按下面「💰 不限預算」'}${all.length ? `；下面 ${all.length} 家價格沒查到，先給你參考` : ''}`
+      : `符合的有 ${result.picks.length} 家${result.unknownPrice.length ? `，另外 ${result.unknownPrice.length} 家價格沒查到排後面` : ''}`,
+    result.closed.length ? `那天公休，先拿掉：${result.closed.join('、')}` : '',
+    result.hidden.length ? `👎 不要的 ${result.hidden.length} 家沒列，到網頁可以改回來` : '',
+    holidayNote(opts.day?.date ?? null) ?? '',
+    `📍 距離從${opts.origin?.label ?? '士林站'}算（直線）${opts.origin ? '' : '，傳定位再打一次就從你那裡算'}`,
+    opts.missing ?? '',
+  ].filter(Boolean);
+  if (!all.length) return [{ type: 'text', text: [FEAST_TITLE, ...head].join('\n') }];
+  const carousel = (names: FeastPick[], contents: Flex[]): Message => ({
+    type: 'flex',
+    altText: clip(`${FEAST_TITLE}：${names.map((p) => p.name).join('、')}`, ALT_MAX),
+    contents: { type: 'carousel', contents },
+  });
+  const cards = (count: number): Message => {
+    const page = all.slice(0, count);
+    const rest = all.length - page.length;
+    const intro = bubble(
+      [
+        text(FEAST_TITLE, { weight: 'bold', size: 'lg' }),
+        ...head.map((h, i) => text(h, { margin: 'md', ...(i ? { size: 'xs' } : {}) })),
+        text(rest ? `👉 往左滑看前 ${page.length} 家，其他 ${rest} 家在下面那則清單` : `👉 往左滑看全部 ${page.length} 家`, { margin: 'lg', weight: 'bold', color: C.link }),
+      ],
+      [],
+      'mega',
+    );
+    delete intro.footer;
+    return carousel(page, [intro, ...page.map((p) => feastBubble(p, 'mega', opts.origin))]);
+  };
+  let count = Math.min(FEAST_CARDS, all.length);
+  let first = cards(count);
+  while (count > 1 && new TextEncoder().encode(JSON.stringify(first)).length > FEAST_MAX_BYTES) first = cards(--count);
+  const out = [first];
+  const rest = all.slice(count);
+  if (rest.length) out.push(carousel(rest, feastListBubbles(rest, count)));
+  return out;
 }

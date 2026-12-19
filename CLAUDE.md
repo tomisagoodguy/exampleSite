@@ -136,8 +136,8 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 | 規則檔 | 什麼時候載入／該讀 | 內容 |
 | --- | --- | --- |
-| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、長假規劃器、一鍵退回、自動補座標 |
-| `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、活動、個人提醒、健檢／回憶／快訊 |
+| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
+| `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、吃大餐、吃飯站、Threads 抓取、全部功能選單、活動、個人提醒、健檢／回憶／快訊 |
 | `adventure-map-achievements-trips.md` | 改成就、點亮台灣、旅行卡片與介紹頁 | 成就兩張表與解鎖規則、點亮台灣、探索雷達、旅行介紹頁、行程地圖 |
 | `adventure-map-ledger.md` | 改公帳、記一筆、對帳 | 公帳欄位、核對、預算、外幣、寶寶的飲料、個人卡、銀行對帳單 |
 | `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |
@@ -239,12 +239,46 @@ src/
 - **補座標**：用**店名**查 → Google Maps MCP `maps_search_places`（Places 可用，小店命中率高）；已有**門牌地址** → ArcGIS `findAddressCandidates`（`Addr_type=PointAddress` 很準）。Google Maps MCP 的 Geocoding 未啟用；ArcGIS／Nominatim 拿店名查多半查不到或落點錯，結果都要用台北／台中經緯度框與行政區核對
 - **大批景點補座標（全台、上百筆）**：Google Maps MCP 連續大量查詢會把配額用盡（回 `API quota exceeded`），後續改 ArcGIS（`countryCode=TWN`、`langCode=zh`，景點／山／瀑布命中率高）→ 查不到再用 Nominatim（`countrycodes=tw`，每秒 1 次）。**要用 Python `urllib` 呼叫**，Git Bash 的 `curl --data-urlencode` 會把中文編碼成 cp950 而查無結果。同名景點很多（火炎山、北回歸線標誌、金剛大道、白沙灣），每筆都要核對縣市／鄉鎮。**ArcGIS 分數 100 也會錯**：曾把傳藝中心定位到高雄、莒光樓到高雄同名地、Xpark 偏 4 公里；`Addr_type=Locality`（只命中鄉鎮）的結果一律改用 Google Places 重查
 - **大批匯入前先跑檢查**：把待匯入地點整理成 JSON 陣列（每筆必填 `source`，說不出來源＝推測），`uv run scripts/check-places.py places.json --reverse --db --out ok.json`。BLOCK（無來源、舊分類、指定 id、座標出界、`Locality`、area 格式／臺字、region 與 area 不符、反查縣市不符）就修正後重跑，只把 `ok.json` 用 SQL 寫入；WARN 是疑似重複或缺 area／region，人看過再決定。腳本只檢查不寫入，欄位格式寫在檔頭 docstring
+- **資料庫函式裡的 `DELETE`／`UPDATE` 一定要有 `WHERE`**（整表清空寫 `where true`）：從 REST（網頁、LINE、腳本）進來的連線有開 `safeupdate`，沒條件會報 `DELETE requires a WHERE clause`；用 SQL Editor／MCP 測不出來，要實際打一次 RPC
 - **SQL 寫入新資料列不要指定 `id`**：`id` 是 `GENERATED ALWAYS` identity；曾因手動指定 id 匯入導致序列落後 200 號、前端提案撞 PK。若又不同步，用 `select setval(pg_get_serial_sequence('<表>','id'), (select max(id) from <表>))` 校正
 - **匯入地點不要用舊分類 key**：`outdoor`、`indoor`、`night_market`、`park`、`temple`、`oldshop`、`shopping`、`hiking`、`daytrip`、`indoor_sport` 已廢除，寫入後篩選列會直接顯示英文 key。匯入後用 `select category, count(*) from dating_map_places group by 1` 確認只剩上表的合法值
 - **Google Maps 短網址**：`maps.app.goo.gl` 轉址後的 `q=` 參數帶完整地址（如「永康街6巷5號」），取出地址查門牌比直接解析座標可靠
 - **不知道密碼也能測 UI**：Playwright 用 `add_init_script` 預設 localStorage `dating_map_passphrase`（順便設 `dating_map_identity`、`adv-intro-dismissed`），再 `page.route('**/rest/v1/**')` 回假資料（`rpc/dating_map_check_passphrase` 回 `true`，各表回 JSON 陣列），`**/realtime/**` 直接 abort；用 `uv run --with playwright python -I` 跑獨立腳本。桌面寬切公帳點 `[data-desk-target="ledger"]`，`[data-mode-target]` 是手機底部列，桌面上隱藏、點不到
 
 ---
+
+## 旅遊 skill 怎麼選（2026-12-17）
+
+`.claude/skills/` 裡的旅遊 skill 觸發詞大量重疊（說「行程」「排行程」會同時命中好幾個），在這個 repo 照下表挑，不讓它們自己搶：
+
+| 情境 | 用哪個 | 注意 |
+| --- | --- | --- |
+| 新目的地查資料（景點、吃、交通住宿、在地情報、預算） | `travel-planner`（含 5 個子 skill） | `trip-research` 做同樣的事，預設用 travel-planner |
+| 出國、比飯店機票、查當地語言資料 | `travel-agent` | 它開的 trip 資料夾不要 commit |
+| 查證營業時間、公休、票價、有沒有歇業 | `travel-itinerary-book` 的 `research-and-factcheck.md` 查證流程 | 它的 Interests 段是原作者的口味（歷史、風土、美術），換成兩人的（`taste.ts`、❤️／🔥 紀錄）；它產的 HTML 手冊不用 |
+| 排好後審查 | 🩺 行程健檢（`checkup.ts`），`trip-review` 的 22 項清單補人工看 | 健檢已涵蓋營業時間、順路、太滿、天氣、日落、國定連假、週一博物館、沒排吃的、花費估算、🧭 誠實提醒（預約、排隊、假日人多、步道多抓時間） |
+| 寫旅行介紹頁 | `trip-planner-picturebook`（本機 `~/.claude/skills/`） | 照「旅行介紹頁」那段的規則 |
+| 行前清單 | 介紹頁的「出發前待辦」，內容可參考 `trip-pack` | 不另外產檔 |
+| 要很多次對話才排得完的長途旅行 | `trip-planner` | 它的 CLAUDE.md／memory 檔放在 repo 外 |
+
+使用時注意：
+- `trip-review`、`trip-pack`、`trip-research` 只當參考清單讀，不要照它們的流程跑：它們要讀 `current-trip` 和 `1-目的地-日期/` 資料夾，會叫你先打 `/trip`、`/trip-plan`、`/trip-go`（都已移除），產出的檔案也進不了破關地圖和公帳。`.gitignore` 仍擋這兩種路徑
+
+2026-12-17 已移除，不要再裝回來（使用者要求時除外）：
+- `trip`、`trip-plan`、`trip-go`：行程寫成本機檔案、另建記帳檔，網頁和 LINE 都讀不到
+- `travel-guide-html`、`travel-guidebook`、`build-personalized-travel-guide-open-source`：做獨立的 HTML／PDF 旅遊手冊，跟旅行介紹頁＋`trip-export.js`（存 PDF／文字檔）重疊
+- `itinerary-optimizer`：只是一段通用提示；順路交給 `route.ts` `orderStops` 與健檢
+- 與這個專案無關的 `weekend-city-trip`（中國城市）、`travel-operations`（航空公司系統）、`tour-guiding-service-plan`（導遊服務計畫）、`travel-health`（健康紀錄）
+
+### 新旅行一條龍（使用者說「要去 OO」「排 OO 的旅行」時照這個跑）
+
+1. 先看破關地圖已有的：同縣市懶人包（`dating_map_guides`，含 `🧳全台收藏`）、願望清單地點、`done` 地點、👎 的地點，以及長假規劃器／LINE「連假 N天」的方案；有現成的先拿來改
+2. 研究：`travel-planner` 平行跑五個子 skill，只補現成資料沒有的
+3. 查證：照 `travel-itinerary-book` 的查證流程，每站至少兩個來源核對營業時間、公休、票價、歇業
+4. 排程：寫成懶人包（每天一條、同一個 `trip_key`、`sort_order` 連號、`source_url` 填 `/adventure-map/<slug>/`），排進行程後跑 🩺 健檢，有 ❌ 先改
+5. 介紹頁：`trip-planner-picturebook` 寫 `dating_map_docs.html`（日系繪本風、稱「寶寶」、`.near`／`.alt`／`trip-export.js` 照上面的規則），複製載入頁資料夾
+6. 結果只進資料庫（懶人包、地點、旅行卡片），網頁與 LINE 讀同一份，不另寫一套演算法；不新增推播；版面先看手機
+7. 寫資料庫（SQL、RPC）與部署前先問使用者
 
 ## 架構圖（archify skill）
 

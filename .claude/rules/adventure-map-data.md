@@ -58,6 +58,7 @@ paths:
 - 圖卡上「N 條步道各自獨立」這種清單不是一日路線，依區域拆成幾條、摘要註明「挑 1–2 條走」，避免「照這個排行程」把全部排進同一天
 - 兩張表只開放 `SELECT`（RLS），寫入走 RPC：`dating_map_save_guide`（`saveGuide`，`p_id` 為 `null` 時新增，各站以 `p_stops` jsonb 陣列**整組換掉**，陣列順序＝`seq`）、`dating_map_delete_guide`（`deleteGuide`，各站 CASCADE）。入口是懶人包標題列「＋ 提案懶人包」與卡片展開後的「✏️ 修改／🗑️ 刪除」（`ui.ts` `openGuideModal`）；網頁提案會記 `proposed_by`（卡片顯示「🙋 誰 提案」）。表單沒有 `tags` / `trip_key` / `sort_order`，修改時 RPC 保留原值，多日旅行仍要用 SQL 補 `trip_key`
 - `must_try` / `cost` **只填來源原文有寫的**，不要自己估價；填了就別在 `tip` 重複同一句
+- **📤 傳給朋友**（2026-12-17 起，SQL 在 `supabase/sql/dating_map_guide_share.sql`；要先跑 SQL 再部署，沒跑時兩邊照樣傳文字、只是沒有連結）：朋友沒有密碼，所以每條懶人包可開一個隨機連結 `/adventure-map/share/?t=<32 碼 token>`（表 `dating_map_guide_shares`，RLS 開著且沒有 policy，只能走 RPC）。`dating_map_share_guide`（要密碼，開過就回原本的）／`dating_map_unshare_guide`（要密碼，刪掉那列＝舊網址立刻失效）／`dating_map_shared_guide(p_token)`（給 anon，只回標題、摘要、天數季節場景、各站時間交通說明必點花費與座標；**不回提案人、讚、收藏、去過、帳本，`stay` 的站不列**，旅行介紹頁的 `source_url` 也不回）。文字一份在 `line-webhook/share-core.ts`（`shareText`：住宿站拿掉、每站 Google 地圖連結、太長先拿說明再拿地圖），LINE「📖 詳細」／「📖 聽故事」的 Quick Reply「📤 傳給朋友」（postback `{s:'share',g}`，先回一則說明、再回只有路線的那則讓人長按轉傳，Quick Reply 有「🔒 關掉分享連結」`{s:'unshare',g}`）和網頁懶人包卡片「📤 傳給朋友」（`ui.ts` `openShareModal`：系統分享／複製文字／只複製連結／關掉連結）都用它。朋友看的頁是 `static/adventure-map/share/index.html`（純 HTML＋JS、不經 bundle、不碰 localStorage），地圖連結規則跟 `shareMapUrl` 一樣，改一邊要兩邊一起改。不推播
 - 「🔊 聽導覽」用瀏覽器 Web Speech API（`voice.ts`）逐站朗讀，朗讀稿由 `ui.ts` 的 `guideSpeechSegments` 組出；emoji 會先濾掉、`→` 念成「到」
 - 「🎨 海報」的時程甘特由 `poster.ts` 的 `parseGanttRows` 解析 `time_text`：`10:00–12:30` 直接用、`09:00` 結束取下一站開始、`30–45 分`／`1.5 小時` 接在上一站後；「午餐」這類文字不畫長條。至少兩站解析得出時間才開放甘特，所以新寫入的 `time_text` 盡量用 `HH:MM` 或 `HH:MM–HH:MM`
 - 「📅 照這個排行程」會把各站地點依 `seq` 定案到同一天（寫入 `visit_date` + `sort_order`），已在行程中的地點跳過
@@ -71,3 +72,12 @@ paths:
 **一鍵退回**：「提案中」與「行程」清單**最下方**的小字連結（2 筆以上才出現），以及行程每天標題的「↩️ 退回」，走 RPC `dating_map_reset_to_idea(p_passphrase, p_ids)`（`resetToIdea`）：把 `proposed` / `confirmed` 改回 `idea` 並清掉 `visit_date`、`sort_order`，**`done` 不動、地點不刪**。按鈕只作用於目前篩選後看得到的地點。
 
 **自動補座標**：頁面上「新增提案」與「修改地點」（原本無座標或地址有改）送出前，`geocode.ts` 會先用地址、再用店名查 ArcGIS `findAddressCandidates`，**分數 ≥ 90 且落在台灣範圍內**才寫入 `lat` / `lng`（`region` 由 trigger 跟著重算）；查不到照常存檔，toast 會提示「找不到座標」。門牌、公園、商圈命中率高，小店名與「捷運○○站」多半查不到，需事後用下方「補座標」方式處理。
+
+### 破關地圖載入速度（2026-12-19，PR #50）
+
+- **進站讀資料**（`index.ts` `init`／`loadAllData`）：記住的密碼跟所有讀取同時送出，不再「驗完 → 分類 → 地點 → 其他」一輪等一輪；密碼第一次就驗過（`verifiedFirstTry`）才用那批，否則等那批讀完丟掉、輸入正確密碼後重讀。地點前兩頁同時讀（`fetchPlaces`）。公帳那 5 種（流水、分類、設定、個人卡、銀行）不擋第一次畫面，`this.ledgerLoad` 讀完再補畫
+- **先顯示上次的資料**：`supabase.ts` 的 `appFetch` 把進站那批 GET 回應存在 IndexedDB `adv-data-cache`（localStorage `adv-data-cache-at` 記有沒有存過）。下次進站先 `beginDataCacheRead` 整批讀存的並畫一次，再 `beginDataCacheWrite` 讀網路、重畫；兩批不能交錯（模式是模組共用的）。存的沒有那筆時丟 `AbortError`（其他錯誤 postgrest-js 會隔 1、2、4 秒重試）。`clearStoredPassphrase` 會一起清掉
+- **Supabase client**：網頁用 `@supabase/postgrest-js`＋`@supabase/realtime-js`，不載整包 supabase-js；`supabase` 物件仍有 `from`／`rpc`／`channel`／`removeChannel`。要用 auth、storage、functions 才需要換回 supabase-js
+- **活動喜好**：`dating_map_event_taste` 讀 `dating_map_event_taste_cache`（SQL 在 `supabase/sql/dating_map_event_taste_cache.sql`），按想去／沒興趣當下重算、`pg_cron` `event-taste-refresh` 每 10 分鐘重算；現算版本是 `dating_map_event_taste_live`，改喜好規則改這個 view
+- **進站一次讀完**：`loadAllData` 先呼叫 RPC `dating_map_bootstrap`（SQL 在 `supabase/sql/dating_map_bootstrap.sql`，security invoker、照原本 RLS），一個請求拿回進站要的 19 個查詢；各 fetch 函式開頭 `takePreloaded` 拿走自己那份，全部開始後 `clearPreloaded`。RPC 不存在（PGRST202）一天內不再試，讀不到就照原本一個一個讀。**改了進站那些 fetch 的欄位、排序或篩選，SQL 那段要一起改**
+- **版型**：破關地圖頁 DOMContentLoaded 就收起主題的轉圈圈（`layouts/adventure-map/baseof.html`）；`head.html` 在這頁不載 slick、themify、venobox，部落格 Google 字體加 `media="(min-width: 900px)"`（手機導覽列本來就藏起來）

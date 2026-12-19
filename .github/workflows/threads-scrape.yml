@@ -1,13 +1,21 @@
-name: Threads 旅遊貼文
+name: Threads 貼文
 
-# 每週三台北 23:00 抓一次，趕在週四早上的每週去哪玩排程之前。
+# 三個排程錯開跑：旅遊每週三台北 23:00（趕在週四早上的每週去哪玩之前），美食每週一台北 23:00，
+# 活動每週四台北 18:37（追蹤的帳號週四傍晚前發完週末清單；GitHub 排程常晚好幾小時，要趕上週五 03:17 的每日收集）。
 # 要先在 repo 的 Settings → Secrets and variables → Actions 加 DATING_MAP_PASSPHRASE（破關地圖密碼）；
-# 沒設的話這個 job 只印提示、不抓。手動跑：Actions → Threads 旅遊貼文 → Run workflow。
+# 沒設的話這個 job 只印提示、不抓。手動跑：Actions → Threads 貼文 → Run workflow，可選旅遊、美食或活動。
 on:
   schedule:
-    - cron: '0 15 * * 3'
+    - cron: '0 15 * * 3' # 旅遊
+    - cron: '0 15 * * 1' # 美食
+    - cron: '37 10 * * 4' # 活動
   workflow_dispatch:
     inputs:
+      topic:
+        description: '抓哪一種'
+        type: choice
+        options: [travel, food, events]
+        default: travel
       dry_run:
         description: '只抓不寫入（true／false）'
         required: false
@@ -26,6 +34,7 @@ jobs:
     timeout-minutes: 20
     env:
       DATING_MAP_PASSPHRASE: ${{ secrets.DATING_MAP_PASSPHRASE }}
+      TOPIC: ${{ inputs.topic || (github.event.schedule == '0 15 * * 1' && 'food') || (github.event.schedule == '37 10 * * 4' && 'events') || 'travel' }}
     steps:
       - name: 檢查密碼
         id: guard
@@ -49,7 +58,7 @@ jobs:
         if: steps.guard.outputs.skip != 'true'
         run: |
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            uv run scripts/threads_scrape.py --dry-run
+            uv run scripts/threads_scrape.py --topic "$TOPIC" --dry-run
           else
-            uv run scripts/threads_scrape.py
+            uv run scripts/threads_scrape.py --topic "$TOPIC"
           fi

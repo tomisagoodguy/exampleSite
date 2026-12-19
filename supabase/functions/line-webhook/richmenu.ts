@@ -1,22 +1,24 @@
 /**
- * 圖文選單（rich menu）：私訊畫面底下常駐 9 格按鈕（3×3）。
- * 上排是原本在 LINE Official Account Manager 手動設的記帳六格（記一筆／帳本／餘額／復原／去哪玩／找吃的），
- * 再加上附近有什麼、我的收藏、開破關地圖。用 API 設成預設後會蓋過 OA Manager 的選單，所以原本的按鈕一定要放進來。
+ * 圖文選單（rich menu）：私訊畫面底下常駐 12 格按鈕（4 欄 × 3 列）。
+ * 記一筆到找吃的是原本在 LINE Official Account Manager 手動設的記帳六格（記一筆／帳本／餘額／復原／去哪玩／找吃的），
+ * 再加上附近有什麼、最近活動、我的收藏、今天行程、開破關地圖、全部功能（menu.ts）。圖由 scripts/build-richmenu.py 產生。用 API 設成預設後會蓋過 OA Manager 的選單，所以原本的按鈕一定要放進來。
  * LINE 的圖文選單只出現在一對一聊天，群組裡看不到；「附近有什麼」會再跳出分享位置按鈕（選單本身不能直接開定位）。
  * 設定由 /richmenu 端點做（要 x-reminder-key）：預設只驗證；{"apply":true,"ref":"<commit>"} 才建立、上傳圖片、設成預設，並刪掉舊版 poguan-* 選單；
  * {"remove":true} 拿掉 API 預設選單，退回 OA Manager 手動設的那個。
  */
+
+import { MENU_TEXT } from './menu.ts';
 
 export const SITE_URL = 'https://tomisagoodguy.github.io/adventure-map/';
 /** 圖檔放在 repo 的 static，透過 raw.githubusercontent 讀指定 commit 的那一份 */
 export const IMAGE_PATH = 'static/adventure-map/line/richmenu.png';
 export const IMAGE_REPO = 'tomisagoodguy/examplesite';
 export const MENU_PREFIX = 'poguan-main-';
-export const MENU_NAME = `${MENU_PREFIX}v2`;
+export const MENU_NAME = `${MENU_PREFIX}v3`;
 
 const W = 2500;
 const H = 1686;
-const COLS = 3;
+const COLS = 4;
 const ROWS = 3;
 const CW = W / COLS;
 const RH = H / ROWS;
@@ -44,8 +46,11 @@ export function cells(liffId: string): Cell[] {
     say('🗺️', '去哪玩'),
     say('🍴', '找吃的'),
     say('📍', '附近有什麼'),
+    say('🎪', '最近活動'),
     say('📌', '我的收藏'),
+    say('🎒', '今天行程'),
     { emoji: '🌐', label: '開破關地圖', action: { type: 'uri', label: '開破關地圖', uri: SITE_URL } },
+    say('📋', '全部功能', MENU_TEXT),
   ];
 }
 

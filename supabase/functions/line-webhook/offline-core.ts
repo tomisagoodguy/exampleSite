@@ -4,7 +4,7 @@
  * 都 import 這支，所以這裡不能有執行期的 import，只能 import type。
  *
  * 「那天的計畫」跟雨天 B 計畫、出發前檢查（rain.ts loadPlans）同一套：
- * 行程裡那天定案（confirmed）的地點＋那天的 dating_map_outing_log（👍 就去這條、推薦過的；被「換一個」換掉的不算）。
+ * 行程裡那天定案（confirmed）的地點＋那天的 dating_map_outing_log裡按過「👍 就去這條」的懶人包（plannedLogs；只是推薦過、喜歡、收藏的不算）。
  * 這裡多收那天已打卡（done）的站，出門途中打了卡也還在離線版裡
  */
 
@@ -43,6 +43,12 @@ export interface OfflineLogRow {
   id: number;
   guide_id: number;
   target_date: string;
+  /** 按「👍 就去這條」的時間；null＝只是推薦過 */
+  picked_at: string | null;
+  /** 這筆是按「換一個」換來的：換掉了哪一筆 */
+  replaced_log_id: number | null;
+  /** 出遊回饋；'skipped'＝沒去（LINE 週一的按鈕、網頁「今天沒去」） */
+  feedback: string | null;
 }
 
 export interface OfflinePlace {
@@ -78,6 +84,8 @@ export interface OfflineStop {
 
 export interface OfflineGuide {
   id: number;
+  /** 因為按過「👍 就去這條」才列進來的那筆出遊紀錄；照行程配到的沒有 */
+  logId?: number;
   title: string;
   summary: string | null;
   stops: OfflineStop[];
@@ -125,10 +133,26 @@ const clean = (s: string | null | undefined) => {
   return t ? t : null;
 };
 
-/** 被「換一個」換掉的推薦不算數（同 rain.ts loadPlans） */
-export function liveLogs(logs: OfflineLogRow[], replacedIds: Iterable<number>): OfflineLogRow[] {
-  const replaced = new Set(replacedIds);
-  return logs.filter((l) => !replaced.has(l.id));
+/** plannedLogs 要讀的欄位，網頁、LINE、雨天檢查都用這組 */
+export const PLAN_LOG_COLUMNS = 'id,guide_id,target_date,picked_at,replaced_log_id,feedback';
+
+/**
+ * 哪些出遊紀錄算「那天的計畫」：只有按過「👍 就去這條」的。問過「去哪玩」、每日與每週推播都會留紀錄，但沒選就不算。
+ * 選了之後又「換一個」、而且選定換來的那條，原本那條就不算（中間換過好幾次也一樣）；換了但沒選定，還是照原本選的。
+ * 回答過「沒去」的也不算
+ */
+export function plannedLogs<T extends OfflineLogRow>(logs: T[]): T[] {
+  const byId = new Map(logs.map((l) => [l.id, l]));
+  const dropped = new Set<number>();
+  for (const log of logs) {
+    if (!log.picked_at) continue;
+    const seen = new Set([log.id]);
+    for (let prev = log.replaced_log_id; prev != null && !seen.has(prev); prev = byId.get(prev)?.replaced_log_id ?? null) {
+      seen.add(prev);
+      dropped.add(prev);
+    }
+  }
+  return logs.filter((l) => l.picked_at && l.feedback !== 'skipped' && !dropped.has(l.id));
 }
 
 function toStop(s: OfflineGuideRow['stops'][number], placeById: Map<number, OfflinePlaceRow>, date: string): OfflineStop {
@@ -160,7 +184,7 @@ function toGuide(g: OfflineGuideRow, placeById: Map<number, OfflinePlaceRow>, da
 
 /**
  * from 起 count 天裡有計畫的日子（沒排的日子不列）。
- * places 給全部地點即可（懶人包各站要用地址與座標），logs 先用 liveLogs 濾掉換掉的
+ * places 給全部地點即可（懶人包各站要用地址與座標），logs 先用 plannedLogs 挑出選定的
  */
 export function pickOfflineDays(input: {
   from: string;
@@ -208,7 +232,10 @@ export function pickOfflineDays(input: {
         lat: p.lat,
         lng: p.lng,
       })),
-      guides: guideIds.map((id) => toGuide(guideById.get(id)!, placeById, date)),
+      guides: guideIds.map((id) => {
+        const log = input.logs.find((l) => l.target_date === date && l.guide_id === id);
+        return { ...toGuide(guideById.get(id)!, placeById, date), ...(log ? { logId: log.id } : {}) };
+      }),
     });
   }
   return days;
@@ -368,12 +395,15 @@ export function arriveChoices(steps: TripStep[], max = 3): { index: number; plac
   return out;
 }
 
+/** 還沒打卡只知道「選了這條」，不代表出門了；打過一站才說出遊中。網頁與 LINE 共用 */
+export const tripDayStatus = (steps: TripStep[]): string => (steps.some((s) => s.done) ? '出遊中' : '選好的路線');
+
 /** LINE「下一站」與網頁旅途中首頁共用的文字 */
 export function tripDayText(day: OfflineDay): string {
   const { title, steps } = tripSteps(day);
   const next = nextStepIndex(steps);
   const doneCount = steps.filter((s) => s.done).length;
-  const lines = [`🎒 ${offlineDayLabel(day.date)} 出遊中：${title}`];
+  const lines = [`🎒 ${offlineDayLabel(day.date)} ${tripDayStatus(steps)}：${title}`];
   if (!steps.length) return lines.join('\n');
   if (next >= steps.length) {
     lines.push('', `🏠 ${steps.length} 站都走完了！打卡時寫的心得會留在網頁 🧭 行程的「去過了」，就是今天的回憶。`);

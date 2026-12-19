@@ -1,3 +1,4 @@
+import { bothWant, REACTION_INFO, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import {
   CATEGORY_CONFIG,
   colorToFade,
@@ -46,9 +47,11 @@ import {
   openPkModal,
   openSwipeDeckModal,
   openNextTripModal,
+  openShareModal,
   showToast,
   navQuery,
   vibrate,
+  esc,
 } from './ui';
 import { BankData, PersonalSpend, PlaceEntry } from '../../shared/types';
 import { geocodePlace, lookupArea } from './geocode';
@@ -63,6 +66,8 @@ import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
 import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, feastReactReply, parseSavedDates, reactionsFor, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
+import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
   OFFLINE_WAIT_MS,
   clearOfflineSnapshot,
@@ -75,6 +80,7 @@ import {
 } from './offline';
 import { rankGuides, type TasteBundle } from './pairtaste';
 import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
+import { shareLink, shareText, type ShareGuide } from '../../../supabase/functions/line-webhook/share-core';
 import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
 import type { RainPlanOptions } from './rainplan';
 import {
@@ -85,14 +91,20 @@ import {
   type EventEntry,
   fetchGuides,
   fetchOccasions,
+  fetchFeastDates,
+  saveFeastDates,
+  reactFeast,
   fetchStories,
   setGuideOccasions,
   type Occasion,
   fetchTasteBundle,
   fetchSavedGuides,
+  fetchFeedbackLogs,
+  answerFeedback,
   fetchWebText,
   askWeb,
   fetchWeatherAlerts,
+  fetchGuideMeals,
   type WebTextRequest,
   type WebAskRequest,
   type WebReply,
@@ -109,6 +121,8 @@ import {
   deleteAchievement,
   saveGuide,
   deleteGuide,
+  shareGuideLink,
+  unshareGuideLink,
   saveTrip,
   deleteTrip,
   Achievement,
@@ -123,7 +137,16 @@ import {
   deletePlace,
   resetToIdea,
   toggleLike,
+  setReaction,
   getStoredPassphrase,
+  hasDataCache,
+  beginDataCacheRead,
+  endDataCacheRead,
+  beginDataCacheWrite,
+  endDataCacheWrite,
+  abandonDataCacheWrite,
+  preloadBootstrap,
+  clearPreloaded,
   storePassphrase,
   clearStoredPassphrase,
   getStoredIdentity,
@@ -160,10 +183,22 @@ import {
   fetchCountyStamps,
   stampCounty,
   unstampCounty,
+  IDENTITIES,
 } from './supabase';
 
 /** 成就分頁上次看的冊子，只記在各自的裝置上 */
 const ACH_BOOK_KEY = 'adv-ach-book';
+/** 🥂 關掉的訂位提醒：「節日鍵:日期」的陣列 */
+const FEAST_DISMISSED_KEY = 'adv-feast-dismissed';
+
+function readFeastDismissed(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(FEAST_DISMISSED_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 function readAchBook(): AchievementView {
   try {
@@ -198,6 +233,8 @@ function loadLedgerModule(): Promise<LedgerModule> {
 }
 
 type LightModule = typeof import('./lightup');
+/** 讀地點的結果：失敗時 init 要決定開離線版或提示，所以不直接丟例外 */
+type PlacesResult = { ok: true; rows: PlaceEntry[] } | { ok: false; err: unknown };
 let lightModule: LightModule | null = null;
 let lightLoading: Promise<LightModule> | null = null;
 
@@ -252,6 +289,8 @@ class DatingMapApp {
   private planCheckModule: Promise<typeof import('./plancheck') | null> | null = null;
   /** 節慶時令表；讀不到時是空陣列，節慶卡只剩天氣 */
   private occasions: Occasion[] = [];
+  /** 🥂 吃大餐存的生日、紀念日 */
+  private feastSaved: SavedFeastDate[] = [];
   /** 🕵️ 寶寶偏好偵探的線索；null＝還沒讀或讀不到（view 還沒建時整張卡不畫） */
   private tasteBundle: TasteBundle | null = null;
   private tasteLoadedAt = 0;
@@ -281,6 +320,10 @@ class DatingMapApp {
   private currentSearch: string = '';
   private identity: Identity | null = null;
   private refreshTimer: number | null = null;
+  /** 第一次就用記住的密碼驗過（init 用來判斷同時讀的那批資料能不能用） */
+  private verifiedFirstTry = false;
+  /** 最近一次 loadAllData 裡公帳那幾種的讀取（不擋第一次畫面） */
+  private ledgerLoad: Promise<void> = Promise.resolve();
   private readonly builtinCategoryKeys = new Set(Object.keys(CATEGORY_CONFIG));
 
   constructor() {
@@ -298,16 +341,67 @@ class DatingMapApp {
       showOfflineView(offline, { preview: false });
       return;
     }
+
+    // ⚡ 記住的密碼幾乎都是對的：驗密碼和讀資料同時開始，不再「驗完→分類→地點第 1 頁→第 2 頁→其他」一輪等一輪
+    // （手機實測這段原本要 3–3.7 秒）。密碼不對時 RLS 什麼都讀不到，這批結果丟掉，輸入正確密碼後再讀一次
+    const storedPw = getStoredPassphrase();
+    let early: Promise<PlacesResult> | null = null;
+    let earlyLedger: Promise<void> = Promise.resolve();
+    if (storedPw) {
+      setReadPassphrase(storedPw);
+
+      // ⚡ 先顯示上次的資料：手機裡存過就先整批從存的讀（不碰網路，一下就好），
+      // 等網路那批送出去之後再畫，網路讀回來會再畫一次。存的讀完才開始讀網路，兩批不會交錯
+      let cached = null as PlacesResult | null;
+      if (hasDataCache()) {
+        beginDataCacheRead();
+        try {
+          cached = await this.loadAllData();
+          // 存的讀很快，公帳也等它讀完再畫，模式才不會在它們還沒讀時就切走
+          await this.ledgerLoad;
+        } catch (err) {
+          console.warn('手機裡存的資料打不開，直接讀網路', err);
+        } finally {
+          endDataCacheRead();
+        }
+      }
+
+      beginDataCacheWrite();
+      early = this.loadAllData();
+      early.catch(() => {});
+      earlyLedger = this.ledgerLoad;
+
+      if (cached && cached.ok && cached.rows.length) {
+        this.allPlaces = cached.rows;
+        this.renderAll();
+      }
+    }
+
     if ((await this.unlock(offline != null)) === 'offline' && offline) {
+      if (early) abandonDataCacheWrite();
       showOfflineView(offline, { preview: false });
       return;
     }
-    await this.loadCategories();
 
-    try {
-      this.allPlaces = await fetchPlaces();
-    } catch (err) {
-      console.error('讀取破關地圖資料失敗', err);
+    let places: PlacesResult;
+    if (early && this.verifiedFirstTry) {
+      places = await early;
+      // 公帳那幾種也讀完、存好了，才整理手機裡存的那份
+      void earlyLedger.then(() => endDataCacheWrite(true));
+    } else {
+      // 先等丟掉的那批讀完，免得它比較晚回來、把正確資料蓋成空的
+      if (early) {
+        await early.catch(() => undefined);
+        await earlyLedger;
+        await endDataCacheWrite(false);
+      }
+      places = await this.loadAllData();
+    }
+
+    if (places.ok) {
+      this.allPlaces = places.rows;
+    } else {
+      console.error('讀取破關地圖資料失敗', places.err);
       if (offline) {
         showOfflineView(offline, { preview: false });
         return;
@@ -315,9 +409,9 @@ class DatingMapApp {
       showToast('資料讀取失敗，稍後再試試');
       this.allPlaces = [];
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
 
     this.renderAll();
+    void this.ledgerLoad.then(() => this.renderAll());
     this.saveOffline();
     this.setupFab();
     this.setupIdentityBadge();
@@ -326,6 +420,7 @@ class DatingMapApp {
     this.setupSwipe();
     this.setupNextTrip();
     this.setupFoodFinder();
+    this.setupFeast();
     this.setupLineTools();
     this.setupTabBar();
     this.setupRealtime();
@@ -339,7 +434,47 @@ class DatingMapApp {
   }
 
   /**
-   * 進站先驗密碼（記在 localStorage，驗過一次之後自動帶入）；沒通過就停在鎖定畫面，不讀任何資料。
+   * 第一次畫面要的資料全部同時讀：分類、地點、活動、懶人包、公帳…（各自讀不到時的處理跟原本一樣）。
+   * 地點另外回傳成功與否，讓 init 決定開離線版或提示讀取失敗
+   */
+  private async loadAllData(): Promise<PlacesResult> {
+    // ⚡ 先用一個請求把進站要的資料全部讀回來（dating_map_bootstrap），下面各個 fetch 會直接拿走自己那份；
+    // RPC 還沒建或讀不到時，各 fetch 照原本一個一個讀
+    await preloadBootstrap();
+    const placesP: Promise<PlacesResult> = fetchPlaces().then(
+      (rows) => ({ ok: true as const, rows }),
+      (err: unknown) => ({ ok: false as const, err })
+    );
+    // 💰 公帳那幾種同時開始讀，但不擋第一次畫面：讀完由 init 補畫一次
+    // （旅行卡片的花費、點亮台灣、公帳分頁會晚一點更新）。等它們讀完用 this.ledgerLoad
+    this.ledgerLoad = Promise.all([
+      this.loadLedger(),
+      this.loadLedgerCategories(),
+      this.loadLedgerSettings(),
+      this.loadPersonalSpend(),
+      this.loadBank(),
+    ]).then(() => undefined);
+    const core = Promise.all([
+      this.loadCategories(),
+      placesP,
+      this.loadEvents(),
+      this.loadGuides(),
+      this.loadOccasions(),
+      this.loadFeastDates(),
+      this.loadStories(),
+      this.loadAchievements(),
+      this.loadTrips(),
+      this.loadCountyStamps(),
+    ]);
+    // 上面每個 fetch 一開始就同步拿走自己那份了，剩下的清掉，之後重讀不會拿到這批
+    clearPreloaded();
+    const [, places] = await core;
+    return places;
+  }
+
+  /**
+   * 進站先驗密碼（記在 localStorage，驗過一次之後自動帶入）；沒通過就停在鎖定畫面。
+   * 記住的密碼會跟讀資料同時送出（見 init），密碼不對時 RLS 不會回任何資料，畫面也不會用那批結果。
    * canOffline＝手機裡有離線版：記住的密碼連不上（或 OFFLINE_WAIT_MS 內沒回應）就回 'offline'，改開離線版
    */
   private async unlock(canOffline = false): Promise<'ok' | 'offline'> {
@@ -357,6 +492,7 @@ class DatingMapApp {
         }
       }
 
+      const firstTry = first;
       const offlineAllowed = canOffline && first;
       first = false;
       try {
@@ -370,6 +506,7 @@ class DatingMapApp {
         if (ok) {
           storePassphrase(pw);
           setReadPassphrase(pw);
+          this.verifiedFirstTry = firstTry;
           return 'ok';
         }
         clearStoredPassphrase();
@@ -512,6 +649,79 @@ class DatingMapApp {
     });
   }
 
+  /** 🥂 吃大餐：跟 LINE「吃大餐」同一套規則，按下才載入 */
+  private setupFeast() {
+    document.getElementById('adv-feast-btn')?.addEventListener('click', () => this.openFeast());
+  }
+
+  private openFeast(dateKey?: string) {
+    import('./feast')
+      .then((mod) =>
+        mod.openFeast({
+          occasions: this.occasions,
+          saved: this.feastSaved,
+          today: todayTaipei(),
+          dateKey,
+          saveDates: async (dates) => {
+            const done = await this.withPassphrase((pw) => saveFeastDates(pw, dates));
+            if (!done) return null;
+            this.feastSaved = parseSavedDates(done);
+            this.renderFeastRemind();
+            return this.feastSaved;
+          },
+          react: async (pick, reaction) => {
+            const person = await this.ensureIdentity();
+            if (!person) return null;
+            const after = await this.withPassphrase((pw) => reactFeast(pw, person, pick, reaction));
+            if (after) showToast(feastReactReply(pick.name, person, reaction, reactionsFor(pick.keys, after)));
+            return after;
+          },
+        })
+      )
+      .catch(chunkFailed);
+  }
+
+  /** 生日、紀念日讀不到就當沒存，節日的提醒照常 */
+  private async loadFeastDates() {
+    try {
+      this.feastSaved = parseSavedDates(await fetchFeastDates());
+    } catch (err) {
+      console.warn('讀取生日、紀念日失敗', err);
+      this.feastSaved = [];
+    }
+  }
+
+  /** 🥂 21 天內的節日、生日、紀念日提醒訂位；關掉的記在這台裝置，明年同一天會再出現 */
+  private renderFeastRemind() {
+    const mount = document.getElementById('adv-feast-remind');
+    if (!mount) return;
+    const today = todayTaipei();
+    const dismissed = readFeastDismissed();
+    const day = bookingReminder(feastDates(this.occasions, this.feastSaved, today), today, dismissed);
+    mount.hidden = !day;
+    if (!day) {
+      mount.innerHTML = '';
+      return;
+    }
+    mount.innerHTML = `
+      <span class="adv-feast-remind__text">${esc(`${day.emoji} ${day.label} ${feastDay(day.date)}・${daysLeftText(day.daysLeft)}，餐廳訂了嗎？`)}</span>
+      <button type="button" class="adv-feast-remind__go">🥂 找餐廳</button>
+      <button type="button" class="adv-feast-remind__close" aria-label="關掉這個日子的提醒">✕</button>`;
+    mount.querySelector('.adv-feast-remind__go')?.addEventListener('click', () => this.openFeast(day.key));
+    mount.querySelector('.adv-feast-remind__close')?.addEventListener('click', () => {
+      try {
+        // 過去的日子不用再記
+        const keep = dismissed.filter((k) => k.slice(-10) >= today);
+        localStorage.setItem(FEAST_DISMISSED_KEY, JSON.stringify([...keep, dismissKey(day)]));
+      } catch {
+        // 私密瀏覽模式寫不進去：這次先收起來，重新整理會再出現
+        mount.hidden = true;
+        return;
+      }
+      this.renderFeastRemind();
+    });
+  }
+
   /** 🔗 貼連結收藏、📍 附近有什麼：和 LINE bot 共用算法，用到才載入 */
   private setupLineTools() {
     const load = () => import('./linetools').catch(chunkFailed);
@@ -571,6 +781,7 @@ class DatingMapApp {
       if (root) root.dataset.activeTab = tab;
       if (tab === 'guides') {
         this.renderTaste();
+        this.renderFeedback();
         this.renderHelper();
       }
       // 已經捲過看板頂端才拉回看板開頭；還在上方就不動，避免每次換頁都重看一次 Hero
@@ -673,7 +884,7 @@ class DatingMapApp {
       }
       // 對方記了一筆只重讀公帳，不用整頁重抓
       if (table === 'dating_map_ledger' || table === 'dating_map_ledger_categories' || table === 'dating_map_ledger_balances' || table === 'dating_map_settings') {
-        await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings()]);
+        await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadFeastDates()]);
         this.renderAll();
         return;
       }
@@ -718,6 +929,8 @@ class DatingMapApp {
       this.identity = identity;
       storeIdentity(identity);
       this.updateIdentityBadge();
+      // 回饋卡列的是「這個身分」還沒答的
+      this.renderFeedback(true);
     });
   }
 
@@ -775,6 +988,7 @@ class DatingMapApp {
       onMarkDone: (p) => this.markDone(p),
       onReopen: (p) => this.changeStatus(p, 'confirmed'),
       onToggleLike: (p) => this.toggleLike(p),
+      onReaction: (p, r) => void this.reactPlace(p, r),
       onEdit: (p) => this.editPlace(p),
       onDelete: (p) => this.deletePlace(p),
       onReschedule: (p) => this.reschedulePlace(p),
@@ -802,10 +1016,17 @@ class DatingMapApp {
         onReact: (g, action) => this.reactToGuide(g, action),
         onEdit: (g) => this.editGuide(g),
         onDelete: (g) => this.deleteGuide(g),
+        onShare: (g) => void this.shareGuide(g),
+        loadMeals: (g) => {
+          const pw = getStoredPassphrase();
+          return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
+        },
       }
     );
     this.renderOccasion();
+    this.renderFeastRemind();
     this.renderTaste();
+    this.renderFeedback();
     this.renderHelper();
     renderAchievements(
       this.achievements,
@@ -1265,6 +1486,11 @@ class DatingMapApp {
         this.renderAll();
         return saved;
       },
+      onReaction: async (place, reaction) => {
+        const saved = await this.reactPlace(place, reaction, false);
+        if (saved) this.renderAll();
+        return saved;
+      },
       onAddExpense: (place) => this.addExpense({ trip_slug: trip.slug, place_id: place.id }),
     });
   }
@@ -1654,6 +1880,62 @@ class DatingMapApp {
     setGuideSaved(byGuide, savedPicks(rows.slice(0, 40), this.identity ?? '', new Date(), label));
   }
 
+  /**
+   * 懶人包分頁的「📝 週末去了嗎？」：補答 LINE 週一問過的出遊回饋、看最近的回饋（feedback.ts，用到才載入）。
+   * 哪些要答跟 LINE「回饋」同一支 feedbackPending；5 分鐘內不重讀，回答後立刻重讀
+   */
+  private feedbackLoadedAt = 0;
+  private feedbackLoading = false;
+  private renderFeedback(force = false) {
+    const mount = document.getElementById('adv-feedback-mount');
+    if (!mount) return;
+    if (document.getElementById('adv-app-root')?.dataset.activeTab !== 'guides') return;
+    if (this.feedbackLoading || (!force && Date.now() - this.feedbackLoadedAt <= TASTE_TTL_MS)) return;
+    if (!this.guides.length) return;
+    this.feedbackLoading = true;
+    const today = todayTaipei();
+    const titles = new Map(this.guides.map((g) => [g.id, g.title]));
+    const titleOf = (id: number) => titles.get(Number(id)) ?? null;
+    Promise.all([import('./feedback'), fetchFeedbackLogs(today)])
+      .then(([ui, rows]) => {
+        this.feedbackLoadedAt = Date.now();
+        const person = this.identity;
+        ui.renderFeedbackCard(
+          mount,
+          {
+            pending: person ? feedbackPending(rows, today, person, titleOf) : [],
+            history: feedbackHistory(rows, titleOf),
+            needIdentity: !person && rows.length > 0,
+          },
+          (item, rating) => this.answerFeedback(item.log_id, item.title, rating)
+        );
+      })
+      .catch((err) => {
+        console.warn('載入出遊回饋失敗', err);
+        mount.hidden = true;
+      })
+      .finally(() => {
+        this.feedbackLoading = false;
+      });
+  }
+
+  private async answerFeedback(logId: number, title: string, rating: FeedbackRating): Promise<boolean> {
+    const person = await this.ensureIdentity();
+    if (!person) return false;
+    try {
+      const saved = await this.withPassphrase((pw) => answerFeedback(pw, logId, rating, person));
+      if (saved == null) return false;
+      showToast(`記下了：${saved || title} ${feedbackEmoji(rating)}`);
+      vibrate(10);
+      this.renderFeedback(true);
+      return true;
+    } catch (err) {
+      console.warn('寫入回饋失敗', err);
+      showToast('沒記到，等一下再按一次');
+      return false;
+    }
+  }
+
   /** 懶人包分頁頂部「🤖 小幫手」：用到才載入，按鈕送 LINE 同名指令，回同一段文字 */
   private renderHelper() {
     const mount = document.getElementById('adv-helper-mount');
@@ -1729,6 +2011,47 @@ class DatingMapApp {
       showToast('已刪除');
       await this.refresh();
     }
+  }
+
+  /** 📤 傳給朋友：開分享連結（開不了就只傳文字），文字跟 LINE「📤 傳給朋友」同一份（share-core.ts） */
+  private async shareGuide(g: Guide) {
+    const pw = getStoredPassphrase();
+    let token: string | null = null;
+    if (pw) {
+      try {
+        token = await shareGuideLink(pw, g.id, this.identity || null);
+      } catch (err) {
+        console.error('開分享連結失敗', err);
+      }
+    }
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const share: ShareGuide = {
+      title: g.title,
+      summary: g.summary,
+      stops: g.stops.map((s) => {
+        const p = s.place_id != null ? placeById.get(s.place_id) : undefined;
+        return {
+          label: s.label,
+          time_text: s.time_text,
+          transit: s.transit,
+          tip: s.tip,
+          must_try: s.must_try,
+          cost: s.cost,
+          place: p ? { name: p.name, category: p.category, lat: p.lat ?? null, lng: p.lng ?? null } : null,
+        };
+      }),
+    };
+    const link = shareLink(token);
+    openShareModal({
+      title: g.title,
+      text: shareText(share, link),
+      link,
+      onUnshare: async () => {
+        const pass = getStoredPassphrase();
+        if (!pass) throw new Error('沒有密碼');
+        return unshareGuideLink(pass, g.id);
+      },
+    });
   }
 
   /** 搜尋框也套用到懶人包：比對標題、摘要、標籤與每一站名稱 */
@@ -2231,6 +2554,27 @@ class DatingMapApp {
     }
   }
 
+  /** 投表情（🔥 超想去／💸 太貴／👎 不要），跟 LINE 同一支 RPC；refresh=false 時只更新記憶體裡那一筆 */
+  private async reactPlace(place: PlaceEntry, reaction: Reaction, refresh = true): Promise<PlaceEntry | null> {
+    const identity = await this.ensureIdentity();
+    if (!identity) return null;
+    const saved = await this.withPassphrase((pw) => setReaction(pw, place.id, identity, reaction));
+    if (!saved) return null;
+    const mine = (saved.reactions ?? {})[identity];
+    const info = REACTION_INFO[reaction];
+    const both = reaction === 'fire' && mine === 'fire' && bothWant(saved, IDENTITIES);
+    showToast(
+      both
+        ? `💞 你們都想去「${place.name}」！排個日子吧`
+        : mine === reaction
+          ? `${info.emoji} ${info.label}：${place.name}${reaction === 'nope' ? '（之後不推）' : ''}`
+          : `已取消 ${info.emoji}`,
+    );
+    this.allPlaces = this.allPlaces.map((p) => (p.id === saved.id ? { ...p, reactions: saved.reactions, liked_by: saved.liked_by } : p));
+    if (refresh) await this.refresh();
+    return saved;
+  }
+
   private async toggleLike(place: PlaceEntry) {
     const identity = await this.ensureIdentity();
     if (!identity) return;
@@ -2299,7 +2643,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadFeastDates(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
     this.renderAll();
     this.saveOffline();
   }
@@ -2340,6 +2684,11 @@ class DatingMapApp {
       const place = this.allPlaces.find((p) => p.id === placeId);
       if (place) void this.markDone(place, todayTaipei());
       else showToast('找不到這個地點，重新整理再試試');
+    }, (logId, title) => {
+      // 跟出遊回饋的「❌ 沒去」同一筆紀錄，兩支手機和 LINE 都會一起不算
+      void this.answerFeedback(logId, title, 'skipped').then((ok) => {
+        if (ok) this.saveOffline();
+      });
     });
   }
 }

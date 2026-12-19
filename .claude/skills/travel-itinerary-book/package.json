@@ -1,0 +1,15 @@
+{
+  "name": "travel-itinerary-book",
+  "version": "0.7.0",
+  "description": "Build fact-checked, mobile-first travel itineraries as shareable single-file HTML handbooks, with optional all-expanded print/PDF output.",
+  "type": "module",
+  "scripts": {
+    "check": "node scripts/check-repo.mjs",
+    "check:itinerary": "node scripts/check-itinerary.mjs",
+    "test": "node --test scripts/check-itinerary.test.mjs",
+    "build:print": "node scripts/make-print-copy.mjs",
+    "sample:print": "node scripts/make-print-copy.mjs template.html dist/sample-print.html"
+  },
+  "author": "jechiu16",
+  "license": "MIT"
+}

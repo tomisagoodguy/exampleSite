@@ -76,16 +76,16 @@ Deno.test('群組設定與新指令', () => {
   assert.equal(parseText('打卡 象山', '2026-12-15')?.type, 'wish');
 });
 
-Deno.test('圖文選單：9 格鋪滿 2500x1686，保留原本記帳六格，圖片只讀指定 commit', () => {
+Deno.test('圖文選單：12 格鋪滿 2500x1686，保留原本記帳六格，圖片只讀指定 commit', () => {
   const menu = richMenuBody('1234567890-abcdefgh');
-  assert.equal(menu.areas.length, 9);
+  assert.equal(menu.areas.length, 12);
   assert.ok(!cells('X').some((c) => c.label.includes('打卡')));
   const area = menu.areas.reduce((sum, a) => sum + a.bounds.width * a.bounds.height, 0);
   assert.equal(area, 2500 * 1686);
   assert.ok(menu.areas.every((a) => a.bounds.x + a.bounds.width <= 2500 && a.bounds.y + a.bounds.height <= 1686));
   assert.ok(menu.areas.every((a) => a.action.label.length <= 20));
   const labels = cells('X').map((c) => c.label);
-  for (const old of ['記一筆', '帳本', '去哪玩', '找吃的', '餘額', '復原']) assert.ok(labels.includes(old), old);
+  for (const old of ['記一筆', '帳本', '去哪玩', '找吃的', '餘額', '復原', '全部功能']) assert.ok(labels.includes(old), old);
   const book = menu.areas[1].action;
   assert.equal(book.type === 'uri' && book.uri, 'https://liff.line.me/1234567890-abcdefgh?view=book');
   // 送出的文字都要是 bot 認得的指令

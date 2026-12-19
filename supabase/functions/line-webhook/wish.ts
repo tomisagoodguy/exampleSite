@@ -4,6 +4,7 @@
  * 寫入一律走網頁同一組 RPC（dating_map_update／dating_map_toggle_like／dating_map_propose／dating_map_reset_to_idea），不另開資料表。
  */
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { REACTION_INFO, REACTION_KEYS, reactionReplyText, reactionSummary, type Reaction, type ReactionStep } from './reactions.ts';
 
 export type WishAction = 'add' | 'done' | 'drop';
 
@@ -26,11 +27,13 @@ export interface WishPlace {
   area: string | null;
   visit_date: string | null;
   note: string | null;
+  /** 😀 表情投票 { 名字: fire | pricey | nope }（reactions.ts） */
+  reactions?: unknown;
 }
 
 export interface WishButton {
   label: string;
-  data: WishStep;
+  data: WishStep | ReactionStep;
 }
 
 export interface WishReply {
@@ -42,7 +45,7 @@ export const NAME_MAX = 40;
 const CANDIDATES_MAX = 8;
 const LIST_MAX = 15;
 const SEARCH_LIMIT = 30;
-const SELECT = 'id,name,category,status,liked_by,proposed_by,area,visit_date,note';
+const SELECT = 'id,name,category,status,liked_by,proposed_by,area,visit_date,note,reactions';
 const WISH_STATUS = ['proposed', 'confirmed'];
 const LINE_MARK = '📱 從 LINE 加的';
 
@@ -89,9 +92,12 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const shortDate = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 const areaText = (p: WishPlace) => (p.area ? p.area.slice(0, 3) : '');
 const label = (p: WishPlace) => [p.name, areaText(p)].filter(Boolean).join('・');
-const people = (p: WishPlace) => (p.liked_by?.length ? `👍 ${p.liked_by.join('、')}` : p.proposed_by ? `🙋 ${p.proposed_by}` : '');
+const people = (p: WishPlace) => {
+  const who = p.liked_by?.length ? `👍 ${p.liked_by.join('、')}` : p.proposed_by ? `🙋 ${p.proposed_by}` : '';
+  return [who, reactionSummary(p)].filter(Boolean).join('　');
+};
 
-async function search(db: SupabaseClient, query: string): Promise<WishPlace[]> {
+export async function search(db: SupabaseClient, query: string): Promise<WishPlace[]> {
   const q = query.trim();
   const { data, error } = await db
     .from('dating_map_places')
@@ -132,7 +138,7 @@ function pickButtons(a: WishAction, query: string, matches: WishPlace[], allowNe
 }
 
 /** 對到唯一一筆（或名稱完全相同）才直接做，不然列出候選讓人按 */
-function decide(query: string, matches: WishPlace[]): WishPlace | 'ask' | null {
+export function decide(query: string, matches: WishPlace[]): WishPlace | 'ask' | null {
   if (!matches.length) return null;
   const q = normalize(query);
   const exact = matches.filter((p) => normalize(p.name) === q);
@@ -199,7 +205,48 @@ async function addWish(db: SupabaseClient, pass: string, actor: string, step: Wi
   const likers = [...new Set([...(place.liked_by ?? []), actor])];
   const both = likers.length >= 2 ? `\n${likers.join('、')}都想去 💕` : '';
   const already = place.status === 'idea' ? '📝 加進想做清單' : place.status === 'confirmed' ? '📅 已經排進行程了' : '📝 本來就在清單裡';
-  return { text: `${already}：${place.name}${both}\n去哪玩會先挑有它的路線`, buttons: [] };
+  return { text: `${already}：${place.name}${both}\n去哪玩會先挑有它的路線`, buttons: reactionButtons(place.id) };
+}
+
+/** 一個地點的三顆表情按鈕（再按一次同一個就取消） */
+export function reactionButtons(id: number): WishButton[] {
+  return REACTION_KEYS.map((r) => ({ label: `${REACTION_INFO[r].emoji} ${REACTION_INFO[r].label}`, data: { s: 'rx', r, id } }));
+}
+
+/** 寫入表情：RPC dating_map_set_reaction（同一個表情再按一次＝取消），回更新後的那一列 */
+export async function setReaction(db: SupabaseClient, pass: string, actor: string, id: number, r: Reaction): Promise<WishPlace> {
+  const { data, error } = await db.rpc('dating_map_set_reaction', { p_passphrase: pass, p_id: id, p_identity: actor, p_reaction: r });
+  if (error) throw error;
+  return data as WishPlace;
+}
+
+/** 「超想去 XX」「太貴 XX」「不要 XX」或按鈕：對到一筆就按，多筆列候選，網站上沒有就請對方先加進來 */
+export async function runReaction(
+  db: SupabaseClient,
+  pass: string,
+  actor: string,
+  step: { r: Reaction; q?: string; id?: number },
+  people: readonly string[],
+): Promise<WishReply> {
+  const info = REACTION_INFO[step.r];
+  let place: WishPlace | null = null;
+  if (step.id) {
+    place = await byId(db, step.id);
+    if (!place) return { text: '這個地點已經從網站刪掉了', buttons: [] };
+  } else {
+    const matches = await search(db, step.q!);
+    const picked = decide(step.q!, matches);
+    if (!picked) return { text: `🤔 網站上找不到「${step.q}」，先傳「想去 ${step.q}」加進來，再按 ${info.emoji}`, buttons: [] };
+    if (picked === 'ask') {
+      return {
+        text: `${info.emoji} 是哪一個「${step.q}」？`,
+        buttons: matches.slice(0, CANDIDATES_MAX).map((p) => ({ label: `${info.emoji} ${label(p)}`, data: { s: 'rx', r: step.r, id: p.id } })),
+      };
+    }
+    place = picked;
+  }
+  const after = await setReaction(db, pass, actor, place.id, step.r);
+  return { text: reactionReplyText(place.name, actor, step.r, after, people), buttons: reactionButtons(place.id).filter((b) => (b.data as ReactionStep).r !== step.r) };
 }
 
 interface AchievementRow {
@@ -306,7 +353,7 @@ export async function wishList(db: SupabaseClient): Promise<WishReply> {
   });
   const more = places.length > LIST_MAX ? [`…還有 ${places.length - LIST_MAX} 個，到網站「提案中」看`] : [];
   return {
-    text: [`📝 一起想做清單（${places.length}）`, ...lines, ...more, '', '傳「想去 XX」加進來、「去過 XX」打卡、「不想去 XX」拿掉'].join('\n'),
+    text: [`📝 一起想做清單（${places.length}）`, ...lines, ...more, '', '傳「想去 XX」加進來、「去過 XX」打卡、「不想去 XX」拿掉', '投表情：「超想去 XX」🔥、「太貴 XX」💸、「不要 XX」👎（按 👎 的之後不推）'].join('\n'),
     buttons: places.slice(0, 3).map((p) => ({ label: `🏁 去過 ${p.name}`, data: { s: 'wish', a: 'done', id: p.id } })),
   };
 }

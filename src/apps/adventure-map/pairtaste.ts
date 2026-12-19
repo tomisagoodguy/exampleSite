@@ -14,6 +14,7 @@ import {
   type PersonTaste,
   type TastePersonRow,
 } from '../../../supabase/functions/line-webhook/taste';
+import { isFired, nopedStops } from '../../../supabase/functions/line-webhook/reactions';
 import {
   activeOccasionKeys,
   candidateScore,
@@ -36,6 +37,8 @@ export interface TasteBundle {
   ctx: ContextRow[];
   /** 兩人合計的喜好（dating_map_taste）；個人線索不足時 LINE 用它排，網頁也一樣 */
   group?: Map<string, number>;
+  /** 對得上自己 Google 收藏的地點 id（view dating_map_saved_matches）；讀不到是空的，排序不變 */
+  saved?: Set<number>;
 }
 
 /** 分數高於這個才在卡片上標「合你們口味」 */
@@ -56,6 +59,25 @@ export function peopleOn(bundle: TasteBundle, date: string): PersonTaste[] {
   }));
 }
 
+/** 網頁的地點轉成 LINE 的 Place（含去過的日期，季節路線隔年回訪用） */
+export function toPlace(p: PlaceEntry): Place {
+  return {
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    lat: p.lat,
+    lng: p.lng,
+    is_indoor: p.is_indoor ?? null,
+    liked_by: p.liked_by ?? null,
+    reactions: p.reactions ?? null,
+    status: p.status,
+    area: p.area ?? null,
+    visit_date: p.visit_date ?? null,
+    updated_at: p.updated_at ?? null,
+    visits: p.visits ?? null,
+  };
+}
+
 /** 網頁的懶人包轉成 LINE 算分吃的 GuideRow；沒連到地點的站 place 是 null */
 export function toGuideRow(guide: Guide, placeById: ReadonlyMap<number, PlaceEntry>): GuideRow {
   return {
@@ -70,20 +92,7 @@ export function toGuideRow(guide: Guide, placeById: ReadonlyMap<number, PlaceEnt
     occasions: guide.occasions,
     stops: guide.stops.map((s): Stop => {
       const p = s.place_id != null ? placeById.get(s.place_id) : undefined;
-      const place: Place | null = p
-        ? {
-            id: p.id,
-            name: p.name,
-            category: p.category,
-            lat: p.lat,
-            lng: p.lng,
-            is_indoor: p.is_indoor ?? null,
-            liked_by: p.liked_by ?? null,
-            status: p.status,
-            area: p.area ?? null,
-          }
-        : null;
-      return { seq: s.seq, label: s.label, time_text: s.time_text, transit: s.transit, tip: s.tip, must_try: s.must_try, cost: s.cost, place };
+      return { seq: s.seq, label: s.label, time_text: s.time_text, transit: s.transit, tip: s.tip, must_try: s.must_try, cost: s.cost, place: p ? toPlace(p) : null };
     }),
   };
 }
@@ -118,6 +127,8 @@ export interface GuideRank {
 
 /** 沒有座標的懶人包 LINE 不會推；網頁仍列出，排在有座標的後面 */
 const UNLOCATED_SCORE = -10;
+/** 有人按 👎 的站：LINE 不推，網頁仍列出但排到最後 */
+const NOPE_SCORE = -20;
 
 /**
  * 網頁「💞 適合我們」的排序：直接用 LINE ranking.ts 的 toCandidate＋candidateScore
@@ -138,19 +149,22 @@ export function rankGuides(
     pair,
     taste: opts.bundle?.group ?? new Map(),
     personTaste: new Map(detective.map((r) => [r.key, r.weight])),
+    saved: opts.bundle?.saved,
   };
   const out = new Map<number, GuideRank>();
   for (const g of guides) {
     const row = toGuideRow(g, placeById);
     const fit = pair.some((p) => p.confidence > 0) ? pairGuideTaste(guideFeatures(row), pair) : 0;
     const base = toCandidate(row);
+    const nope = nopedStops(row);
     const hit = (row.occasions ?? []).filter((k) => active.has(k));
     const badges = [
       ...occasionBadges(row, rows, opts.date),
       ...(row.stops.some((s) => isWish(s.place)) ? ['📝 想做清單'] : []),
       ...(opts.thrifty && isCheapGuide(row) ? [THRIFTY_BADGE] : []),
+      ...(nope.length ? [`👎 ${nope[0]}${nope.length > 1 ? ` 等 ${nope.length} 站` : ''}`] : row.stops.some((s) => isFired(s.place)) ? ['🔥 超想去'] : []),
     ];
-    const score = base ? candidateScore({ ...base, occasions: hit }, 'any', ctx) : UNLOCATED_SCORE + fit;
+    const score = nope.length ? NOPE_SCORE + fit : base ? candidateScore({ ...base, occasions: hit }, 'any', ctx) : UNLOCATED_SCORE + fit;
     out.set(g.id, { score, fit, badges });
   }
   return out;
