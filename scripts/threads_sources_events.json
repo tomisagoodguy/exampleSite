@@ -1,8 +1,10 @@
 {
-  "_說明": "scripts/threads_scrape.py 的活動抓取清單，給「🎪 活動」找最近台北有什麼好玩的。追蹤固定會整理活動的帳號，跟旅遊、美食那兩份錯開日子跑；量的規則一樣：關鍵字＋帳號合計最多 6 頁，關鍵字不能有空格。query_prefix 會加在資料庫的 query 前面，排程靠它分辨。min_likes 是 0：這幾個帳號是指定要看的，讚少也要留。",
+  "_說明": "scripts/threads_scrape.py 的活動抓取清單，給「🎪 活動」找最近台北有什麼好玩的。追蹤固定會整理活動的帳號，跟旅遊、美食那兩份錯開日子跑；量的規則一樣：關鍵字＋帳號合計最多 6 頁，關鍵字不能有空格。query_prefix 會加在資料庫的 query 前面，排程靠它分辨。min_likes 是 0：這幾個帳號是指定要看的，讚少也要留。serp_type=tags 是主題標籤搜尋；搜尋結果雜（政治文、迷因很多），要提到 search_must_match 其中一個字才留。臺北旅遊網 taipeinet_itaipei 試過不收：活動都寫在圖片裡，文字每週一樣。",
   "query_prefix": "活動:",
   "keywords": ["台北活動"],
-  "accounts": ["taipei_gan_ma", "ocean_magazine_10", "taipei.selected", "taipeinet_itaipei"],
+  "accounts": ["taipei_gan_ma", "ocean_magazine_10", "taipei.selected"],
+  "serp_type": "tags",
+  "search_must_match": ["市集", "展覽", "特展", "快閃", "懶人包", "週末", "嘉年華", "音樂節", "燈會"],
   "max_keywords": 6,
   "max_accounts": 5,
   "scrolls": 1,

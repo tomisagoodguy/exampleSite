@@ -94,8 +94,9 @@ def post_url(username: str, code: str) -> str:
     return f"{BASE}/@{username}/post/{code}"
 
 
-def search_url(keyword: str) -> str:
-    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type=default"
+def search_url(keyword: str, serp_type: str = "default") -> str:
+    """serp_type=tags 是主題標籤搜尋，default 是一般搜尋。"""
+    return f"{FETCH_BASE}/search?q={urllib.parse.quote(keyword)}&serp_type={serp_type}"
 
 
 def profile_url(account: str) -> str:
@@ -194,7 +195,7 @@ def expand_targets(posts: list[dict], cfg: dict) -> list[dict]:
 
 
 def is_candidate(post: dict, cfg: dict, now: datetime, must_match: list[str] | None = None) -> bool:
-    """夠長、夠新、有一點讚；追蹤帳號的貼文另外要提到旅遊相關的字。"""
+    """夠長、夠新、有一點讚；有給 must_match（設定檔的 account／search_must_match）時另外要提到其中一個字。"""
     text = post.get("text") or ""
     if len(text) < cfg["min_text_length"]:
         return False
@@ -283,7 +284,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
     now = datetime.now(timezone.utc)
     found: list[dict] = []
     pages = empty = 0
-    targets = [("search", k, search_url(k)) for k in cfg["keywords"]] + [
+    targets = [("search", k, search_url(k, cfg.get("serp_type", "default"))) for k in cfg["keywords"]] + [
         ("account", a, profile_url(a)) for a in cfg["accounts"]
     ]
     with sync_playwright() as pw:
@@ -302,7 +303,7 @@ def scrape(cfg: dict, headless: bool = True) -> tuple[list[dict], int, int]:
                 empty += 1
                 print("  ⚠ 沒解析到貼文（可能被要求登入或頁面改版）")
                 continue
-            must = cfg.get("account_must_match") if kind == "account" else None
+            must = cfg.get("account_must_match" if kind == "account" else "search_must_match")
             kept = 0
             for thread in threads:
                 main = thread[0]
