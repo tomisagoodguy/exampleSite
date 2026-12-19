@@ -85,7 +85,7 @@ GitHub Actions 每週四傍晚會抓幾個固定整理台北活動的帳號（�
 - 先查已經有的：`select external_id, source, title, venue, start_date, end_date from dating_map_events where end_date >= date 'T';` 同一場（名稱相近、場地相同）不管哪個來源都不重寫。
 - 從貼文列出還沒結束、在雙北或基隆的活動，挑最適合兩個人去的，最多 8 筆：這個週末就有的優先，其次是快結束的；市集、快閃店、展覽、燈飾、免費演出都可以，盡量不要同一個園區佔一半以上。跳過粉絲見面會、政黨活動、揪團轉票、店家優惠、標明廣告的。
 - **貼文只是線索**：日期、場地每一筆都要在主辦、場館或百貨官網（或官方粉專）打開核對到才寫，url 填核對用的官網，不填貼文網址。核對不到就不寫，也不要拿貼文的日期頂替（「12/18-12/20 懶人包」是那篇的範圍，不是每個活動的展期）。
-- 寫法同下面「節慶路線」的 `dating_map_upsert_events('curated', …)`，external_id 用「threads-年份-短名稱」，同一活動每次用同一個值。summary 用自己的話寫一句好玩在哪，要預約、要整理券、哪天休息也寫進去，不要照抄貼文。快閃店 category 用 exhibition。
+- 寫法同下面「節慶路線」的 curl（`dating_map_upsert_events`），external_id 用「threads-年份-短名稱」，同一活動每次用同一個值。summary 用自己的話寫一句好玩在哪，要預約、要整理券、哪天休息也寫進去，不要照抄貼文。快閃店 category 用 exhibition。
 - 查詢失敗、沒有資料或都核對不到，就跳過並寫在回報裡，繼續做懶人包。
 
 ### 4.1 景點清單自己排成路線（只限近郊；4.8 全台收藏不適用）
@@ -104,10 +104,16 @@ GitHub Actions 每週四傍晚會抓幾個固定整理台北活動的帳號（�
 - 每個近期節慶，如果標了它的懶人包少於 2 條，就至少試 1 篇該節慶的路線文章。搜尋例如「台北 聖誕 散步 路線 2026」「跨年 煙火 一日遊 台北」「元宵 燈會 一日遊 新北」「陽明山 賞櫻 路線」，路線要在今年的節慶期間成立（燈飾、市集、燈會的日期要在主辦官網核對到）。
 - 寫入的節慶懶人包，INSERT 時把 occasions 填上該節慶的 key（例如 array['xmas']），一般懶人包填 array[]::text[]。只有路線重點就是這個節慶才標；平常也能走的路線不要標，否則節慶外就不會被推薦。
 - 搜尋時讀到有日期與場地、而且在主辦或場館官網核對到的節慶活動（聖誕市集、跨年晚會、燈會、花季活動），寫進 🎪 活動，整次最多 5 筆：
-```sql
-select dating_map_upsert_events('curated', '[{"external_id":"xmas-2026-某市集","title":"活動名稱","category":"market","start_date":"2026-12-19","end_date":"2026-12-25","area":"台北市信義區","venue":"場地名","address":"完整地址","is_indoor":false,"is_free":true,"cost":"免費入場","summary":"一句話","url":"官網網址"}]'::jsonb);
+把活動用 python json.dump 寫成 UTF-8 的 /tmp/trip/events.json，格式：
+```json
+{"p_source":"curated","p_items":[{"external_id":"xmas-2026-某市集","title":"活動名稱","category":"market","start_date":"2026-12-19","end_date":"2026-12-25","area":"台北市信義區","venue":"場地名","address":"完整地址","is_indoor":false,"is_free":true,"cost":"免費入場","summary":"一句話","url":"官網網址"}]}
 ```
-  category 只用 exhibition、market、season、music；external_id 用「節慶 key-年份-短名稱」，同一活動每次都用同一個值；先 `select external_id from dating_map_events where source = 'curated'` 看過，已有的不重寫；沒有核對到的欄位省略，不要填猜的；文字裡的單引號要寫成兩個。
+再用 curl 送出。**不要用 execute_sql 呼叫**：這個函式看密碼標頭，從 execute_sql 呼叫一律回「密碼錯誤」。
+```bash
+curl -sS -m 30 -w '\n%{http_code}' -X POST https://ugjqncbaaeghujjpkvnv.supabase.co/rest/v1/rpc/dating_map_upsert_events -H 'apikey: sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-' -H 'Content-Type: application/json' -H "x-dating-map-pass: $DATING_MAP_PASSPHRASE" --data-binary @/tmp/trip/events.json
+```
+回 200 和筆數才算寫入；筆數比送出的少，就是有活動缺標題、日期不合格或已結束。
+  category 只用 exhibition、market、season、music；external_id 用「節慶 key-年份-短名稱」，同一活動每次都用同一個值；先 `select external_id from dating_map_events where source = 'curated'` 看過，已有的不重寫；沒有核對到的欄位省略，不要填猜的。
 
 ### 挑文章
 - **照口味分配（使用者 2026-12-18 決定）**：每試 5 篇，至少 1 篇鎖定 `explore.place` 的分類；其餘優先 `place` 裡 weight 高的分類與 `scene` 裡 weight 高的場景，weight 為負的少找。口味只決定先找哪種文章，下面的節慶、當季、去重、查證與「導遊標準」一條都不能因此放寬。
