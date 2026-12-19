@@ -2,9 +2,10 @@
 # requires-python = ">=3.10"
 # dependencies = ["playwright>=1.45"]
 # ///
-"""抓 Threads 旅遊或美食貼文，存進破關地圖的候選表 dating_map_threads_posts。
+"""抓 Threads 旅遊、美食或活動貼文，存進破關地圖的候選表 dating_map_threads_posts。
 
-旅遊給每日收集懶人包當點子來源；美食給「🥂 吃大餐」找店，店名要人核對過才會放進精選店。
+旅遊給每日收集懶人包當點子來源；美食給「🥂 吃大餐」找店，店名要人核對過才會放進精選店；
+活動給「🎪 活動」找最近台北有什麼好玩的，每日收集排程核對過日期場地才寫入。
 
 不用登入：用 Playwright 開公開頁面，從頁面內嵌的 JSON（script[type=application/json][data-sjs]）
 取出貼文。做法搬自 Kang-Core 的 services/threads-scraper（scrape_search／scrape_profile／scrape_thread）。
@@ -12,12 +13,12 @@
 用法：
     uv run scripts/threads_scrape.py --dry-run            # 只抓不寫，印出會寫入的貼文
     uv run scripts/threads_scrape.py --dry-run --out posts.json
-    uv run scripts/threads_scrape.py --topic food         # 美食（預設 travel）
+    uv run scripts/threads_scrape.py --topic food         # 美食（預設 travel，活動是 events）
     uv run scripts/threads_scrape.py                      # 抓完寫進 Supabase（要 DATING_MAP_PASSPHRASE）
 
 第一次在本機跑要先裝瀏覽器：uv run --with playwright playwright install chromium
 
-抓什麼看 scripts/threads_sources.json（旅遊）與 threads_sources_food.json（美食）：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
+抓什麼看 scripts/threads_sources.json（旅遊）、threads_sources_food.json（美食）與 threads_sources_events.json（活動）：關鍵字搜尋為主，accounts 可以追蹤指定帳號。
 量刻意開小（Meta 條款不允許自動抓取，量大容易被擋）：每次最多 6 個關鍵字、5 個帳號、
 每頁只捲 1 次，頁與頁之間隨機等 15–30 秒；讚數最高的幾篇另外打開貼文頁，
 把作者自己接在後面的串文補進 thread_text（很多行程是一篇拆成好幾則）。
@@ -42,7 +43,11 @@ from typing import Any, Iterable, Iterator
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = Path(__file__).resolve().parent / "threads_sources.json"
-CONFIGS = {"travel": CONFIG, "food": CONFIG.with_name("threads_sources_food.json")}
+CONFIGS = {
+    "travel": CONFIG,
+    "food": CONFIG.with_name("threads_sources_food.json"),
+    "events": CONFIG.with_name("threads_sources_events.json"),
+}
 BASE = "https://www.threads.com"
 # 開頁面用 .net（會轉址到 .com），與抓得到的 Kang-Core threads-scraper 一致；存進資料庫的網址仍用 BASE
 FETCH_BASE = "https://www.threads.net"
@@ -358,7 +363,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="只抓不寫入資料庫")
     ap.add_argument("--out", type=Path, help="把結果另存成 JSON")
-    ap.add_argument("--topic", choices=sorted(CONFIGS), default="travel", help="抓旅遊還是美食")
+    ap.add_argument("--topic", choices=sorted(CONFIGS), default="travel", help="抓旅遊、美食還是活動")
     ap.add_argument("--config", type=Path, help="改用別的設定檔（蓋過 --topic）")
     ap.add_argument("--headed", action="store_true", help="顯示瀏覽器視窗（除錯用）")
     args = ap.parse_args()
@@ -376,6 +381,10 @@ def main() -> int:
     print(f"\n共 {len(rows)} 篇候選（開了 {pages} 頁，{empty} 頁沒解析到貼文）")
     for r in rows[:10]:
         print(f"  ❤️ {r['like_count']:>5}  @{r['username']}  {r['text'][:40].replace(chr(10), ' ')}")
+    if args.dry_run:
+        for r in rows:
+            print(f"\n── @{r['username']} {r['published_at'][:10]} 圖 {r['image_count']} 張 {r['url']}")
+            print(f"{r['text'][:600]}\n[串文] {r['thread_text'][:600]}")
     if args.out:
         args.out.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"💾 {args.out}")

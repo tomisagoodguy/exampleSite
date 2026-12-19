@@ -12,7 +12,7 @@ on:
       topic:
         description: '抓哪一種'
         type: choice
-        options: [travel, food]
+        options: [travel, food, events]
         default: travel
       dry_run:
         description: '只抓不寫入（true／false）'
