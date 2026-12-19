@@ -320,6 +320,8 @@ class DatingMapApp {
   private refreshTimer: number | null = null;
   /** 第一次就用記住的密碼驗過（init 用來判斷同時讀的那批資料能不能用） */
   private verifiedFirstTry = false;
+  /** 最近一次 loadAllData 裡公帳那幾種的讀取（不擋第一次畫面） */
+  private ledgerLoad: Promise<void> = Promise.resolve();
   private readonly builtinCategoryKeys = new Set(Object.keys(CATEGORY_CONFIG));
 
   constructor() {
@@ -342,6 +344,7 @@ class DatingMapApp {
     // （手機實測這段原本要 3–3.7 秒）。密碼不對時 RLS 什麼都讀不到，這批結果丟掉，輸入正確密碼後再讀一次
     const storedPw = getStoredPassphrase();
     let early: Promise<PlacesResult> | null = null;
+    let earlyLedger: Promise<void> = Promise.resolve();
     if (storedPw) {
       setReadPassphrase(storedPw);
 
@@ -352,6 +355,8 @@ class DatingMapApp {
         beginDataCacheRead();
         try {
           cached = await this.loadAllData();
+          // 存的讀很快，公帳也等它讀完再畫，模式才不會在它們還沒讀時就切走
+          await this.ledgerLoad;
         } catch (err) {
           console.warn('手機裡存的資料打不開，直接讀網路', err);
         } finally {
@@ -362,6 +367,7 @@ class DatingMapApp {
       beginDataCacheWrite();
       early = this.loadAllData();
       early.catch(() => {});
+      earlyLedger = this.ledgerLoad;
 
       if (cached && cached.ok && cached.rows.length) {
         this.allPlaces = cached.rows;
@@ -378,11 +384,13 @@ class DatingMapApp {
     let places: PlacesResult;
     if (early && this.verifiedFirstTry) {
       places = await early;
-      void endDataCacheWrite(true);
+      // 公帳那幾種也讀完、存好了，才整理手機裡存的那份
+      void earlyLedger.then(() => endDataCacheWrite(true));
     } else {
       // 先等丟掉的那批讀完，免得它比較晚回來、把正確資料蓋成空的
       if (early) {
         await early.catch(() => undefined);
+        await earlyLedger;
         await endDataCacheWrite(false);
       }
       places = await this.loadAllData();
@@ -401,6 +409,7 @@ class DatingMapApp {
     }
 
     this.renderAll();
+    void this.ledgerLoad.then(() => this.renderAll());
     this.saveOffline();
     this.setupFab();
     this.setupIdentityBadge();
@@ -431,6 +440,15 @@ class DatingMapApp {
       (rows) => ({ ok: true as const, rows }),
       (err: unknown) => ({ ok: false as const, err })
     );
+    // 💰 公帳那幾種同時開始讀，但不擋第一次畫面：讀完由 init 補畫一次
+    // （旅行卡片的花費、點亮台灣、公帳分頁會晚一點更新）。等它們讀完用 this.ledgerLoad
+    this.ledgerLoad = Promise.all([
+      this.loadLedger(),
+      this.loadLedgerCategories(),
+      this.loadLedgerSettings(),
+      this.loadPersonalSpend(),
+      this.loadBank(),
+    ]).then(() => undefined);
     const [, places] = await Promise.all([
       this.loadCategories(),
       placesP,
@@ -441,11 +459,6 @@ class DatingMapApp {
       this.loadStories(),
       this.loadAchievements(),
       this.loadTrips(),
-      this.loadLedger(),
-      this.loadLedgerCategories(),
-      this.loadLedgerSettings(),
-      this.loadPersonalSpend(),
-      this.loadBank(),
       this.loadCountyStamps(),
     ]);
     return places;
