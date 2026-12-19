@@ -2,5 +2,6 @@
   "markdown-path-corrector.rules": {
     "/": "static/"
   },
-  "python.terminal.useEnvFile": true
+  "python.terminal.useEnvFile": true,
+  "antigravity.autoOpenFiles": true
 }
