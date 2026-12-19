@@ -41,17 +41,190 @@ function base64Utf8(s: string): string {
   return btoa(String.fromCharCode(...new TextEncoder().encode(s)));
 }
 
+/**
+ * ⚡ 先顯示上次的資料：進站那一批讀取（GET /rest/v1/…）的回應在這支手機另存一份（IndexedDB），
+ * 下次進站先用存的畫一次畫面，網路讀回來再重畫。
+ * - 'read'：只從存的拿，沒存過就當讀取失敗（各處本來就會處理讀不到），不碰網路
+ * - 'write'：照常讀網路，成功的回應順便存起來
+ * 模式是整個模組共用的，所以 init 先把「讀存的」整批跑完，才開始「讀網路並存」，兩批不會交錯。
+ * 密碼錯（clearStoredPassphrase）時整份清掉。
+ */
+type DataCacheMode = 'off' | 'read' | 'write';
+type CachedResponse = { body: string; range: string | null };
+const DATA_CACHE_DB = 'adv-data-cache';
+const DATA_CACHE_STORE = 'resp';
+/** localStorage 只記「有沒有存過」，讓 init 不用先打開 IndexedDB 才知道 */
+const DATA_CACHE_FLAG = 'adv-data-cache-at';
+let dataCacheMode: DataCacheMode = 'off';
+let dataCacheWritten: Set<string> | null = null;
+let dataCachePending: Promise<unknown>[] = [];
+let dataCacheDb: Promise<IDBDatabase> | null = null;
+
+function openDataCache(): Promise<IDBDatabase> {
+  if (!dataCacheDb) {
+    dataCacheDb = new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(DATA_CACHE_DB, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore(DATA_CACHE_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    dataCacheDb.catch(() => {
+      dataCacheDb = null;
+    });
+  }
+  return dataCacheDb;
+}
+
+async function dataCacheGet(cacheKey: string): Promise<CachedResponse | undefined> {
+  const db = await openDataCache();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction(DATA_CACHE_STORE, 'readonly').objectStore(DATA_CACHE_STORE).get(cacheKey);
+    req.onsuccess = () => resolve(req.result as CachedResponse | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dataCacheTx(run: (store: IDBObjectStore) => void): Promise<void> {
+  const db = await openDataCache();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(DATA_CACHE_STORE, 'readwrite');
+    run(tx.objectStore(DATA_CACHE_STORE));
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export function hasDataCache(): boolean {
+  try {
+    return localStorage.getItem(DATA_CACHE_FLAG) != null && typeof indexedDB !== 'undefined';
+  } catch {
+    return false;
+  }
+}
+
+/** 開始「讀存的」那一批（init 用，整批 await 完再呼叫 endDataCacheRead） */
+export function beginDataCacheRead() {
+  dataCacheMode = 'read';
+}
+
+export function endDataCacheRead() {
+  dataCacheMode = 'off';
+}
+
+/** 開始「讀網路並存起來」那一批 */
+export function beginDataCacheWrite() {
+  dataCacheMode = 'write';
+  dataCacheWritten = new Set();
+  dataCachePending = [];
+}
+
+/**
+ * 結束存資料。keep＝密碼第一次就驗過，這批是真的資料：等寫完，再刪掉這次沒讀到的舊項目
+ * （查詢條件帶日期，換一天網址就不同）；不是就整份清掉
+ */
+export async function endDataCacheWrite(keep: boolean): Promise<void> {
+  dataCacheMode = 'off';
+  const written = dataCacheWritten;
+  const pending = dataCachePending;
+  dataCacheWritten = null;
+  dataCachePending = [];
+  await Promise.allSettled(pending);
+  if (!keep || !written) {
+    await clearDataCache();
+    return;
+  }
+  // 這次一筆都沒存成（例如整批連不上）就留著上一份，不要清光
+  if (!written.size) return;
+  try {
+    const db = await openDataCache();
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const req = db.transaction(DATA_CACHE_STORE, 'readonly').objectStore(DATA_CACHE_STORE).getAllKeys();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const stale = keys.filter((k) => !written.has(String(k)));
+    if (stale.length) await dataCacheTx((store) => stale.forEach((k) => store.delete(k)));
+    localStorage.setItem(DATA_CACHE_FLAG, new Date().toISOString());
+  } catch (err) {
+    console.warn('整理存在手機的資料失敗', err);
+  }
+}
+
+/** 不存了，但也不動手機裡原本那份（例如連不上改開離線版時） */
+export function abandonDataCacheWrite() {
+  dataCacheMode = 'off';
+  dataCacheWritten = null;
+  dataCachePending = [];
+}
+
+export async function clearDataCache(): Promise<void> {
+  try {
+    localStorage.removeItem(DATA_CACHE_FLAG);
+  } catch {
+    // ignore
+  }
+  try {
+    await dataCacheTx((store) => store.clear());
+  } catch {
+    // 沒開過或瀏覽器不給用就算了
+  }
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+async function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (readPassphrase) headers.set('x-dating-map-pass', readPassphrase);
+  // 公帳改帳紀錄由 trigger 從這個 header 記下是誰改的，不用每支 RPC 多帶參數
+  const who = getStoredIdentity();
+  if (who) headers.set('x-dating-map-who', base64Utf8(who));
+
+  const mode = dataCacheMode;
+  const reqUrl = requestUrl(input);
+  const cacheable = mode !== 'off' && (init?.method ?? 'GET').toUpperCase() === 'GET' && reqUrl.includes('/rest/v1/');
+  // 同一個網址 Accept／Prefer 不同時回傳格式不同（單筆、計數），一起當鍵
+  const cacheKey = cacheable ? `${headers.get('accept') ?? ''}|${headers.get('prefer') ?? ''}|${reqUrl}` : '';
+
+  if (cacheable && mode === 'read') {
+    const hit = await dataCacheGet(cacheKey).catch(() => undefined);
+    if (!hit) {
+      // 名稱要是 AbortError：postgrest-js 對其他連線錯誤會隔 1、2、4 秒重試三次，存的沒有就該馬上當讀不到
+      const miss = new Error('這筆資料手機裡沒有存');
+      miss.name = 'AbortError';
+      throw miss;
+    }
+    const resHeaders: Record<string, string> = { 'content-type': 'application/json; charset=utf-8' };
+    if (hit.range) resHeaders['content-range'] = hit.range;
+    return new Response(hit.body, { status: 200, headers: resHeaders });
+  }
+
+  const res = await fetch(input, { ...init, headers });
+  const written = dataCacheWritten;
+  if (cacheable && mode === 'write' && res.ok && written) {
+    const range = res.headers.get('content-range');
+    const job = res
+      .clone()
+      .text()
+      .then((body) => {
+        const value: CachedResponse = { body, range };
+        return dataCacheTx((store) => store.put(value, cacheKey));
+      })
+      .then(() => written.add(cacheKey))
+      .catch((err) => console.warn('存資料到手機失敗', err));
+    dataCachePending.push(job);
+  }
+  return res;
+}
+
 export const supabase = createClient(url, key, {
-  global: {
-    fetch: (input, init) => {
-      const headers = new Headers(init?.headers);
-      if (readPassphrase) headers.set('x-dating-map-pass', readPassphrase);
-      // 公帳改帳紀錄由 trigger 從這個 header 記下是誰改的，不用每支 RPC 多帶參數
-      const who = getStoredIdentity();
-      if (who) headers.set('x-dating-map-who', base64Utf8(who));
-      return fetch(input, { ...init, headers });
-    },
-  },
+  global: { fetch: appFetch },
 });
 
 export async function verifyPassphrase(passphrase: string): Promise<boolean> {
@@ -105,6 +278,8 @@ export function clearStoredPassphrase() {
   } catch {
     // ignore
   }
+  // 密碼不對了，存在手機的資料也一起清掉，下次不會先顯示出來
+  void clearDataCache();
 }
 
 /**

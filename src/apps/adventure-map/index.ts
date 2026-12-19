@@ -139,6 +139,12 @@ import {
   toggleLike,
   setReaction,
   getStoredPassphrase,
+  hasDataCache,
+  beginDataCacheRead,
+  endDataCacheRead,
+  beginDataCacheWrite,
+  endDataCacheWrite,
+  abandonDataCacheWrite,
   storePassphrase,
   clearStoredPassphrase,
   getStoredIdentity,
@@ -338,11 +344,33 @@ class DatingMapApp {
     let early: Promise<PlacesResult> | null = null;
     if (storedPw) {
       setReadPassphrase(storedPw);
+
+      // ⚡ 先顯示上次的資料：手機裡存過就先整批從存的讀（不碰網路，一下就好），
+      // 等網路那批送出去之後再畫，網路讀回來會再畫一次。存的讀完才開始讀網路，兩批不會交錯
+      let cached = null as PlacesResult | null;
+      if (hasDataCache()) {
+        beginDataCacheRead();
+        try {
+          cached = await this.loadAllData();
+        } catch (err) {
+          console.warn('手機裡存的資料打不開，直接讀網路', err);
+        } finally {
+          endDataCacheRead();
+        }
+      }
+
+      beginDataCacheWrite();
       early = this.loadAllData();
       early.catch(() => {});
+
+      if (cached && cached.ok && cached.rows.length) {
+        this.allPlaces = cached.rows;
+        this.renderAll();
+      }
     }
 
     if ((await this.unlock(offline != null)) === 'offline' && offline) {
+      if (early) abandonDataCacheWrite();
       showOfflineView(offline, { preview: false });
       return;
     }
@@ -350,9 +378,13 @@ class DatingMapApp {
     let places: PlacesResult;
     if (early && this.verifiedFirstTry) {
       places = await early;
+      void endDataCacheWrite(true);
     } else {
       // 先等丟掉的那批讀完，免得它比較晚回來、把正確資料蓋成空的
-      if (early) await early.catch(() => undefined);
+      if (early) {
+        await early.catch(() => undefined);
+        await endDataCacheWrite(false);
+      }
       places = await this.loadAllData();
     }
 
