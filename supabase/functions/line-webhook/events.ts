@@ -27,6 +27,7 @@ import {
   buildEventTaste,
   EMPTY_TASTE,
   EVENT_CATEGORY_META,
+  capThreads,
   eventTasteLine,
   isThreadsPick,
   placeExplore,
@@ -550,6 +551,7 @@ async function queryEvents(db: SupabaseClient, step: EventStep, now: Date): Prom
   }
 
   sortEvents(rows, today, wknd, taste);
+  capThreads(rows, EVENT_PAGE);
   // 第一頁留最後一格給還沒學過的類型（換換口味），讓喜好有機會長出新方向
   const exploreId = step.o === 0 ? placeExplore(rows, taste, EVENT_PAGE) : null;
 

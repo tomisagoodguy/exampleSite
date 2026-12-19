@@ -1,7 +1,7 @@
 // 網頁與 LINE 共用的規則（ranking.ts、lightup-rules.ts）單元測試（含 saved.ts）：只測不連網的部分。
 // 執行：cd supabase/functions/line-webhook && DENO_NO_PACKAGE_JSON=1 deno test --node-modules-dir=none
 import assert from 'node:assert/strict';
-import { isThreadsPick } from './event-rank.ts';
+import { capThreads, isThreadsPick, type EventRankRow } from './event-rank.ts';
 import { isEventStep } from './events.ts';
 import { parseText } from './parse.ts';
 import { HOME_COUNTY, keysOf, nextWindow, rankNextCounties } from './lightup-rules.ts';
@@ -134,4 +134,16 @@ Deno.test('🧵 Threads 推薦：只認排程寫入、external_id 開頭是 thre
   assert.equal(isEventStep({ s: 'ev', c: 'all', th: 1, o: 0 }), true);
   assert.equal(isEventStep({ s: 'ev', c: 'all', th: 2, o: 0 }), false);
   assert.deepEqual(parseText('Threads推薦', '2026-12-19'), { type: 'events', step: { s: 'ev', c: 'all', th: 1, o: 0 } });
+});
+
+Deno.test('🧵 Threads 推薦：第一頁最多 3 場，多的挪到第二頁，其他不夠時照樣補滿', () => {
+  const row = (id: number, threads: boolean): EventRankRow => ({
+    id, source: threads ? 'curated' : 'iculture', external_id: threads ? `threads-${id}` : `x${id}`, category: 'market',
+    start_date: '2026-12-19', end_date: '2026-12-20', area: null, venue: null, lat: null, lng: null,
+    is_indoor: true, is_free: true, featured: threads,
+  });
+  const order = (rows: EventRankRow[]) => { capThreads(rows, 5); return rows.map((r) => r.id); };
+  assert.deepEqual(order([1, 2, 3, 4, 5, 6, 7, 8].map((id) => row(id, id <= 5))), [1, 2, 3, 6, 7, 4, 5, 8]);
+  assert.deepEqual(order([1, 2, 3, 4, 5, 6].map((id) => row(id, true))), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(order([1, 2, 3, 4, 5].map((id) => row(id, id <= 4))), [1, 2, 3, 5, 4]);
 });

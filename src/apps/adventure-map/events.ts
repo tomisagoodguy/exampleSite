@@ -2,6 +2,7 @@
 import type { EventCategory, EventEntry, EventInput } from './supabase';
 import {
   EMPTY_TASTE,
+  capThreads,
   eventTasteLine,
   isThreadsPick,
   placeExplore,
@@ -184,6 +185,7 @@ export function renderRecentEvents(
   // 依距離排時全部列出，避免近的被「先列幾筆」截掉
   // 推薦順序：跟 LINE「近期活動」同一個分數（event-rank.ts），按過沒興趣的不列，第一頁最後一格換換口味
   const recommended = sortEvents(filtered.filter((ev) => !eventTaste.skip.has(ev.id)), today, weekendOf(today), eventTaste);
+  capThreads(recommended, INITIAL_LIMIT);
   const exploreId = nearby ? null : placeExplore(recommended, eventTaste, INITIAL_LIMIT);
   const ranked: { ev: EventEntry; km: number | null }[] = nearby
     ? sortByDistance(filtered, origin)
