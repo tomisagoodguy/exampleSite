@@ -145,6 +145,8 @@ import {
   beginDataCacheWrite,
   endDataCacheWrite,
   abandonDataCacheWrite,
+  preloadBootstrap,
+  clearPreloaded,
   storePassphrase,
   clearStoredPassphrase,
   getStoredIdentity,
@@ -436,6 +438,9 @@ class DatingMapApp {
    * 地點另外回傳成功與否，讓 init 決定開離線版或提示讀取失敗
    */
   private async loadAllData(): Promise<PlacesResult> {
+    // ⚡ 先用一個請求把進站要的資料全部讀回來（dating_map_bootstrap），下面各個 fetch 會直接拿走自己那份；
+    // RPC 還沒建或讀不到時，各 fetch 照原本一個一個讀
+    await preloadBootstrap();
     const placesP: Promise<PlacesResult> = fetchPlaces().then(
       (rows) => ({ ok: true as const, rows }),
       (err: unknown) => ({ ok: false as const, err })
@@ -449,7 +454,7 @@ class DatingMapApp {
       this.loadPersonalSpend(),
       this.loadBank(),
     ]).then(() => undefined);
-    const [, places] = await Promise.all([
+    const core = Promise.all([
       this.loadCategories(),
       placesP,
       this.loadEvents(),
@@ -461,6 +466,9 @@ class DatingMapApp {
       this.loadTrips(),
       this.loadCountyStamps(),
     ]);
+    // 上面每個 fetch 一開始就同步拿走自己那份了，剩下的清掉，之後重讀不會拿到這批
+    clearPreloaded();
+    const [, places] = await core;
     return places;
   }
 

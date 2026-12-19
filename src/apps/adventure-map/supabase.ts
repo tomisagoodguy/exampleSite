@@ -190,7 +190,12 @@ async function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
 
   const mode = dataCacheMode;
   const reqUrl = requestUrl(input);
-  const cacheable = mode !== 'off' && (init?.method ?? 'GET').toUpperCase() === 'GET' && reqUrl.includes('/rest/v1/');
+  const method = (init?.method ?? 'GET').toUpperCase();
+  // 進站一次讀完的 RPC 雖然是 POST，但沒有參數、只讀，一樣存起來
+  const cacheable =
+    mode !== 'off' &&
+    reqUrl.includes('/rest/v1/') &&
+    (method === 'GET' || (method === 'POST' && /\/rpc\/dating_map_bootstrap$/.test(reqUrl)));
   // 同一個網址 Accept／Prefer 不同時回傳格式不同（單筆、計數），一起當鍵
   const cacheKey = cacheable ? `${headers.get('accept') ?? ''}|${headers.get('prefer') ?? ''}|${reqUrl}` : '';
 
@@ -248,6 +253,73 @@ export const supabase = Object.assign(rest, {
   channel: (name: string): RealtimeChannel => realtime.channel(name),
   removeChannel: (channel: RealtimeChannel) => realtime.removeChannel(channel),
 });
+
+/**
+ * ⚡ 進站一次讀完：RPC dating_map_bootstrap（supabase/sql/dating_map_bootstrap.sql）把進站要的 19 個查詢包成一個請求。
+ * 讀到就先放在這裡，各 fetch 函式開頭用 takePreloaded 拿走自己那份（拿一次就沒了，之後重讀照常查資料表）。
+ * RPC 還沒建（PGRST202）就一天內不再試；讀不到時各 fetch 照原本一個一個讀。
+ * SQL 裡每一段要跟下面對應 fetch 函式的欄位、排序、篩選一致，改一邊要兩邊一起改。
+ */
+type BootKey =
+  | 'categories'
+  | 'places'
+  | 'events'
+  | 'event_taste'
+  | 'event_signals'
+  | 'guides'
+  | 'occasions'
+  | 'settings_feast'
+  | 'place_stories'
+  | 'guide_stories'
+  | 'achievements'
+  | 'trips'
+  | 'county_stamps'
+  | 'ledger'
+  | 'ledger_balances'
+  | 'ledger_categories'
+  | 'settings'
+  | 'personal_spend'
+  | 'bank_tx'
+  | 'bank_balances';
+const BOOTSTRAP_RPC = 'dating_map_bootstrap';
+const NO_BOOTSTRAP_KEY = 'adv-no-bootstrap';
+let preloaded: Partial<Record<BootKey, unknown>> | null = null;
+
+export async function preloadBootstrap(): Promise<void> {
+  preloaded = null;
+  try {
+    const skippedAt = Number(localStorage.getItem(NO_BOOTSTRAP_KEY) || 0);
+    if (skippedAt && Date.now() - skippedAt < 24 * 60 * 60 * 1000) return;
+  } catch {
+    // ignore
+  }
+  const { data, error } = await supabase.rpc(BOOTSTRAP_RPC);
+  if (error) {
+    if (error.code === 'PGRST202') {
+      try {
+        localStorage.setItem(NO_BOOTSTRAP_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    preloaded = data as Partial<Record<BootKey, unknown>>;
+  }
+}
+
+/** 進站那批 fetch 都開始後就清掉，之後的重讀不會拿到舊的 */
+export function clearPreloaded() {
+  preloaded = null;
+}
+
+function takePreloaded(name: BootKey): unknown[] | undefined {
+  if (!preloaded) return undefined;
+  const value = preloaded[name];
+  delete preloaded[name];
+  return Array.isArray(value) ? value : undefined;
+}
 
 export async function verifyPassphrase(passphrase: string): Promise<boolean> {
   const { data, error } = await supabase.rpc('dating_map_check_passphrase', { p_passphrase: passphrase });
@@ -309,6 +381,8 @@ export function clearStoredPassphrase() {
  * 前兩頁同時讀（目前約 1400 筆，兩頁剛好讀完），省掉一輪等待；超過 2000 筆才一頁頁往下讀
  */
 export async function fetchPlaces(): Promise<PlaceEntry[]> {
+  const pre = takePreloaded('places');
+  if (pre) return pre as PlaceEntry[];
   const PAGE = 1000;
   const page = async (from: number): Promise<PlaceEntry[]> => {
     const { data, error } = await supabase
@@ -384,6 +458,8 @@ export interface Occasion {
 }
 
 export async function fetchOccasions(): Promise<Occasion[]> {
+  const pre = takePreloaded('occasions');
+  if (pre) return pre as Occasion[];
   const { data, error } = await supabase
     .from('dating_map_occasions')
     .select('key,label,emoji,kind,start_date,end_date,lead_days')
@@ -824,13 +900,17 @@ export type Scene = 'mountain' | 'sea' | 'city';
 export type GuideDuration = 'half' | 'day' | 'multi';
 
 export async function fetchGuides(): Promise<Guide[]> {
-  const { data, error } = await supabase
-    .from('dating_map_guides')
-    .select('*, stops:dating_map_guide_stops(*)')
-    .order('sort_order', { ascending: true });
+  let rows = takePreloaded('guides');
+  if (!rows) {
+    const { data, error } = await supabase
+      .from('dating_map_guides')
+      .select('*, stops:dating_map_guide_stops(*)')
+      .order('sort_order', { ascending: true });
 
-  if (error) throw error;
-  return ((data || []) as Guide[]).map((g) => ({
+    if (error) throw error;
+    rows = data || [];
+  }
+  return (rows as Guide[]).map((g) => ({
     ...g,
     seasons: g.seasons || [],
     scenes: g.scenes || [],
@@ -863,6 +943,9 @@ export interface GuideStory {
 
 /** 讀全部景點故事；表還沒建時丟錯，由呼叫端當作沒有故事 */
 export async function fetchStories(): Promise<{ places: PlaceStory[]; guides: GuideStory[] }> {
+  const prePlaces = takePreloaded('place_stories');
+  const preGuides = takePreloaded('guide_stories');
+  if (prePlaces) return { places: prePlaces as PlaceStory[], guides: (preGuides ?? []) as GuideStory[] };
   const [places, guides] = await Promise.all([
     supabase.from('dating_map_place_stories').select('place_id,teaser,story,fun_fact,sources'),
     supabase.from('dating_map_guide_stories').select('guide_id,intro,sources'),
@@ -963,13 +1046,17 @@ export interface Achievement {
 }
 
 export async function fetchAchievements(): Promise<Achievement[]> {
-  const { data, error } = await supabase
-    .from('dating_map_achievements')
-    .select('*, links:dating_map_achievement_places(place_id)')
-    .order('sort_order', { ascending: true });
+  let rows = takePreloaded('achievements');
+  if (!rows) {
+    const { data, error } = await supabase
+      .from('dating_map_achievements')
+      .select('*, links:dating_map_achievement_places(place_id)')
+      .order('sort_order', { ascending: true });
 
-  if (error) throw error;
-  return ((data || []) as (Omit<Achievement, 'place_ids'> & { links: { place_id: number }[] | null })[]).map(
+    if (error) throw error;
+    rows = data || [];
+  }
+  return ((rows) as (Omit<Achievement, 'place_ids'> & { links: { place_id: number }[] | null })[]).map(
     ({ links, ...a }) => ({ ...a, place_ids: (links || []).map((l) => l.place_id) })
   );
 }
@@ -991,13 +1078,17 @@ export interface Trip {
 }
 
 export async function fetchTrips(): Promise<Trip[]> {
-  const { data, error } = await supabase
-    .from('dating_map_docs')
-    .select('slug, title, summary, date_text, emoji, tags, area_prefix, has_html, proposed_by')
-    .order('sort_order', { ascending: true, nullsFirst: false });
+  let rows = takePreloaded('trips');
+  if (!rows) {
+    const { data, error } = await supabase
+      .from('dating_map_docs')
+      .select('slug, title, summary, date_text, emoji, tags, area_prefix, has_html, proposed_by')
+      .order('sort_order', { ascending: true, nullsFirst: false });
 
-  if (error) throw error;
-  return ((data || []) as Trip[]).map((t) => ({ ...t, tags: t.tags || [] }));
+    if (error) throw error;
+    rows = data || [];
+  }
+  return (rows as Trip[]).map((t) => ({ ...t, tags: t.tags || [] }));
 }
 
 /** 🏮 點亮台灣的手動章（dating_map_county_stamps）；county 是縣市全名或離島徽章名（小琉球、綠島、蘭嶼） */
@@ -1010,6 +1101,8 @@ export interface CountyStamp {
 
 /** 表還沒建（SQL 未套用）或讀取失敗都當成沒有手動章，點亮台灣照樣用其他證據計算 */
 export async function fetchCountyStamps(): Promise<CountyStamp[]> {
+  const pre = takePreloaded('county_stamps');
+  if (pre) return pre as CountyStamp[];
   const { data, error } = await supabase
     .from('dating_map_county_stamps')
     .select('county, stamped_on, note, stamped_by')
@@ -1309,6 +1402,8 @@ export type LedgerInput = Omit<LedgerEntry, 'id' | 'checked' | 'created_by' | 'c
 
 /** 一個月約百筆，幾年就會超過 PostgREST 單次上限 1000 筆，所以分頁讀完 */
 export async function fetchLedger(): Promise<LedgerEntry[]> {
+  const pre = takePreloaded('ledger');
+  if (pre) return pre as LedgerEntry[];
   const PAGE = 1000;
   const rows: LedgerEntry[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -1327,6 +1422,8 @@ export async function fetchLedger(): Promise<LedgerEntry[]> {
 
 /** 阿康個人卡消費（排程每月寫入，網頁只讀）；跟 fetchLedger 一樣分頁讀完，失敗時 throw 由呼叫端處理 */
 export async function fetchPersonalSpend(): Promise<PersonalSpend[]> {
+  const pre = takePreloaded('personal_spend');
+  if (pre) return pre as PersonalSpend[];
   const PAGE = 1000;
   const rows: PersonalSpend[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -1345,6 +1442,8 @@ export async function fetchPersonalSpend(): Promise<PersonalSpend[]> {
 
 /** 阿康存款帳戶交易（銀行對帳單，排程每月寫入，網頁只讀）；分頁讀完，失敗時 throw */
 export async function fetchBankTx(): Promise<BankTx[]> {
+  const pre = takePreloaded('bank_tx');
+  if (pre) return pre as BankTx[];
   const PAGE = 1000;
   const rows: BankTx[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -1363,6 +1462,8 @@ export async function fetchBankTx(): Promise<BankTx[]> {
 
 /** 各帳戶月底餘額（存款、證券市值、貸款）；分頁讀完，失敗時 throw */
 export async function fetchBankBalances(): Promise<BankBalance[]> {
+  const pre = takePreloaded('bank_balances');
+  if (pre) return pre as BankBalance[];
   const PAGE = 1000;
   const rows: BankBalance[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -1458,6 +1559,8 @@ export interface LedgerBalance {
 }
 
 export async function fetchLedgerBalances(): Promise<LedgerBalance[]> {
+  const pre = takePreloaded('ledger_balances');
+  if (pre) return pre as LedgerBalance[];
   const { data, error } = await supabase
     .from('dating_map_ledger_balances')
     .select('id, checked_on, bank, card_owed, own_pending, book_balance, note, created_by')
@@ -1516,6 +1619,8 @@ export interface LedgerCategoryRow {
 
 /** 依 sort_order 排好；表還沒建（migration 未執行）時回空陣列，前端沿用 data.ts 的備援分類 */
 export async function fetchLedgerCategories(): Promise<LedgerCategoryRow[]> {
+  const pre = takePreloaded('ledger_categories');
+  if (pre) return pre as LedgerCategoryRow[];
   const { data, error } = await supabase
     .from('dating_map_ledger_categories')
     .select('key, label, emoji, color, hidden, monthly_budget')
@@ -1532,6 +1637,8 @@ export interface SettingRow {
 
 /** 讀取系統設定表（例如 ledger_monthly_budget）；表還沒建或讀不到時由呼叫端沿用備援常數 */
 export async function fetchLedgerSettings(): Promise<SettingRow[]> {
+  const pre = takePreloaded('settings');
+  if (pre) return pre as SettingRow[];
   const { data, error } = await supabase
     .from('dating_map_settings')
     .select('key, value');
@@ -1597,6 +1704,8 @@ export async function reactFeast(passphrase: string, person: Identity, pick: Fea
 
 /** 存的生日、紀念日（原始值，交給 feast-rules parseSavedDates 檢查） */
 export async function fetchFeastDates(): Promise<unknown> {
+  const pre = takePreloaded('settings_feast');
+  if (pre) return (pre as { value?: unknown }[])[0]?.value ?? [];
   const { data, error } = await supabase.from('dating_map_settings').select('value').eq('key', 'feast_dates');
   if (error) throw error;
   return data?.[0]?.value ?? [];
@@ -1678,6 +1787,8 @@ export interface CategoryRow {
 }
 
 export async function fetchCategories(): Promise<CategoryRow[]> {
+  const pre = takePreloaded('categories');
+  if (pre) return pre as CategoryRow[];
   const { data, error } = await supabase
     .from('dating_map_categories')
     .select('*')
@@ -1760,6 +1871,8 @@ export interface EventInput {
 
 /** 讀取進行中與未來 45 天內的雙北／北北基活動 */
 export async function fetchEvents(): Promise<EventEntry[]> {
+  const pre = takePreloaded('events');
+  if (pre) return pre as EventEntry[];
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   const { data, error } = await supabase
     .from('dating_map_events')
@@ -1799,6 +1912,11 @@ export async function saveEvent(id: number | null, input: EventInput): Promise<n
 
 /** 兩人的活動喜好與想去／沒興趣（跟 LINE 同一套 buildEventTaste）；讀不到就當沒有，排序照基本規則 */
 export async function fetchEventTaste(): Promise<EventTaste> {
+  const preTaste = takePreloaded('event_taste');
+  const preSignals = takePreloaded('event_signals');
+  if (preTaste && preSignals) {
+    return buildEventTaste(preTaste as Parameters<typeof buildEventTaste>[0], preSignals as Parameters<typeof buildEventTaste>[1]);
+  }
   try {
     const [tasteRes, sigRes] = await Promise.all([
       supabase.from('dating_map_event_taste').select('kind,key,weight'),

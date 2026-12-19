@@ -617,6 +617,7 @@ pipe 左右必須有空格，separator 使用 `---`：
 - **先顯示上次的資料**：`supabase.ts` 的 `appFetch` 把進站那批 GET 回應存在 IndexedDB `adv-data-cache`（localStorage `adv-data-cache-at` 記有沒有存過）。下次進站先 `beginDataCacheRead` 整批讀存的並畫一次，再 `beginDataCacheWrite` 讀網路、重畫；兩批不能交錯（模式是模組共用的）。存的沒有那筆時丟 `AbortError`（其他錯誤 postgrest-js 會隔 1、2、4 秒重試）。`clearStoredPassphrase` 會一起清掉
 - **Supabase client**：網頁用 `@supabase/postgrest-js`＋`@supabase/realtime-js`，不載整包 supabase-js；`supabase` 物件仍有 `from`／`rpc`／`channel`／`removeChannel`。要用 auth、storage、functions 才需要換回 supabase-js
 - **活動喜好**：`dating_map_event_taste` 讀 `dating_map_event_taste_cache`（SQL 在 `supabase/sql/dating_map_event_taste_cache.sql`），按想去／沒興趣當下重算、`pg_cron` `event-taste-refresh` 每 10 分鐘重算；現算版本是 `dating_map_event_taste_live`，改喜好規則改這個 view
+- **進站一次讀完**：`loadAllData` 先呼叫 RPC `dating_map_bootstrap`（SQL 在 `supabase/sql/dating_map_bootstrap.sql`，security invoker、照原本 RLS），一個請求拿回進站要的 19 個查詢；各 fetch 函式開頭 `takePreloaded` 拿走自己那份，全部開始後 `clearPreloaded`。RPC 不存在（PGRST202）一天內不再試，讀不到就照原本一個一個讀。**改了進站那些 fetch 的欄位、排序或篩選，SQL 那段要一起改**
 - **版型**：破關地圖頁 DOMContentLoaded 就收起主題的轉圈圈（`layouts/adventure-map/baseof.html`）；`head.html` 在這頁不載 slick、themify、venobox，部落格 Google 字體加 `media="(min-width: 900px)"`（手機導覽列本來就藏起來）
 
 ### 破關地圖常見錯誤
