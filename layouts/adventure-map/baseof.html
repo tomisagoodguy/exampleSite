@@ -4,6 +4,9 @@
 
 <body class="adv-shell-body">
     {{- partial "preloader.html" . -}}
+    {{/* ⚡ 轉圈圈不等整頁（Google 分析、圖示字型）載完：頁面骨架好了就收起來，資料由主程式接著讀。
+         要放在 preloader 後面，才會排在主題那支加上 loading 的監聽之後 */}}
+    <script>document.addEventListener('DOMContentLoaded',function(){var p=document.getElementById('preloader');if(p)p.classList.add('loaded');document.body.classList.remove('loading');});</script>
     {{- partial "header.html" . -}}
     {{- block "main" . }}{{- end }}
 </body>
