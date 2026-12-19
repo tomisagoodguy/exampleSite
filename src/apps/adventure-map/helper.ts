@@ -1,24 +1,19 @@
 /**
  * 懶人包分頁的「🤖 小幫手」：旅遊快訊、推薦準不準、一年前的今天、回憶、行程健檢、附近名店（/web-text），
  * 以及去哪玩、明天排一天、順路排路線、附近交通、約中間、幫我選、二選一偵探（/web-ask，回 LINE 同一張卡的文字與按鈕）。
+ * 按鈕清單跟 LINE「📋 全部功能」同一份（menu.ts）；要補內容的（黃色）按了會列出可點的詞。
  * 每一顆都請 LINE bot 跑跟 LINE 同名指令同一支函式，兩邊不會各算一套。用到才動態載入
  */
+import { MENU_GROUPS, type MenuFill, type MenuItem } from '../../../supabase/functions/line-webhook/menu';
 import type { WebAskRequest, WebButton, WebReply, WebTextRequest } from './supabase';
 
 /** 回 null 表示使用者取消（沒選身分、沒輸入密碼），不顯示錯誤 */
 export type AskHelper = (req: WebTextRequest) => Promise<string | null>;
 export type AskLine = (req: WebAskRequest) => Promise<WebReply[] | null>;
 
-/** 跟 LINE 打字一樣的指令；有 fill 的先放進輸入框讓人補完 */
-const ASKS: { label: string; text?: string; fill?: string; title: string }[] = [
-  { label: '🗺️ 去哪玩', text: '去哪玩', title: '跟 LINE「去哪玩」同一套：看天氣、空品、營業時間挑路線' },
-  { label: '📅 明天排一天', fill: '排一天 明天 ', title: '一句話排一天，例如「排一天 明天 下午 咖啡 展覽 預算1500」' },
-  { label: '🧭 順路排路線', fill: '排路線 ', title: '幾個地點排出最順的順序，例如「排路線 士林夜市 北美館 圓山」' },
-  { label: '🚌 附近交通', text: '附近交通', title: '附近的 YouBike 與公車（會用網頁定位）' },
-  { label: '🤝 約中間', text: '約中間', title: '兩人 1 小時內的位置算中間點找吃的（會用網頁定位）' },
-  { label: '🎲 幫我選', fill: '抽 ', title: '轉盤抽籤，例如「抽 拉麵 咖哩 麥當勞」' },
-  { label: '🕵️ 二選一', text: '二選一', title: '偏好偵探：五題二選一，之後去哪玩會參考' },
-];
+/** 網頁能用的項目；其他功能網頁有自己的畫面，或只適合在 LINE 用 */
+const GROUPS = MENU_GROUPS.map((g) => ({ title: g.title, items: g.items.filter((i) => i.web || i.webText) })).filter((g) => g.items.length);
+const ITEMS: MenuItem[] = GROUPS.flatMap((g) => g.items);
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
@@ -30,14 +25,6 @@ export function helperHTML(text: string): string {
     return `<a href="${url}" target="_blank" rel="noopener noreferrer">${short}…</a>`;
   });
 }
-
-const BUTTONS: { kind: 'travel_news' | 'accuracy' | 'year_ago' | 'checkup' | 'food_lists'; label: string; title: string }[] = [
-  { kind: 'food_lists', label: '🏅 附近名店', title: '米其林、必比登、500 碗名單裡離你最近的店（跟 LINE「附近名店」一樣）' },
-  { kind: 'checkup', label: '🩺 行程健檢', title: '下一次排好的行程：營業時間、順路、時間夠不夠（跟 LINE「健檢」一樣）' },
-  { kind: 'travel_news', label: '📰 旅遊快訊', title: '機票優惠、新景點、鐵道消息（跟 LINE「旅遊快訊」一樣）' },
-  { kind: 'year_ago', label: '📔 一年前的今天', title: '去年這幾天去了哪、花了什麼' },
-  { kind: 'accuracy', label: '🎯 推薦準不準', title: '每日推薦後來有沒有真的去、喜不喜歡' },
-];
 
 /** 網頁拿目前位置；拒絕或 8 秒內拿不到就回 null，由 LINE bot 改用 LINE 存的位置或士林站 */
 function currentPosition(): Promise<{ lat: number; lng: number } | null> {
@@ -58,16 +45,19 @@ export function renderHelperCard(mount: HTMLElement, ask: AskHelper, askLine: As
   mount.innerHTML = `
     <div class="adv-helper">
       <div class="adv-helper__head">🤖 小幫手<span class="adv-helper__sub">跟 LINE 同一套</span></div>
-      <div class="adv-helper__btns">
-        ${BUTTONS.map((b) => `<button type="button" class="adv-guide-season" data-helper="${b.kind}" title="${esc(b.title)}">${b.label}</button>`).join('')}
-      </div>
+      ${GROUPS.map(
+        (g) => `<div class="adv-helper__group">
+        <div class="adv-helper__title">${esc(g.title)}</div>
+        <div class="adv-helper__btns">${g.items
+          .map((i) => `<button type="button" class="adv-guide-season${i.fill ? ' adv-helper__fill' : ''}" data-item="${ITEMS.indexOf(i)}" title="${esc(i.hint)}">${esc(i.label)}</button>`)
+          .join('')}</div>
+      </div>`
+      ).join('')}
       <form class="adv-helper__recall" data-helper-recall>
         <input type="text" class="adv-helper__input" maxlength="30" placeholder="🔎 回憶：輸入去過的地點" aria-label="回憶：輸入去過的地點" />
         <button type="submit" class="adv-guide-season">那天做了什麼</button>
       </form>
-      <div class="adv-helper__btns adv-helper__btns--line">
-        ${ASKS.map((a, i) => `<button type="button" class="adv-guide-season" data-ask="${i}" title="${esc(a.title)}">${a.label}</button>`).join('')}
-      </div>
+      <div class="adv-helper__guide" data-helper-guide hidden></div>
       <form class="adv-helper__recall" data-helper-ask>
         <input type="text" class="adv-helper__input" maxlength="120" placeholder="💬 跟在 LINE 打字一樣，例如「抽 拉麵 咖哩」" aria-label="跟 LINE 小幫手說" />
         <button type="submit" class="adv-guide-season">問</button>
@@ -97,20 +87,18 @@ export function renderHelperCard(mount: HTMLElement, ask: AskHelper, askLine: As
     }
   };
 
-  mount.querySelectorAll<HTMLButtonElement>('[data-helper]').forEach((btn) => {
-    const kind = btn.dataset.helper as (typeof BUTTONS)[number]['kind'];
-    const label = BUTTONS.find((b) => b.kind === kind)?.label.replace(/^\S+\s/, '') ?? '';
-    btn.addEventListener('click', () =>
-      run(label, async () => {
-        if (kind === 'food_lists') {
-          const at = await currentPosition();
-          return at ? { kind, ...at } : { kind };
-        }
-        if (kind === 'checkup') return { kind, date: null };
-        return { kind };
-      })
-    );
-  });
+  const runText = (item: MenuItem) => {
+    const kind = item.webText;
+    if (!kind) return;
+    void run(item.label.replace(/^\S+\s/, ''), async () => {
+      if (kind === 'food_lists') {
+        const at = await currentPosition();
+        return at ? { kind, ...at } : { kind };
+      }
+      if (kind === 'checkup') return { kind, date: null };
+      return { kind };
+    });
+  };
 
   const form = mount.querySelector<HTMLFormElement>('[data-helper-recall]')!;
   form.addEventListener('submit', (e) => {
@@ -192,15 +180,43 @@ export function renderHelperCard(mount: HTMLElement, ask: AskHelper, askLine: As
     const text = askInput.value.trim();
     if (text) void askText(text);
   });
-  mount.querySelectorAll<HTMLButtonElement>('[data-ask]').forEach((btn) => {
-    const a = ASKS[Number(btn.dataset.ask)];
+  const guide = mount.querySelector<HTMLElement>('[data-helper-guide]')!;
+
+  /** 要補內容的指令：開頭先放進輸入框，列出可以直接按的句子與可以接上去的詞 */
+  const openGuide = (item: MenuItem, fill: MenuFill) => {
+    const chips = (list: string[] | undefined, attr: string) =>
+      (list ?? []).map((t) => `<button type="button" class="adv-guide-season" ${attr}="${esc(t)}">${esc(t)}</button>`).join('');
+    guide.hidden = false;
+    guide.innerHTML = `
+      <div class="adv-helper__title">${esc(item.label)}：${esc(item.hint)}</div>
+      ${fill.words ? `<div>點幾個詞接上去，再按「問」</div><div class="adv-helper__btns">${chips(fill.words, 'data-word')}</div>` : `<div>例如「${esc(fill.example)}」</div>`}
+      ${fill.ready ? `<div>或直接用現成的</div><div class="adv-helper__btns">${chips(fill.ready, 'data-ready')}</div>` : ''}`;
+    askInput.value = fill.prefix;
+    guide.querySelectorAll<HTMLButtonElement>('[data-word]').forEach((b) =>
+      b.addEventListener('click', () => {
+        askInput.value = `${askInput.value.trimEnd()} ${b.dataset.word}`.trimStart();
+      })
+    );
+    guide.querySelectorAll<HTMLButtonElement>('[data-ready]').forEach((b) =>
+      b.addEventListener('click', () => {
+        askInput.value = b.dataset.ready ?? '';
+        void askText(askInput.value);
+      })
+    );
+    // 有詞可點的不搶焦點，手機才不會跳出鍵盤把詞蓋住
+    if (!fill.words) askInput.focus();
+  };
+
+  mount.querySelectorAll<HTMLButtonElement>('[data-item]').forEach((btn) => {
+    const item = ITEMS[Number(btn.dataset.item)];
     btn.addEventListener('click', () => {
-      if (a.text) {
-        void askText(a.text);
+      if (item.fill) {
+        openGuide(item, item.fill);
         return;
       }
-      askInput.value = a.fill ?? '';
-      askInput.focus();
+      guide.hidden = true;
+      if (item.webText) runText(item);
+      else if (item.text) void askText(item.text);
     });
   });
 }

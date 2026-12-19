@@ -77,7 +77,9 @@ export type Parsed =
   | { type: 'group_unbind' }
   | { type: 'group_status' }
   | { type: 'night_check' }
-  | { type: 'vote' };
+  | { type: 'vote' }
+  /** 📋 全部功能（menu.ts） */
+  | { type: 'menu' };
 
 const NOTE_MAX = 60;
 const AMOUNT_MAX = 9_999_999;
@@ -127,7 +129,21 @@ const ev = (c: EventCategory, extra: Partial<Omit<EventStep, 's' | 'c' | 'o'>> =
   step: { s: 'ev', c, ...extra, o: 0 },
 });
 
-const COMMANDS: Record<string, Parsed> = {
+/** 加新指令時 menu.ts 也要加一顆按鈕，menu_test.ts 會檢查 */
+export const COMMANDS: Record<string, Parsed> = {
+  全部功能: { type: 'menu' },
+  功能: { type: 'menu' },
+  功能選單: { type: 'menu' },
+  選單: { type: 'menu' },
+  說明: { type: 'menu' },
+  使用說明: { type: 'menu' },
+  怎麼用: { type: 'menu' },
+  指令: { type: 'menu' },
+  你會什麼: { type: 'menu' },
+  help: { type: 'menu' },
+  Help: { type: 'menu' },
+  '?': { type: 'menu' },
+  '？': { type: 'menu' },
   記帳: { type: 'form' },
   復原: { type: 'undo' },
   這個月: { type: 'month' },

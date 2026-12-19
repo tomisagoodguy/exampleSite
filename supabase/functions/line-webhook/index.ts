@@ -66,6 +66,8 @@ import { balanceThrough, expensesIn, monthlyBudgetFrom, spendByCategory, sumAmou
 import { afterSaveLines, budgetLines, drinkLine } from './ledger-line.ts';
 import { toWebReply } from './webview.ts';
 import { alertsOn, fetchCwaWarnings, splitArea } from './cwa.ts';
+import { MENU_TEXT, UNKNOWN_TEXT, WEB_ASK_TYPES, fillByKey, fillText, isFillStep } from './menu.ts';
+import { menuMessage } from './menu-cards.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void };
 
@@ -99,9 +101,11 @@ interface QuickReplyItem {
 /** 這則訊息從哪來：group 是兩人群組的 ID（私訊為 null）；群組裡只回確定有東西的，不打擾聊天 */
 interface Ctx {
   group: string | null;
+  /** 一對一私訊（或網頁小幫手）；群組、多人聊天室是 false，看不懂的話不出聲 */
+  direct: boolean;
 }
 
-const DIRECT: Ctx = { group: null };
+const DIRECT: Ctx = { group: null, direct: true };
 
 interface Category {
   key: string;
@@ -229,14 +233,17 @@ const IDEA_BUTTONS: QuickReplyItem[] = [
 /** 去哪玩的卡片底下也放一顆，挑行程時順手看清單 */
 const WISH_LIST_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📝 想做清單', text: '想做清單' } };
 
-/** 每則回覆都附表單按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
+/** 每則回覆都放，不用記關鍵字 */
+const MENU_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📋 全部功能', text: MENU_TEXT } };
+
+/** 每則回覆都附表單與全部功能按鈕；Quick Reply 滿了就不加，選單優先。正在選分類或付款方式、卡片自己有按鈕時不加出遊的 */
 function withEntryButtons(items: QuickReplyItem[], isCard: boolean): QuickReplyItem[] {
   if (items.length >= QUICK_REPLY_MAX) return items;
   const liffId = Deno.env.get('LINE_LIFF_ID');
   const form: QuickReplyItem[] = liffId
     ? [{ type: 'action', action: { type: 'uri', label: '📝 記一筆', uri: `https://liff.line.me/${liffId}` } }]
     : [];
-  return [...items, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)];
+  return [...items, MENU_BUTTON, ...form, ...(isCard || items.length > 1 ? [] : IDEA_BUTTONS)].slice(0, QUICK_REPLY_MAX);
 }
 
 /** /web-ask 進行中的回覆收集處；key 是 web: 開頭的假 replyToken */
@@ -1108,7 +1115,13 @@ async function onText(
   const parsed = parseText(text, today);
   if (!parsed) {
     if (autoPaste) await onPaste(db, replyToken, text);
+    else if (ctx.direct) await reply(replyToken, UNKNOWN_TEXT);
     return;
+  }
+
+  if (parsed.type === 'menu') {
+    const owner = reminderKey(actor, ctx.direct ? 'user' : 'group') !== null;
+    await replyMessage(replyToken, menuMessage({ liffId: cleanLiffId(Deno.env.get('LINE_LIFF_ID')), owner }));
   }
 
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
@@ -1184,6 +1197,35 @@ async function onText(
   }
 }
 
+const RECALL_BUTTONS = 8;
+
+/** 選單裡要補內容的那幾顆：手機會同時打開鍵盤，這裡回範例與不用打字的選項；回憶列最近去過的地方 */
+async function replyFill(db: SupabaseClient, replyToken: string, key: string): Promise<void> {
+  const item = fillByKey(key);
+  if (!item?.fill) {
+    await reply(replyToken, UNKNOWN_TEXT);
+    return;
+  }
+  const texts = [...(item.fill.ready ?? [])];
+  if (key === 'recall') {
+    const { data, error } = await db
+      .from('dating_map_places')
+      .select('name')
+      .eq('status', 'done')
+      .not('visit_date', 'is', null)
+      .order('visit_date', { ascending: false })
+      .limit(RECALL_BUTTONS);
+    if (error) console.error('[line-webhook] 讀去過的地點失敗', error.message);
+    const names = ((data ?? []) as { name: string }[]).map((p) => p.name).filter((n) => parseRecall(`回憶 ${n}`));
+    texts.unshift(...[...new Set(names)].map((n) => `回憶 ${n}`));
+  }
+  const items = texts.map((t) => {
+    const chars = Array.from(t);
+    return messageButton(chars.length > LABEL_MAX ? `${chars.slice(0, LABEL_MAX - 1).join('')}…` : t, t);
+  });
+  await reply(replyToken, fillText(item), items);
+}
+
 function isExpenseStep(data: Postback): data is ExpenseStep {
   return (
     typeof data.m === 'string' &&
@@ -1241,6 +1283,10 @@ async function onPostback(replyToken: string, actor: string, raw: string): Promi
     return;
   }
   const parsedData: unknown = JSON.parse(raw);
+  if (isFillStep(parsedData)) {
+    await replyFill(dbFor(actor), replyToken, parsedData.k);
+    return;
+  }
   if (isLinkPick(parsedData)) {
     const db = dbFor(actor);
     const [c] = await withBadges(db, [pickToCandidate(parsedData)]);
@@ -1386,7 +1432,7 @@ async function handleEvent(event: LineEvent, users: Record<string, string>): Pro
   }
   const userId = event.source?.userId;
   if (!replyToken || !userId) return;
-  const ctx: Ctx = { group: groupId };
+  const ctx: Ctx = { group: groupId, direct: event.source?.type === 'user' };
 
   const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text?.trim() : undefined;
 
@@ -2510,14 +2556,6 @@ async function handleWebText(req: Request): Promise<Response> {
   }
 }
 
-/**
- * 網頁「🤖 小幫手」能用的 LINE 指令：去哪玩、明天排一天、順路排路線、附近交通、約中間、幫我選（抽籤）、二選一偵探。
- * 記帳、群組、想做清單這類會改資料或只適合在 LINE 用的不收
- */
-const WEB_ASK_TYPES = new Set([
-  'outing', 'outing_menu', 'day_plan', 'route', 'transit',
-  'mid_ask', 'mid_kind', 'mid_blind', 'pick', 'pick_help', 'duel', 'taste_report',
-]);
 const WEB_ASK_TEXT_MAX = 120;
 
 function webTextOk(text: string): boolean {
@@ -2550,7 +2588,11 @@ async function handleWebAsk(req: Request): Promise<Response> {
   const { actor, body } = auth;
   const text = typeof body.text === 'string' ? body.text.trim() : '';
   const data = typeof body.data === 'string' ? body.data : '';
-  if (text ? !webTextOk(text) : !(data && webDataOk(data))) return webResponse({ error: 'invalid' }, 400);
+  // 打了網頁不收的話：說清楚，不要讓網頁顯示成連線失敗
+  if (text && !webTextOk(text)) {
+    return webResponse({ replies: [{ text: '這句我看不懂，或是只能在 LINE 用。按上面的按鈕選，黃色的可以再補幾個詞', buttons: [] }] });
+  }
+  if (!text && !(data && webDataOk(data))) return webResponse({ error: 'invalid' }, 400);
 
   const token = `web:${crypto.randomUUID()}`;
   const captured: { message: Message; items: QuickReplyItem[] }[] = [];

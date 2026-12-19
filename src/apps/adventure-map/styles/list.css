@@ -5562,6 +5562,33 @@ button.adv-ach-place small {
   gap: 6px;
 }
 
+.adv-helper__title {
+  margin-bottom: 6px;
+  font-size: 0.9rem;
+  color: var(--adv-ink);
+}
+
+/* 要再補幾個詞的指令：黃底，跟 LINE 選單卡片同色 */
+.adv-helper__btns .adv-helper__fill {
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+}
+
+.adv-helper__guide {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 2px dashed var(--adv-ink);
+  border-radius: var(--adv-r);
+  background: var(--adv-washi);
+  color: var(--adv-ink);
+  font-size: 0.9rem;
+}
+
+.adv-helper__guide[hidden] {
+  display: none;
+}
+
 .adv-helper__input {
   flex: 1 1 180px;
   min-width: 0;
