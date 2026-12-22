@@ -44,9 +44,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdnjs.cloudflare.com">
   {{/* 破關地圖（section adventure-map）：手機會把部落格導覽列藏起來，用不到的樣式不讓它擋住畫面。
-       部落格字體只在桌面寬度套用（手機照樣下載但不等它），Huninn 由 list.html 另外載；
+       部落格字體、Bootstrap、部落格主樣式只在桌面寬度套用（手機照樣背景下載但不阻塞首屏），Huninn 由 list.html 非同步載；
        輪播 slick、燈箱 venobox、themify 圖示這頁都沒用到，直接不載 */}}
   {{ $isAdvMap := eq .Section "adventure-map" }}
+  {{ if $isAdvMap }}
+  <link rel="preconnect" href="https://ugjqncbaaeghujjpkvnv.supabase.co" crossorigin>
+  <link rel="dns-prefetch" href="https://ugjqncbaaeghujjpkvnv.supabase.co">
+  {{ end }}
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
@@ -66,8 +70,8 @@
   {{ $advSkip := slice "plugins/slick/slick.css" "plugins/themify-icons/themify-icons.css" "plugins/venobox/venobox.css" }}
   {{ range .Site.Params.plugins.css }}
   {{ if not (and $isAdvMap (in $advSkip .URL)) }}
-  <link rel="stylesheet" href="{{ .URL | absURL }}" {{ if .async }}media="print" onload="this.media='all'" {{ end }}>
-  {{ if .async }}<noscript>
+  <link rel="stylesheet" href="{{ .URL | absURL }}"{{ if $isAdvMap }} media="(min-width: 900px)"{{ else if .async }} media="print" onload="this.media='all'"{{ end }}>
+  {{ if and (not $isAdvMap) .async }}<noscript>
     <link rel="stylesheet" href="{{ .URL | absURL }}">
   </noscript>{{ end }}
   {{ end }}
@@ -75,16 +79,13 @@
 
   {{ "<!-- Main Stylesheet -->" | safeHTML }}
   {{ $styles := resources.Get "scss/style.scss" | toCSS | minify }}
-  <link rel="stylesheet" href="{{ $styles.Permalink }}" media="screen">
-
-  {{ "<!-- Custom Stylesheet -->" | safeHTML }}
-  <link rel="stylesheet" href="{{ `css/custom.css` | absURL }}" media="screen">
+  <link rel="stylesheet" href="{{ $styles.Permalink }}" media="{{ if $isAdvMap }}(min-width: 900px){{ else }}screen{{ end }}">
 
   {{ "<!-- Font Awesome CSS -->" | safeHTML }}
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
-    media="print" onload="this.media='all'">
+    media="print" onload="this.media='{{ if $isAdvMap }}(min-width: 900px){{ else }}all{{ end }}'">
   <noscript>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
   </noscript>
 
   {{ "<!--Favicon-->" | safeHTML }}

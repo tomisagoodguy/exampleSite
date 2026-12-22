@@ -139,6 +139,7 @@ import {
   toggleLike,
   setReaction,
   getStoredPassphrase,
+  getDataVersion,
   hasDataCache,
   beginDataCacheRead,
   endDataCacheRead,
@@ -234,7 +235,7 @@ function loadLedgerModule(): Promise<LedgerModule> {
 
 type LightModule = typeof import('./lightup');
 /** 讀地點的結果：失敗時 init 要決定開離線版或提示，所以不直接丟例外 */
-type PlacesResult = { ok: true; rows: PlaceEntry[] } | { ok: false; err: unknown };
+type PlacesResult = { ok: true; rows: PlaceEntry[]; unchanged?: boolean } | { ok: false; err: unknown };
 let lightModule: LightModule | null = null;
 let lightLoading: Promise<LightModule> | null = null;
 
@@ -306,6 +307,10 @@ class DatingMapApp {
   private exploreFocus = false;
   /** 切換分頁（setupTabBar 設定），給點亮台灣「看這裡的懶人包」跳去懶人包分頁 */
   private gotoTab: (tab: string) => void = () => {};
+  /** 目前所在的分頁與需要補畫的分頁群組（⚡ 按需渲染：首屏只畫當前分頁，切分頁才補畫） */
+  private activeTab: string = 'proposed';
+  private tabBarReady = false;
+  private dirtyTabs = new Set<'plan' | 'guides' | 'achievements' | 'trips' | 'events' | 'ledger'>();
   private trips: Trip[] = [];
   private ledger: LedgerEntry[] = [];
   private ledgerBalances: LedgerBalance[] = [];
@@ -366,15 +371,18 @@ class DatingMapApp {
         }
       }
 
-      beginDataCacheWrite();
-      early = this.loadAllData();
-      early.catch(() => {});
-      earlyLedger = this.ledgerLoad;
-
+      let hasCachedRender = false;
       if (cached && cached.ok && cached.rows.length) {
         this.allPlaces = cached.rows;
+        hasCachedRender = true;
+        this.setupTabBar();
         this.renderAll();
       }
+
+      beginDataCacheWrite();
+      early = this.loadAllData(hasCachedRender ? getDataVersion() : null);
+      early.catch(() => {});
+      earlyLedger = this.ledgerLoad;
     }
 
     if ((await this.unlock(offline != null)) === 'offline' && offline) {
@@ -386,8 +394,13 @@ class DatingMapApp {
     let places: PlacesResult;
     if (early && this.verifiedFirstTry) {
       places = await early;
-      // 公帳那幾種也讀完、存好了，才整理手機裡存的那份
-      void earlyLedger.then(() => endDataCacheWrite(true));
+      if (places.ok && places.unchanged) {
+        // ⚡ 資料庫沒有變動：保留手機原本的快取，省去重寫 IndexedDB 與整頁重畫
+        abandonDataCacheWrite();
+      } else {
+        // 公帳那幾種也讀完、存好了，才整理手機裡存的那份
+        void earlyLedger.then(() => endDataCacheWrite(true));
+      }
     } else {
       // 先等丟掉的那批讀完，免得它比較晚回來、把正確資料蓋成空的
       if (early) {
@@ -410,8 +423,11 @@ class DatingMapApp {
       this.allPlaces = [];
     }
 
-    this.renderAll();
-    void this.ledgerLoad.then(() => this.renderAll());
+    this.setupTabBar();
+    if (!(places.ok && places.unchanged)) {
+      this.renderAll();
+      void this.ledgerLoad.then(() => this.renderAll());
+    }
     this.saveOffline();
     this.setupFab();
     this.setupIdentityBadge();
@@ -422,7 +438,6 @@ class DatingMapApp {
     this.setupFoodFinder();
     this.setupFeast();
     this.setupLineTools();
-    this.setupTabBar();
     this.setupRealtime();
     this.setupSearch();
     this.setupBackToTop();
@@ -437,10 +452,14 @@ class DatingMapApp {
    * 第一次畫面要的資料全部同時讀：分類、地點、活動、懶人包、公帳…（各自讀不到時的處理跟原本一樣）。
    * 地點另外回傳成功與否，讓 init 決定開離線版或提示讀取失敗
    */
-  private async loadAllData(): Promise<PlacesResult> {
-    // ⚡ 先用一個請求把進站要的資料全部讀回來（dating_map_bootstrap），下面各個 fetch 會直接拿走自己那份；
-    // RPC 還沒建或讀不到時，各 fetch 照原本一個一個讀
-    await preloadBootstrap();
+  private async loadAllData(knownVersion?: string | null): Promise<PlacesResult> {
+    // ⚡ 先用一個請求把進站要的資料全部讀回來（dating_map_bootstrap_if_changed / dating_map_bootstrap）；
+    // 若資料庫沒有任何變動直接回 unchanged，跳過後續所有 fetch 與解析
+    const boot = await preloadBootstrap(knownVersion);
+    if (boot === 'unchanged') {
+      this.ledgerLoad = Promise.resolve();
+      return { ok: true as const, rows: this.allPlaces, unchanged: true };
+    }
     const placesP: Promise<PlacesResult> = fetchPlaces().then(
       (rows) => ({ ok: true as const, rows }),
       (err: unknown) => ({ ok: false as const, err })
@@ -744,8 +763,10 @@ class DatingMapApp {
    * 手機一次顯示一段清單；桌面的「規劃看板」是左邊願望清單＋右欄提案／行程，上方流程條可跳到各段；懶人包、成就、旅行各自獨立一頁。
    */
   private setupTabBar() {
+    if (this.tabBarReady) return;
     const tabbar = document.getElementById('adv-tabbar');
     if (!tabbar) return;
+    this.tabBarReady = true;
 
     const root = document.getElementById('adv-app-root');
     const board = document.getElementById('adv-board');
@@ -756,6 +777,7 @@ class DatingMapApp {
     let lastPlayTab = this.defaultTab();
 
     const setActive = (tab: string) => {
+      this.activeTab = tab;
       if (PLAN_TABS.includes(tab)) lastPlanTab = tab;
       if (tab !== 'ledger') lastPlayTab = tab;
       tabbar.querySelectorAll<HTMLElement>('.adv-mode').forEach((btn) => {
@@ -779,7 +801,10 @@ class DatingMapApp {
         btn.setAttribute('aria-current', String(btn.dataset.flowStep === tab));
       });
       if (root) root.dataset.activeTab = tab;
-      if (tab === 'guides') {
+      // ⚡ 按需補畫：切到尚未渲染（或資料已變動）的分頁時立刻畫出
+      if (this.dirtyTabs.has(this.activeRenderGroup())) {
+        this.renderActiveTab();
+      } else if (tab === 'guides') {
         this.renderTaste();
         this.renderFeedback();
         this.renderHelper();
@@ -944,6 +969,37 @@ class DatingMapApp {
     return identity;
   }
 
+  private activeRenderGroup(): 'plan' | 'guides' | 'achievements' | 'trips' | 'events' | 'ledger' {
+    if (this.activeTab === 'guides') return 'guides';
+    if (this.activeTab === 'achievements') return 'achievements';
+    if (this.activeTab === 'trips') return 'trips';
+    if (this.activeTab === 'events') return 'events';
+    if (this.activeTab === 'ledger') return 'ledger';
+    return 'plan';
+  }
+
+  /** 輕量更新所有分頁的數字 badge，讓尚未點開的分頁也能顯示正確數量 */
+  private updateSectionBadges(filtered: PlaceEntry[]) {
+    const counts: Record<string, number> = {
+      idea: 0,
+      proposed: 0,
+      itinerary: 0,
+      guides: this.filterGuides().length,
+      achievements: this.filterAchievements().length,
+      trips: this.filterTrips().length,
+      events: this.events.length,
+    };
+    for (const p of filtered) {
+      if (p.status === 'idea') counts.idea++;
+      else if (p.status === 'proposed') counts.proposed++;
+      else counts.itinerary++;
+    }
+    document.querySelectorAll<HTMLElement>('.adv-section-count[data-section]').forEach((el) => {
+      const sec = el.dataset.section;
+      if (sec && sec in counts) el.textContent = String(counts[sec]);
+    });
+  }
+
   private renderAll() {
     const { region, rainOnly } = this.currentAttr;
     const filtered = filterPlaces(this.allPlaces, this.currentCat, this.currentSearch, region, rainOnly);
@@ -962,118 +1018,153 @@ class DatingMapApp {
     );
     renderRegionCard(this.allPlaces, region);
     this.updateFilterToggleCount();
-    setIslandExtras(this.islandExtras());
-    renderRecentEvents(
-      this.events,
-      this.currentSearch,
-      this.currentEventFilter,
-      this.currentEventSort,
-      this.eventOrigin,
-      {
-        onFilterChange: (next) => {
-          this.currentEventFilter = next;
+    this.updateSectionBadges(filtered);
+    this.renderTripDay(loadOfflineSnapshot());
+    this.renderFeastRemind();
+
+    // ⚡ 標記全部分頁需要更新，但只立刻渲染使用者當下看得到的分頁（省下 70%+ 首屏 DOM 生成）
+    this.dirtyTabs = new Set(['plan', 'guides', 'achievements', 'trips', 'events', 'ledger']);
+    this.renderActiveTab(filtered);
+  }
+
+  private renderActiveTab(preFiltered?: PlaceEntry[]) {
+    const group = this.activeRenderGroup();
+    this.dirtyTabs.delete(group);
+
+    if (group === 'plan') {
+      const { region, rainOnly } = this.currentAttr;
+      const filtered = preFiltered ?? filterPlaces(this.allPlaces, this.currentCat, this.currentSearch, region, rainOnly);
+      setIslandExtras(this.islandExtras());
+      renderSections(filtered, {
+        onGo: (p) => this.goIdea(p),
+        onConfirm: (p) => this.confirmPlace(p),
+        onUnpropose: (p) => this.changeStatus(p, 'idea'),
+        onMarkDone: (p) => this.markDone(p),
+        onReopen: (p) => this.changeStatus(p, 'confirmed'),
+        onToggleLike: (p) => this.toggleLike(p),
+        onReaction: (p, r) => void this.reactPlace(p, r),
+        onEdit: (p) => this.editPlace(p),
+        onDelete: (p) => this.deletePlace(p),
+        onReschedule: (p) => this.reschedulePlace(p),
+        onReorder: (dayKey, orderedIds) => this.reorderDay(dayKey, orderedIds),
+        onShare: (p) => this.sharePlace(p),
+        onBulkReset: (places, scope) => this.bulkReset(places, scope),
+      });
+      renderOfflineCard(loadOfflineSnapshot());
+      this.renderRainPlan();
+      this.renderPlanCheck();
+      return;
+    }
+
+    if (group === 'events') {
+      renderRecentEvents(
+        this.events,
+        this.currentSearch,
+        this.currentEventFilter,
+        this.currentEventSort,
+        this.eventOrigin,
+        {
+          onFilterChange: (next) => {
+            this.currentEventFilter = next;
+            this.renderAll();
+          },
+          onSortChange: (next) => this.changeEventSort(next),
+          onAddEvent: () => this.addEvent(),
+          onDeleteEvent: (ev) => this.removeEvent(ev),
+          onSaveToIdea: (ev) => this.saveEventToIdea(ev),
+          onSkip: (ev) => this.skipEvent(ev),
+        }
+      );
+      return;
+    }
+
+    if (group === 'guides') {
+      setIslandExtras(this.islandExtras());
+      this.syncGuideTaste();
+      setOccasionKinds(occasionKinds(this.occasions));
+      renderGuides(
+        this.filterGuides(),
+        this.allPlaces,
+        this.currentGuideFilter,
+        (filter) => {
+          this.currentGuideFilter = filter;
           this.renderAll();
         },
-        onSortChange: (next) => this.changeEventSort(next),
-        onAddEvent: () => this.addEvent(),
-        onDeleteEvent: (ev) => this.removeEvent(ev),
-        onSaveToIdea: (ev) => this.saveEventToIdea(ev),
-        onSkip: (ev) => this.skipEvent(ev),
-      }
-    );
-    renderSections(filtered, {
-      onGo: (p) => this.goIdea(p),
-      onConfirm: (p) => this.confirmPlace(p),
-      onUnpropose: (p) => this.changeStatus(p, 'idea'),
-      onMarkDone: (p) => this.markDone(p),
-      onReopen: (p) => this.changeStatus(p, 'confirmed'),
-      onToggleLike: (p) => this.toggleLike(p),
-      onReaction: (p, r) => void this.reactPlace(p, r),
-      onEdit: (p) => this.editPlace(p),
-      onDelete: (p) => this.deletePlace(p),
-      onReschedule: (p) => this.reschedulePlace(p),
-      onReorder: (dayKey, orderedIds) => this.reorderDay(dayKey, orderedIds),
-      onShare: (p) => this.sharePlace(p),
-      onBulkReset: (places, scope) => this.bulkReset(places, scope),
-    });
-    const snap = loadOfflineSnapshot();
-    renderOfflineCard(snap);
-    this.renderTripDay(snap);
-    this.renderRainPlan();
-    this.renderPlanCheck();
-    this.syncGuideTaste();
-    setOccasionKinds(occasionKinds(this.occasions));
-    renderGuides(
-      this.filterGuides(),
-      this.allPlaces,
-      this.currentGuideFilter,
-      (filter) => {
-        this.currentGuideFilter = filter;
-        this.renderAll();
-      },
-      {
-        onOpenStreetMap: (guides, places) => void this.openGuideMap(guides, places),
-        onApply: (g) => this.applyGuide(g),
-        onReact: (g, action) => this.reactToGuide(g, action),
-        onEdit: (g) => this.editGuide(g),
-        onDelete: (g) => this.deleteGuide(g),
-        onShare: (g) => void this.shareGuide(g),
-        loadMeals: (g) => {
-          const pw = getStoredPassphrase();
-          return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
-        },
-      }
-    );
-    this.renderOccasion();
-    this.renderFeastRemind();
-    this.renderTaste();
-    this.renderFeedback();
-    this.renderHelper();
-    renderAchievements(
-      this.achievements,
-      this.filterAchievements(),
-      this.allPlaces,
-      this.currentAchBook,
-      (book) => {
-        this.currentAchBook = book;
-        this.currentAchFilter = 'all';
-        if (book === 'light') vibrate(10);
-        try {
-          localStorage.setItem(ACH_BOOK_KEY, book);
-        } catch {
-          // 私密瀏覽模式寫不進去，只是下次回到預設冊子
+        {
+          onOpenStreetMap: (guides, places) => void this.openGuideMap(guides, places),
+          onApply: (g) => this.applyGuide(g),
+          onReact: (g, action) => this.reactToGuide(g, action),
+          onEdit: (g) => this.editGuide(g),
+          onDelete: (g) => this.deleteGuide(g),
+          onShare: (g) => void this.shareGuide(g),
+          loadMeals: (g) => {
+            const pw = getStoredPassphrase();
+            return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
+          },
         }
-        this.renderAll();
-      },
-      this.currentAchFilter,
-      (filter) => {
-        this.currentAchFilter = filter;
-        this.renderAll();
-      },
-      {
-        onUnlock: (a) => this.unlockAchievement(a),
-        onUndo: (a) => this.undoAchievement(a),
-        onEdit: (a) => this.editAchievement(a),
-        onDelete: (a) => this.deleteAchievement(a),
-        onCreate: (category) => this.editAchievement(undefined, category),
-      },
-      lightModule ? lightModule.litCount(lightModule.computeLights(this.lightInput())) : null
-    );
-    this.renderLightPanel();
-    this.renderExplorePanel();
-    renderTrips(
-      this.trips,
-      this.filterTrips(),
-      (t) => this.tripPlaces(t).length,
-      (t) => this.tripSpend(t.slug),
-      {
-        onOpenMap: (t) => this.openTripMap(t),
-        onSpend: (t) => this.addExpense({ trip_slug: t.slug }),
-        onEdit: (t) => this.editTrip(t),
-        onDelete: (t) => this.deleteTrip(t),
-      }
-    );
-    this.renderLedgerPanel();
+      );
+      this.renderOccasion();
+      this.renderTaste();
+      this.renderFeedback();
+      this.renderHelper();
+      return;
+    }
+
+    if (group === 'achievements') {
+      renderAchievements(
+        this.achievements,
+        this.filterAchievements(),
+        this.allPlaces,
+        this.currentAchBook,
+        (book) => {
+          this.currentAchBook = book;
+          this.currentAchFilter = 'all';
+          if (book === 'light') vibrate(10);
+          try {
+            localStorage.setItem(ACH_BOOK_KEY, book);
+          } catch {
+            // 私密瀏覽模式寫不進去，只是下次回到預設冊子
+          }
+          this.renderAll();
+        },
+        this.currentAchFilter,
+        (filter) => {
+          this.currentAchFilter = filter;
+          this.renderAll();
+        },
+        {
+          onUnlock: (a) => this.unlockAchievement(a),
+          onUndo: (a) => this.undoAchievement(a),
+          onEdit: (a) => this.editAchievement(a),
+          onDelete: (a) => this.deleteAchievement(a),
+          onCreate: (category) => this.editAchievement(undefined, category),
+        },
+        lightModule ? lightModule.litCount(lightModule.computeLights(this.lightInput())) : null
+      );
+      this.renderLightPanel();
+      this.renderExplorePanel();
+      return;
+    }
+
+    if (group === 'trips') {
+      renderTrips(
+        this.trips,
+        this.filterTrips(),
+        (t) => this.tripPlaces(t).length,
+        (t) => this.tripSpend(t.slug),
+        {
+          onOpenMap: (t) => this.openTripMap(t),
+          onSpend: (t) => this.addExpense({ trip_slug: t.slug }),
+          onEdit: (t) => this.editTrip(t),
+          onDelete: (t) => this.deleteTrip(t),
+        }
+      );
+      return;
+    }
+
+    if (group === 'ledger') {
+      this.renderLedgerPanel();
+    }
   }
 
   /** 🏮 點亮台灣的計算材料：已解鎖成就沿用成就分頁的判斷，只傳日期與連結地點 */

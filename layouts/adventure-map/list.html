@@ -33,10 +33,18 @@
 {{/* bundle 檔名固定，GitHub Pages 會快取 10 分鐘；加建置時間當版本號，部署後瀏覽器才會抓新版 */}}
 {{ $assetVersion := now.Unix }}
 <link rel="stylesheet" href="{{ "css/adventure-map.bundle.css" | absURL }}?v={{ $assetVersion }}">
-{{/* 日系繪本風字型，與旅行介紹頁相同 */}}
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap">
+{{/* ⚡ 消除 JS 雙層動態 import 瀑布流：HTML 一進來就並行預載首屏核心分包 */}}
+{{ if fileExists "static/assets" }}
+  {{ range readDir "static/assets" }}
+    {{ $n := .Name }}
+    {{ if and (strings.HasSuffix $n ".js") (or (strings.HasPrefix $n "adventure-map-") (strings.HasPrefix $n "ui-") (strings.HasPrefix $n "supabase-") (strings.HasPrefix $n "preload-helper-") (strings.HasPrefix $n "rolldown-runtime-")) }}
+<link rel="modulepreload" href="{{ printf "assets/%s" $n | absURL }}">
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{/* 日系繪本風字型，非同步載入避免阻塞首屏渲染 */}}
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap"></noscript>
 
 {{/* ─── PWA：加到主畫面後可全螢幕、無瀏覽器網址列開啟 ─── */}}
 <link rel="manifest" href="{{ "adventure-map.webmanifest" | absURL }}">

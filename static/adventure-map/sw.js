@@ -3,12 +3,11 @@
  * 只存「打開網頁需要的檔案」：頁面 HTML、程式與樣式、字型、圖示。資料（行程、懶人包）不經過這裡，
  * 由網頁自己存一份在 localStorage；Supabase、LINE、地圖圖磚、回憶照片一律不存。
  *
- * - 頁面：先連網路（最多等 NAV_WAIT_MS），連不上或太慢就拿存的
- * - 檔名帶 hash 或 ?v= 的程式與樣式：內容不會變，存過就直接用
- * - 其他同站檔案與字型：先連網路，連不上拿存的
+ * - 頁面：Stale-While-Revalidate（有快取立刻回傳秒開，同時背景抓取新版更新快取供下次使用）
+ * - 檔名帶 hash 或 ?v= 的程式與樣式：內容不會變，存過就直接用（Cache-First）
+ * - 其他同站檔案與字型：Stale-While-Revalidate（有快取立刻用，背景更新）
  */
-const CACHE = 'adv-offline-v1';
-const NAV_WAIT_MS = 5000;
+const CACHE = 'adv-offline-v2';
 const MAX_ENTRIES = 160;
 const HOME = '/adventure-map/';
 const CROSS_ORIGIN_OK = ['fonts.googleapis.com', 'fonts.gstatic.com', 'cdnjs.cloudflare.com'];
@@ -65,34 +64,39 @@ async function fromCache(request) {
 
 async function navigate(event) {
   const request = event.request;
-  const network = fetch(request).then((res) => {
-    if (res.ok) event.waitUntil(put(request, res.clone()));
-    return res;
-  });
-  const timeout = new Promise((resolve) => setTimeout(() => resolve(null), NAV_WAIT_MS));
-  try {
-    const res = await Promise.race([network, timeout]);
-    if (res) return res;
-  } catch {
-    // 連不上，往下拿存的
-  }
   const cached = (await fromCache(request)) || (await fromCache(new URL(HOME, self.location.origin).href));
-  if (cached) return cached;
-  // 沒存過：繼續等網路
-  return network;
+  const network = fetch(request)
+    .then((res) => {
+      if (res.ok) event.waitUntil(put(request, res.clone()));
+      return res;
+    })
+    .catch(() => null);
+  // ⚡ App Shell SWR：有存過 HTML 直接秒開，背景把新版 HTML 寫回快取供下次使用
+  if (cached) {
+    event.waitUntil(network);
+    return cached;
+  }
+  const res = await network;
+  if (res) return res;
+  return fetch(request);
 }
 
-async function networkFirst(event) {
+async function staleWhileRevalidate(event) {
   const request = event.request;
-  try {
-    const res = await fetch(request);
-    event.waitUntil(put(request, res.clone()));
-    return res;
-  } catch (err) {
-    const cached = await fromCache(request);
-    if (cached) return cached;
-    throw err;
+  const cached = await fromCache(request);
+  const network = fetch(request)
+    .then((res) => {
+      event.waitUntil(put(request, res.clone()));
+      return res;
+    })
+    .catch(() => null);
+  if (cached) {
+    event.waitUntil(network);
+    return cached;
   }
+  const res = await network;
+  if (res) return res;
+  return fetch(request);
 }
 
 async function cacheFirst(event) {
@@ -112,7 +116,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (!cacheable(url)) return;
-  event.respondWith(immutable(url) ? cacheFirst(event) : networkFirst(event));
+  event.respondWith(immutable(url) ? cacheFirst(event) : staleWhileRevalidate(event));
 });
 
 /** 第一次註冊時頁面已經載完、沒經過這裡：網頁把用到的檔案網址傳過來，補存一次 */

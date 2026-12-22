@@ -57,6 +57,17 @@ const DATA_CACHE_DB = 'adv-data-cache';
 const DATA_CACHE_STORE = 'resp';
 /** localStorage 只記「有沒有存過」，讓 init 不用先打開 IndexedDB 才知道 */
 const DATA_CACHE_FLAG = 'adv-data-cache-at';
+const DATA_VERSION_KEY = 'adv-data-version';
+const BOOTSTRAP_CACHE_KEY = 'rpc:dating_map_bootstrap';
+let pendingDataVersion: string | null = null;
+
+export function getDataVersion(): string | null {
+  try {
+    return localStorage.getItem(DATA_VERSION_KEY);
+  } catch {
+    return null;
+  }
+}
 let dataCacheMode: DataCacheMode = 'off';
 let dataCacheWritten: Set<string> | null = null;
 let dataCachePending: Promise<unknown>[] = [];
@@ -131,8 +142,10 @@ export async function endDataCacheWrite(keep: boolean): Promise<void> {
   dataCacheMode = 'off';
   const written = dataCacheWritten;
   const pending = dataCachePending;
+  const ver = pendingDataVersion;
   dataCacheWritten = null;
   dataCachePending = [];
+  pendingDataVersion = null;
   await Promise.allSettled(pending);
   if (!keep || !written) {
     await clearDataCache();
@@ -150,21 +163,24 @@ export async function endDataCacheWrite(keep: boolean): Promise<void> {
     const stale = keys.filter((k) => !written.has(String(k)));
     if (stale.length) await dataCacheTx((store) => stale.forEach((k) => store.delete(k)));
     localStorage.setItem(DATA_CACHE_FLAG, new Date().toISOString());
+    if (ver) localStorage.setItem(DATA_VERSION_KEY, ver);
   } catch (err) {
     console.warn('整理存在手機的資料失敗', err);
   }
 }
 
-/** 不存了，但也不動手機裡原本那份（例如連不上改開離線版時） */
+/** 不存了，但也不動手機裡原本那份（例如連不上改開離線版，或遠端資料未變動時） */
 export function abandonDataCacheWrite() {
   dataCacheMode = 'off';
   dataCacheWritten = null;
   dataCachePending = [];
+  pendingDataVersion = null;
 }
 
 export async function clearDataCache(): Promise<void> {
   try {
     localStorage.removeItem(DATA_CACHE_FLAG);
+    localStorage.removeItem(DATA_VERSION_KEY);
   } catch {
     // ignore
   }
@@ -192,12 +208,10 @@ async function appFetch(input: RequestInfo | URL, init?: RequestInit): Promise<R
   const reqUrl = requestUrl(input);
   const method = (init?.method ?? 'GET').toUpperCase();
   // 進站一次讀完的 RPC 雖然是 POST，但沒有參數、只讀，一樣存起來
-  const cacheable =
-    mode !== 'off' &&
-    reqUrl.includes('/rest/v1/') &&
-    (method === 'GET' || (method === 'POST' && /\/rpc\/dating_map_bootstrap$/.test(reqUrl)));
-  // 同一個網址 Accept／Prefer 不同時回傳格式不同（單筆、計數），一起當鍵
-  const cacheKey = cacheable ? `${headers.get('accept') ?? ''}|${headers.get('prefer') ?? ''}|${reqUrl}` : '';
+  const isBootRpc = method === 'POST' && /\/rpc\/dating_map_bootstrap$/.test(reqUrl);
+  const cacheable = mode !== 'off' && reqUrl.includes('/rest/v1/') && (method === 'GET' || isBootRpc);
+  // 同一個網址 Accept／Prefer 不同時回傳格式不同（單筆、計數），一起當鍵；bootstrap 用固定鍵讓 if_changed 共用
+  const cacheKey = cacheable ? (isBootRpc ? BOOTSTRAP_CACHE_KEY : `${headers.get('accept') ?? ''}|${headers.get('prefer') ?? ''}|${reqUrl}`) : '';
 
   if (cacheable && mode === 'read') {
     const hit = await dataCacheGet(cacheKey).catch(() => undefined);
@@ -282,17 +296,43 @@ type BootKey =
   | 'bank_tx'
   | 'bank_balances';
 const BOOTSTRAP_RPC = 'dating_map_bootstrap';
+const BOOTSTRAP_IF_CHANGED_RPC = 'dating_map_bootstrap_if_changed';
 const NO_BOOTSTRAP_KEY = 'adv-no-bootstrap';
 let preloaded: Partial<Record<BootKey, unknown>> | null = null;
 
-export async function preloadBootstrap(): Promise<void> {
+export async function preloadBootstrap(knownVersion?: string | null): Promise<'loaded' | 'unchanged' | 'none'> {
   preloaded = null;
   try {
     const skippedAt = Number(localStorage.getItem(NO_BOOTSTRAP_KEY) || 0);
-    if (skippedAt && Date.now() - skippedAt < 24 * 60 * 60 * 1000) return;
+    if (skippedAt && Date.now() - skippedAt < 24 * 60 * 60 * 1000) return 'none';
   } catch {
     // ignore
   }
+
+  // ⚡ 網路模式優先走指紋比對 RPC：資料庫沒變動時只回傳 ~77 bytes，直接跳過 2 MB+ 下載與重畫
+  if (dataCacheMode !== 'read') {
+    const { data: vData, error: vErr } = await supabase.rpc(BOOTSTRAP_IF_CHANGED_RPC, {
+      p_version: knownVersion ?? null,
+    });
+    if (!vErr && vData && typeof vData === 'object' && !Array.isArray(vData)) {
+      const res = vData as { ok?: boolean; unchanged?: boolean; version?: string; data?: unknown };
+      if (res.ok === false) return 'none';
+      if (res.version) pendingDataVersion = res.version;
+      if (res.unchanged) return 'unchanged';
+      if (res.data && typeof res.data === 'object' && !Array.isArray(res.data)) {
+        preloaded = res.data as Partial<Record<BootKey, unknown>>;
+        const written = dataCacheWritten;
+        if (dataCacheMode === 'write' && written) {
+          const job = dataCacheTx((store) => store.put({ body: JSON.stringify(res.data), range: null } satisfies CachedResponse, BOOTSTRAP_CACHE_KEY))
+            .then(() => written.add(BOOTSTRAP_CACHE_KEY))
+            .catch((err) => console.warn('存 bootstrap 資料到手機失敗', err));
+          dataCachePending.push(job);
+        }
+        return 'loaded';
+      }
+    }
+  }
+
   const { data, error } = await supabase.rpc(BOOTSTRAP_RPC);
   if (error) {
     if (error.code === 'PGRST202') {
@@ -302,11 +342,13 @@ export async function preloadBootstrap(): Promise<void> {
         // ignore
       }
     }
-    return;
+    return 'none';
   }
   if (data && typeof data === 'object' && !Array.isArray(data)) {
     preloaded = data as Partial<Record<BootKey, unknown>>;
+    return 'loaded';
   }
+  return 'none';
 }
 
 /** 進站那批 fetch 都開始後就清掉，之後的重讀不會拿到舊的 */
