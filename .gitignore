@@ -50,3 +50,6 @@ __pycache__/
 
 # Claude Code 本機權限設定（每台電腦各自的一次性允許，不進版控）
 .claude/settings.local.json
+
+# CodeGraph 本機語意索引資料庫（不進版控）
+.codegraph/
