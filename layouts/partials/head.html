@@ -51,15 +51,24 @@
   <link rel="preconnect" href="https://ugjqncbaaeghujjpkvnv.supabase.co" crossorigin>
   <link rel="dns-prefetch" href="https://ugjqncbaaeghujjpkvnv.supabase.co">
   {{ end }}
+  {{/* 非阻塞載入 Google Fonts，避免首屏繪製被遠端字型 CSS 卡住 */}}
   <link
     href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
-    rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
-  {{ if not $isAdvMap }}
-  <!-- Slick Slider CSS -->
+    rel="stylesheet" media="print" onload="this.media='{{ if $isAdvMap }}(min-width: 900px){{ else }}all{{ end }}'">
+  <noscript>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
+  </noscript>
+  {{ if and .IsHome (not $isAdvMap) }}
+  <!-- Slick Theme CSS（主樣式已由本機 plugins/slick/slick.css 提供，僅首頁非阻塞載入 theme） -->
   <link rel="stylesheet" type="text/css"
-    href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick.min.css" />
-  <link rel="stylesheet" type="text/css"
-    href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css" />
+    href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css"
+    media="print" onload="this.media='all'" />
+  <noscript>
+    <link rel="stylesheet" type="text/css"
+      href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css" />
+  </noscript>
   {{ end }}
   {{ if .Site.Params.googleAnalytics }}
   <link rel="preconnect" href="https://www.googletagmanager.com">
@@ -69,7 +78,8 @@
   {{ "<!-- plugins -->" | safeHTML }}
   {{ $advSkip := slice "plugins/slick/slick.css" "plugins/themify-icons/themify-icons.css" "plugins/venobox/venobox.css" }}
   {{ range .Site.Params.plugins.css }}
-  {{ if not (and $isAdvMap (in $advSkip .URL)) }}
+  {{ $skipHomeOnly := and .homeOnly (not $.IsHome) }}
+  {{ if not (or $skipHomeOnly (and $isAdvMap (in $advSkip .URL))) }}
   <link rel="stylesheet" href="{{ .URL | absURL }}"{{ if $isAdvMap }} media="(min-width: 900px)"{{ else if .async }} media="print" onload="this.media='all'"{{ end }}>
   {{ if and (not $isAdvMap) .async }}<noscript>
     <link rel="stylesheet" href="{{ .URL | absURL }}">
@@ -78,7 +88,7 @@
   {{ end }}
 
   {{ "<!-- Main Stylesheet -->" | safeHTML }}
-  {{ $styles := resources.Get "scss/style.scss" | toCSS | minify }}
+  {{ $styles := resources.Get "scss/style.scss" | toCSS | minify | fingerprint }}
   <link rel="stylesheet" href="{{ $styles.Permalink }}" media="{{ if $isAdvMap }}(min-width: 900px){{ else }}screen{{ end }}">
 
   {{ "<!-- Font Awesome CSS -->" | safeHTML }}

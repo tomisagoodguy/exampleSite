@@ -1,0 +1,10 @@
+{{- $filename := .Get 0 -}}
+{{- $img := .Page.Resources.GetMatch (printf "*%s*" $filename) -}}
+{{- with $img -}}
+<figure class="recipe-gallery-item single-image">
+    {{- partial "opt-img.html" (dict "img" . "alt" (.Name | replaceRE "\\..*$" "" | humanize) "maxWidth" 1200 "sizes" "(max-width: 768px) 100vw, 850px" "quality" 82) -}}
+    <figcaption>{{ .Name | replaceRE "\\..*$" "" | humanize }}</figcaption>
+</figure>
+{{- else -}}
+<p style="color: red;">Image not found: {{ $filename }}</p>
+{{- end -}}

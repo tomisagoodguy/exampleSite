@@ -8,6 +8,7 @@ googleAnalytics = "G-ZZ3XT9EZKH"
 paginate = 9
 disqusShortname = "tomisagoodguy"
 defaultContentLanguage = "zh-tw"
+timeout = "180s"
 
 [sitemap]
   changefreq = "weekly"
@@ -52,10 +53,13 @@ copyright = "| copyright © 2025 定康筆記 | Tom's Note All Rights Reserved |
 URL = "plugins/bootstrap/bootstrap.min.css"
 [[params.plugins.css]]
 URL = "plugins/slick/slick.css"
+homeOnly = true
 [[params.plugins.css]]
 URL = "plugins/themify-icons/themify-icons.css"
+async = true
 [[params.plugins.css]]
 URL = "plugins/venobox/venobox.css"
+async = true
 [[params.plugins.css]]
 URL = "css/custom.css"
 
@@ -63,16 +67,26 @@ URL = "css/custom.css"
 # JS Plugins
 [[params.plugins.js]]
 URL = "plugins/jQuery/jquery.min.js"
+defer = true
 [[params.plugins.js]]
 URL = "plugins/bootstrap/bootstrap.min.js"
+defer = true
 [[params.plugins.js]]
 URL = "plugins/slick/slick.min.js"
+defer = true
+homeOnly = true
 [[params.plugins.js]]
 URL = "plugins/venobox/venobox.min.js"
+defer = true
+singleOnly = true
 [[params.plugins.js]]
 URL = "plugins/search/fuse.min.js"
+defer = true
+searchOnly = true
 [[params.plugins.js]]
 URL = "plugins/search/mark.js"
+defer = true
+searchOnly = true
 
 ############################## navigation ###############################
 [menu]
@@ -213,9 +227,9 @@ name = "網站安全報告"
 URL = "https://security.lucas-futures.com/"
 weight = 8
 
-# Preloader
+# Preloader（關閉以消除首屏等待 window.load 的數秒卡頓）
 [params.preloader]
-enable = true
+enable = false
 preloader = "" # use .png , .svg or .gif format
 
 # search

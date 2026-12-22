@@ -1,0 +1,52 @@
+{{- /*
+  共用 WebP 圖片最佳化元件（需 Hugo Extended）
+  參數 (dict):
+    img           : Hugo Resource（必填）
+    alt           : 替代文字
+    title         : （選填）title 屬性
+    class         : （選填）CSS class
+    style         : （選填）inline style
+    maxWidth      : （選填，預設 1080）最大輸出寬度
+    loading       : （選填，預設 "lazy"）
+    fetchpriority : （選填，例如 "high"）
+    quality       : （選填，預設 80）WebP 品質
+*/ -}}
+{{- $img := .img -}}
+{{- $alt := .alt | default "" -}}
+{{- $title := .title | default "" -}}
+{{- $class := .class | default "" -}}
+{{- $style := .style | default "" -}}
+{{- $maxWidth := .maxWidth | default 1080 -}}
+{{- $loading := .loading | default "lazy" -}}
+{{- $fetchpriority := .fetchpriority | default "" -}}
+{{- $quality := .quality | default 80 -}}
+
+{{- $sub := $img.MediaType.SubType -}}
+{{- $convertible := in (slice "jpeg" "jpg" "png" "webp") $sub -}}
+
+{{- if $convertible -}}
+  {{- $origW := $img.Width -}}
+  {{- $targetW := cond (gt $origW $maxWidth) $maxWidth $origW -}}
+  {{- $main := $img.Resize (printf "%dx webp q%d" $targetW $quality) -}}
+  <img
+    src="{{ $main.RelPermalink }}"
+    width="{{ $main.Width }}"
+    height="{{ $main.Height }}"
+    {{- with $class }} class="{{ . }}"{{- end }}
+    {{- with $style }} style="{{ . | safeCSS }}"{{- end }}
+    alt="{{ $alt }}"
+    {{- with $title }} title="{{ . }}"{{- end }}
+    loading="{{ $loading }}"
+    decoding="async"
+    {{- with $fetchpriority }} fetchpriority="{{ . }}"{{- end }}>
+{{- else -}}
+  <img
+    src="{{ $img.RelPermalink }}"
+    {{- with $class }} class="{{ . }}"{{- end }}
+    {{- with $style }} style="{{ . | safeCSS }}"{{- end }}
+    alt="{{ $alt }}"
+    {{- with $title }} title="{{ . }}"{{- end }}
+    loading="{{ $loading }}"
+    decoding="async"
+    {{- with $fetchpriority }} fetchpriority="{{ . }}"{{- end }}>
+{{- end -}}

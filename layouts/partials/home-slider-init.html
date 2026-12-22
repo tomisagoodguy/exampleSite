@@ -1,5 +1,7 @@
 <script>
   document.addEventListener('DOMContentLoaded', function () {
+    if (typeof window.jQuery !== 'function' || !window.jQuery.fn || !window.jQuery.fn.slick) return;
+    const $ = window.jQuery;
     const postSliderSettings = {
       dots: true,
       infinite: false,

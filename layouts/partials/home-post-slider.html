@@ -47,7 +47,7 @@
         <div class="card-img-wrapper">
           {{ $image := .Resources.GetMatch .Params.Image }}
           {{ if $image }}
-          <img src="{{ $image.RelPermalink }}" class="card-img-top" alt="{{ .Title }}" loading="lazy" decoding="async">
+          {{ partial "opt-img.html" (dict "img" $image "alt" .Title "class" "card-img-top" "maxWidth" 560 "quality" 78) }}
           {{ else }}
           <img src="{{ .Params.Image | absURL }}" class="card-img-top" alt="{{ .Title }}" loading="lazy" decoding="async">
           {{ end }}

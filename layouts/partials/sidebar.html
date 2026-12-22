@@ -5,9 +5,14 @@
             <div class="profile-avatar">
                 {{ with .Site.GetPage "/about" }}
                 {{ if .Params.Image }}
-                <img loading="lazy" src="{{ .Params.Image | absURL }}" alt="Profile Avatar">
+                {{ $avatarRes := resources.Get .Params.Image }}
+                {{ if $avatarRes }}
+                {{ partial "opt-img.html" (dict "img" $avatarRes "alt" "Profile Avatar" "maxWidth" 240 "quality" 80) }}
                 {{ else }}
-                <img loading="lazy" src="https://via.placeholder.com/150" alt="Profile Avatar">
+                <img loading="lazy" decoding="async" src="{{ .Params.Image | absURL }}" alt="Profile Avatar">
+                {{ end }}
+                {{ else }}
+                <img loading="lazy" decoding="async" src="https://via.placeholder.com/150" alt="Profile Avatar">
                 {{ end }}
                 {{ end }}
             </div>

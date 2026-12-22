@@ -1,12 +1,11 @@
 {{- $image := .Page.Resources.GetMatch .Destination -}}
 {{- if $image -}}
 <figure class="recipe-gallery-item single-image">
-    <img loading="lazy" src="{{ $image.RelPermalink }}" {{ with $image.Width }}width="{{ . }}" {{ end }} {{ with
-        $image.Height }}height="{{ . }}" {{ end }} alt="{{ .Text | default $image.Name }}" title="{{ .Title }}">
+    {{- partial "opt-img.html" (dict "img" $image "alt" (.Text | default $image.Name) "title" .Title "maxWidth" 1200 "sizes" "(max-width: 768px) 100vw, 850px" "quality" 82) -}}
     {{- if .Text -}}
     <figcaption>{{ .Text }}</figcaption>
     {{- end -}}
 </figure>
 {{- else -}}
-<img src="{{ .Destination | safeURL }}" alt="{{ .Text }}" {{ with .Title }} title="{{ . }}" {{ end }}>
+<img src="{{ .Destination | safeURL }}" alt="{{ .Text }}" {{ with .Title }} title="{{ . }}" {{ end }} loading="lazy" decoding="async">
 {{- end -}}

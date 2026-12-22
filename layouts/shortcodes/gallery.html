@@ -1,0 +1,8 @@
+<div class="recipe-gallery">
+{{- range .Page.Resources.ByType "image" -}}
+    <figure class="recipe-gallery-item">
+        {{- partial "opt-img.html" (dict "img" . "alt" (.Name | replaceRE "\\..*$" "" | humanize) "maxWidth" 900 "sizes" "(max-width: 768px) 100vw, 450px" "quality" 80) -}}
+        <figcaption>{{ .Name | replaceRE "\\..*$" "" | humanize }}</figcaption>
+    </figure>
+{{- end -}}
+</div>

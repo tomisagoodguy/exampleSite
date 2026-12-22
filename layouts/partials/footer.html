@@ -135,30 +135,36 @@
   var indexURL = document.currentScript.dataset.indexUrl;
 </script>
 
-{{ "<!-- JS Plugins -->" | safeHTML }}
-{{ range .Site.Params.plugins.js}}
-<script src="{{ .URL | absURL }}" {{ if .async }}async{{ end }} {{ if .defer }}defer{{ end }}></script>
+{{ "<!-- JS Plugins（按頁面需求分流 + defer 非阻塞載入） -->" | safeHTML }}
+{{ $isHome := .IsHome }}
+{{ $isPage := .IsPage }}
+{{ $isSearch := eq .Section "search" }}
+{{ range .Site.Params.plugins.js }}
+{{ $skip := or (and .homeOnly (not $isHome)) (and .singleOnly (not $isPage)) (and .searchOnly (not $isSearch)) }}
+{{ if not $skip }}
+<script src="{{ .URL | absURL }}"{{ if .async }} async{{ end }}{{ if .defer }} defer{{ end }}></script>
+{{ end }}
 {{ end }}
 
 {{ "<!-- Main script with TypeScript support -->" | safeHTML }}
-{{ $script := resources.Get "js/script.ts" | js.Build (dict "minify" true) }}
-<script src="{{ $script.Permalink }}"></script>
+{{ $script := resources.Get "js/script.ts" | js.Build (dict "minify" true) | fingerprint }}
+<script src="{{ $script.Permalink }}" defer></script>
 
 {{ "<!-- UI logic bundle with TypeScript -->" | safeHTML }}
-{{ $ui := resources.Get "js/index.ts" | js.Build (dict "minify" true) }}
-<script src="{{ $ui.Permalink }}"></script>
+{{ $ui := resources.Get "js/index.ts" | js.Build (dict "minify" true) | fingerprint }}
+<script src="{{ $ui.Permalink }}" defer></script>
 
-{{ if eq .Section "search" }}
+{{ if $isSearch }}
 {{ "<!-- Search logic with TypeScript -->" | safeHTML }}
-{{ $search := resources.Get "js/search.ts" | js.Build (dict "minify" true) }}
-<script src="{{ $search.Permalink }}"></script>
+{{ $search := resources.Get "js/search.ts" | js.Build (dict "minify" true) | fingerprint }}
+<script src="{{ $search.Permalink }}" defer></script>
 {{ end }}
 
 <!-- Newsletter Script placeholder (Logic moved to TypeScript) -->
 
 <!-- cookie -->
 {{ if site.Params.cookies.enable }}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/js-cookie/2.2.1/js.cookie.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/js-cookie/2.2.1/js.cookie.min.js" defer></script>
 <div id="js-cookie-box" class="cookie-box cookie-box-hide"
   data-cookie-expire="{{ site.Params.cookies.expire_days | default 1 }}">
   <div class="container">
@@ -172,3 +178,22 @@
   </div>
 </div>
 {{ end }}
+
+{{/* Speculation Rules API：滑鼠懸停站內文章連結時於背景預渲染，點擊近乎 0ms 瞬開（排除破關地圖與檔案下載） */}}
+<script type="speculationrules">
+{
+  "prerender": [
+    {
+      "where": {
+        "and": [
+          { "href_matches": "/*" },
+          { "not": { "href_matches": "/adventure-map/*" } },
+          { "not": { "href_matches": "/uploads/*" } },
+          { "not": { "href_matches": "/search/*" } }
+        ]
+      },
+      "eagerness": "moderate"
+    }
+  ]
+}
+</script>
