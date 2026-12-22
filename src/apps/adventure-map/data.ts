@@ -428,6 +428,62 @@ export function filterPlaces(
   });
 }
 
+/** 懶人包搜尋用最小介面（不依賴 supabase.ts 避免循環引用） */
+export interface SearchableGuideStop {
+  place_id: number | null;
+  label: string;
+  tip?: string | null;
+  must_try?: string | null;
+  transit?: string | null;
+}
+
+export interface SearchableGuide {
+  title: string;
+  summary?: string | null;
+  region?: string | null;
+  source?: string | null;
+  tags: string[];
+  stops: SearchableGuideStop[];
+}
+
+function normalizeSearchText(text: string): string {
+  return text.toLowerCase().replace(/臺/g, '台');
+}
+
+/**
+ * 懶人包全欄位多關鍵字搜尋：
+ * - 支援空白（含全形空白）分隔多關鍵字，全部命中才算符合（例如「板橋 咖啡」「台南 散步」）
+ * - 台／臺通用
+ * - 比對標題、摘要、地區、來源、標籤、每站名稱／必吃／提醒／交通，以及對應地點的名稱／縣市行政區／地址／捷運站
+ */
+export function matchGuideSearch(
+  guide: SearchableGuide,
+  query: string,
+  placeById: Map<number, PlaceEntry>
+): boolean {
+  const tokens = normalizeSearchText(query).split(/[\s\u3000]+/).filter(Boolean);
+  if (!tokens.length) return true;
+
+  const parts: string[] = [
+    guide.title,
+    guide.summary || '',
+    guide.region || '',
+    guide.source || '',
+    ...guide.tags,
+  ];
+  for (const s of guide.stops) {
+    parts.push(s.label, s.tip || '', s.must_try || '', s.transit || '');
+    if (s.place_id != null) {
+      const p = placeById.get(s.place_id);
+      if (p) {
+        parts.push(p.name, p.area || '', p.address || '', p.mrt_station || '');
+      }
+    }
+  }
+  const haystack = normalizeSearchText(parts.filter(Boolean).join('\n'));
+  return tokens.every((tok) => haystack.includes(tok));
+}
+
 /**
  * 多日旅行第幾天（guideDay）與 🧳 長假規劃器的交通規則、估算常數：唯一一份在
  * line-webhook/tripplan-core.ts（LINE「連假 N天」也用），這裡轉出給網頁

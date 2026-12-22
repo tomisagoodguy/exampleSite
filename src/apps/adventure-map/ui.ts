@@ -1010,29 +1010,9 @@ function guideTasteBadge(guide: Guide): string {
     .join('');
 }
 
-function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
-  const located = guide.stops.filter((s) => s.place_id != null && hasCoords(placeById.get(s.place_id))).length;
-  const chain = guide.stops.map((s) => esc(s.label)).join('<span class="adv-guide-chain-arrow">→</span>');
+function guideDetailHTML(guide: Guide, placeById: Map<number, PlaceEntry>): string {
   const routeUrl = guideRouteUrl(guide, placeById);
-
   return `
-    <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
-      <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
-        <div class="adv-guide-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
-        ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
-        <div class="adv-guide-chain">${chain}</div>
-        <div class="adv-guide-meta">
-          ${tripDay ? `<span class="adv-guide-tag adv-guide-tag--season">${tripDay}</span>` : ''}
-          ${guide.region ? `<span class="adv-guide-tag">📍 ${esc(guide.region)}</span>` : ''}
-          ${guide.scenes.length ? `<span class="adv-guide-tag">${guide.scenes.map((s) => SCENE_LABEL[s]).join(' ')}</span>` : ''}
-          ${guide.duration && !tripDay ? `<span class="adv-guide-tag">${DURATION_LABEL[guide.duration]}</span>` : ''}
-          ${guide.seasons.length ? `<span class="adv-guide-tag adv-guide-tag--season">${guide.seasons.map((s) => SEASON_LABEL[s]).join(' ')}</span>` : ''}
-          ${guide.occasions.map((k) => `<span class="adv-guide-tag adv-guide-tag--season">${esc(occasionTagText(k))}</span>`).join('')}
-          ${guide.tags.map((t) => `<span class="adv-guide-tag">#${esc(t)}</span>`).join('')}
-          ${guide.proposed_by ? `<span class="adv-guide-tag">🙋 ${esc(guide.proposed_by)} 提案</span>` : ''}
-          <span class="adv-guide-count">${guide.stops.length} 站 · ${located} 站有座標</span>
-        </div>
-      </button>
       <div class="adv-guide-detail" id="adv-guide-detail-${guide.id}" hidden>
         ${guideIntroHTML(guide)}
         <div class="adv-guide-timeline">
@@ -1053,6 +1033,60 @@ function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay
         </div>
         ${guide.source ? `<div class="adv-guide-source">來源：${esc(guide.source)}</div>` : ''}
       </div>
+  `;
+}
+
+function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
+  const located = guide.stops.filter((s) => s.place_id != null && hasCoords(placeById.get(s.place_id))).length;
+  const chain = guide.stops.map((s) => esc(s.label)).join('<span class="adv-guide-chain-arrow">→</span>');
+
+  return `
+    <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
+      <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
+        <div class="adv-guide-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
+        ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
+        <div class="adv-guide-chain">${chain}</div>
+        <div class="adv-guide-meta">
+          ${tripDay ? `<span class="adv-guide-tag adv-guide-tag--season">${tripDay}</span>` : ''}
+          ${guide.region ? `<span class="adv-guide-tag">📍 ${esc(guide.region)}</span>` : ''}
+          ${guide.scenes.length ? `<span class="adv-guide-tag">${guide.scenes.map((s) => SCENE_LABEL[s]).join(' ')}</span>` : ''}
+          ${guide.duration && !tripDay ? `<span class="adv-guide-tag">${DURATION_LABEL[guide.duration]}</span>` : ''}
+          ${guide.seasons.length ? `<span class="adv-guide-tag adv-guide-tag--season">${guide.seasons.map((s) => SEASON_LABEL[s]).join(' ')}</span>` : ''}
+          ${guide.occasions.map((k) => `<span class="adv-guide-tag adv-guide-tag--season">${esc(occasionTagText(k))}</span>`).join('')}
+          ${guide.tags.map((t) => `<span class="adv-guide-tag">#${esc(t)}</span>`).join('')}
+          ${guide.proposed_by ? `<span class="adv-guide-tag">🙋 ${esc(guide.proposed_by)} 提案</span>` : ''}
+          <span class="adv-guide-count">${guide.stops.length} 站 · ${located} 站有座標</span>
+        </div>
+      </button>
+      ${guideDetailHTML(guide, placeById)}
+    </div>
+  `;
+}
+
+/** 精簡清單列：一屏可快速掃描 10+ 條，點擊原地展開完整時間軸與操作鈕 */
+function guideListRowHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
+  const regionText = guide.region || Array.from(guideCounties(guide, placeById)).slice(0, 2).join('・');
+  const durationText = tripDay || (guide.duration ? DURATION_LABEL[guide.duration] : '');
+  const metaParts = [
+    regionText ? `📍 ${esc(regionText)}` : '',
+    durationText ? esc(durationText) : '',
+    `${guide.stops.length} 站`,
+  ].filter(Boolean);
+  const stopPreview = guide.stops.slice(0, 4).map((s) => esc(s.label)).join(' → ') + (guide.stops.length > 4 ? ' …' : '');
+
+  return `
+    <div class="adv-card adv-guide-card adv-guide-card--row" data-guide-id="${guide.id}">
+      <button class="adv-guide-head adv-guide-head--row" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
+        <div class="adv-guide-row-main">
+          <div class="adv-guide-row-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
+          <div class="adv-guide-row-sub">
+            <span class="adv-guide-row-meta">${metaParts.join(' · ')}</span>
+            ${stopPreview ? `<span class="adv-guide-row-stops">${stopPreview}</span>` : ''}
+          </div>
+        </div>
+        <span class="adv-guide-row-chevron" aria-hidden="true">▾</span>
+      </button>
+      ${guideDetailHTML(guide, placeById)}
     </div>
   `;
 }
@@ -1181,6 +1215,44 @@ function tripDayLabel(guide: Guide, all: Guide[]): string {
 /** 懶人包的地圖選法：與季節／場景／天數疊加，依各站地點所在縣市篩選 */
 let guideMapOn = false;
 let guideCounty: string | null = null;
+
+/** 懶人包檢視模式：卡片（預設）或精簡清單，記憶在 localStorage */
+type GuideViewMode = 'card' | 'list';
+const GUIDE_VIEW_KEY = 'adv-guide-view-mode';
+let guideViewMode: GuideViewMode = (() => {
+  try {
+    return localStorage.getItem(GUIDE_VIEW_KEY) === 'list' ? 'list' : 'card';
+  } catch {
+    return 'card';
+  }
+})();
+let guideViewRerender: (() => void) | null = null;
+
+function syncGuideViewSwitch(rerender: () => void): void {
+  guideViewRerender = rerender;
+  const wrap = document.getElementById('adv-guide-view-switch');
+  if (!wrap) return;
+  wrap.querySelectorAll<HTMLButtonElement>('[data-guide-view]').forEach((btn) => {
+    const active = btn.dataset.guideView === guideViewMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (wrap.dataset.bound) return;
+  wrap.dataset.bound = '1';
+  wrap.querySelectorAll<HTMLButtonElement>('[data-guide-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next: GuideViewMode = btn.dataset.guideView === 'list' ? 'list' : 'card';
+      if (next === guideViewMode) return;
+      guideViewMode = next;
+      try {
+        localStorage.setItem(GUIDE_VIEW_KEY, next);
+      } catch {
+        // 私密瀏覽模式略過持久化
+      }
+      guideViewRerender?.();
+    });
+  });
+}
 
 /** 節慶卡點路線前呼叫：關掉地圖選，避免目標路線被縣市篩掉 */
 export function clearGuideMapFilter(): void {
@@ -1343,6 +1415,7 @@ export function renderGuides(
   guidePlaceById = placeById;
   const filtered = filterGuideList(searchedGuides, filter);
   let streetMapGuides = filtered;
+  syncGuideViewSwitch(() => onFilterChange(filter));
   renderGuideFilterBar(searchedGuides, filter, onFilterChange, () => handlers.onOpenStreetMap(streetMapGuides, allPlaces));
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
@@ -1362,14 +1435,20 @@ export function renderGuides(
     Array.from(mount.querySelectorAll('.adv-guide-detail:not([hidden])')).map((el) => el.id)
   );
 
+  mount.classList.toggle('adv-guide-list--compact', guideViewMode === 'list');
+  const renderItem = guideViewMode === 'list' ? guideListRowHTML : guideCardHTML;
   mount.innerHTML = guides.length
-    ? guides.map((g) => guideCardHTML(g, placeById, tripDayLabel(g, searchedGuides))).join('')
-    : `<p class="adv-empty">沒有符合的懶人包</p>`;
+    ? guides.map((g) => renderItem(g, placeById, tripDayLabel(g, searchedGuides))).join('')
+    : `<p class="adv-empty">沒有符合的懶人包，試試換個關鍵字或按「全部」重設篩選</p>`;
 
-  // 重新渲染（例如即時同步）時保留使用者已展開的卡片
+  // 重新渲染（例如即時同步或切換模式）時保留使用者已展開的卡片
   openIds.forEach((id) => {
     const detail = document.getElementById(id);
-    if (detail) detail.hidden = false;
+    if (detail) {
+      detail.hidden = false;
+      const head = detail.parentElement?.querySelector<HTMLElement>('.adv-guide-head');
+      head?.setAttribute('aria-expanded', 'true');
+    }
   });
   guides.filter((g) => openIds.has(`adv-guide-detail-${g.id}`)).forEach((g) => void showGuideMeals(g, handlers.loadMeals));
 

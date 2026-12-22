@@ -3,6 +3,7 @@ import {
   CATEGORY_CONFIG,
   colorToFade,
   filterPlaces,
+  matchGuideSearch,
   guideDay,
   ACHIEVEMENT_BOOKS,
   AchievementBook,
@@ -801,6 +802,13 @@ class DatingMapApp {
         btn.setAttribute('aria-current', String(btn.dataset.flowStep === tab));
       });
       if (root) root.dataset.activeTab = tab;
+      const topSearch = document.getElementById('adv-search-input') as HTMLInputElement | null;
+      if (topSearch) {
+        topSearch.placeholder =
+          tab === 'guides'
+            ? '🔍 搜懶人包：路線、縣市、捷運站、景點、美食…'
+            : '🔍 搜尋地點名稱、地址、捷運站…';
+      }
       // ⚡ 按需補畫：切到尚未渲染（或資料已變動）的分頁時立刻畫出
       if (this.dirtyTabs.has(this.activeRenderGroup())) {
         this.renderActiveTab();
@@ -2156,15 +2164,11 @@ class DatingMapApp {
     });
   }
 
-  /** 搜尋框也套用到懶人包：比對標題、摘要、標籤與每一站名稱 */
+  /** 搜尋框套用到懶人包：支援空白多關鍵字，比對路線、縣市、捷運站、景點、必吃與提醒 */
   private filterGuides(): Guide[] {
-    const q = this.currentSearch.trim().toLowerCase();
-    if (!q) return this.guides;
-    return this.guides.filter((g) =>
-      [g.title, g.summary, ...g.tags, ...g.stops.map((s) => s.label)].some(
-        (v) => v && v.toLowerCase().includes(q)
-      )
-    );
+    if (!this.currentSearch.trim()) return this.guides;
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    return this.guides.filter((g) => matchGuideSearch(g, this.currentSearch, placeById));
   }
 
   /** 照懶人包排行程：把每一站對應的地點依原本順序定案到同一天 */
@@ -2269,19 +2273,46 @@ class DatingMapApp {
     }
   }
 
-  /** 地點搜尋框：debounce 後依名稱/地址/捷運站/備註做本地篩選 */
+  /** 搜尋框（頂部全站搜尋＋懶人包專屬搜尋雙向同步）：debounce 後做本地篩選 */
   private setupSearch() {
-    const input = document.getElementById('adv-search-input') as HTMLInputElement | null;
-    if (!input) return;
+    const topInput = document.getElementById('adv-search-input') as HTMLInputElement | null;
+    const guideInput = document.getElementById('adv-guide-search-input') as HTMLInputElement | null;
+    const guideClear = document.getElementById('adv-guide-search-clear') as HTMLButtonElement | null;
+    const inputs = [topInput, guideInput].filter((el): el is HTMLInputElement => el !== null);
+    if (!inputs.length) return;
+
+    const syncClearBtn = (val: string) => {
+      if (guideClear) guideClear.hidden = !val.trim();
+    };
 
     let timer: number | null = null;
-    input.addEventListener('input', () => {
+    const applySearch = (val: string, immediate = false) => {
+      for (const el of inputs) {
+        if (el.value !== val) el.value = val;
+      }
+      syncClearBtn(val);
       if (timer !== null) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        this.currentSearch = input.value;
+      if (immediate) {
+        this.currentSearch = val;
         this.renderAll();
-      }, 150);
+      } else {
+        timer = window.setTimeout(() => {
+          this.currentSearch = val;
+          this.renderAll();
+        }, 150);
+      }
+    };
+
+    for (const el of inputs) {
+      el.addEventListener('input', () => applySearch(el.value));
+    }
+
+    guideClear?.addEventListener('click', () => {
+      applySearch('', true);
+      guideInput?.focus();
     });
+
+    syncClearBtn(this.currentSearch);
   }
 
   /** 手機捲動夠遠時顯示「回到頂部」按鈕 */

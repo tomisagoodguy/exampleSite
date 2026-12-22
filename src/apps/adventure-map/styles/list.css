@@ -972,6 +972,175 @@
     max-height: none;
     overflow: visible;
   }
+
+  .adv-guide-list.adv-guide-list--compact {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+/* ─── 懶人包搜尋列＋檢視切換（卡片／清單） ─── */
+.adv-guide-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.adv-guide-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-guide-search__input {
+  width: 100%;
+  padding-right: 34px;
+}
+
+.adv-guide-search__clear {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: var(--adv-chip);
+  color: var(--adv-ink);
+  font-size: 0.78rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.adv-guide-search__clear[hidden] {
+  display: none;
+}
+
+.adv-guide-search__clear:hover {
+  background: var(--adv-coral-l);
+}
+
+.adv-guide-view-switch {
+  flex-shrink: 0;
+  display: inline-flex;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-card);
+  overflow: hidden;
+}
+
+.adv-guide-view-btn {
+  border: none;
+  background: transparent;
+  color: var(--adv-ink);
+  font-family: inherit;
+  font-size: 0.84rem;
+  padding: 5px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.adv-guide-view-btn + .adv-guide-view-btn {
+  border-left: 2px solid var(--adv-ink);
+}
+
+.adv-guide-view-btn:hover {
+  background: var(--adv-chip);
+}
+
+.adv-guide-view-btn.is-active {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
+@media (max-width: 560px) {
+  .adv-guide-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .adv-guide-search {
+    flex: 1 1 100%;
+  }
+
+  .adv-guide-view-switch {
+    margin-left: auto;
+  }
+}
+
+.adv-guide-list--compact {
+  gap: 8px;
+}
+
+.adv-guide-card--row {
+  border-width: 2px;
+  box-shadow: 2px 2px 0 var(--adv-water);
+}
+
+.adv-guide-head--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+}
+
+.adv-guide-row-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-guide-row-title {
+  font-family: var(--adv-font);
+  font-size: 0.98rem;
+  color: var(--adv-ink);
+  line-height: 1.35;
+}
+
+.adv-guide-row-title .adv-guide-new {
+  font-size: 0.72rem;
+  padding: 0 6px;
+  vertical-align: 1px;
+}
+
+.adv-guide-row-sub {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--adv-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adv-guide-row-meta {
+  flex-shrink: 0;
+  color: var(--adv-ink);
+  opacity: 0.78;
+}
+
+.adv-guide-row-stops {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adv-guide-row-chevron {
+  flex-shrink: 0;
+  font-size: 0.9rem;
+  color: var(--adv-muted);
+  transition: transform 0.18s ease;
+}
+
+.adv-guide-head--row[aria-expanded="true"] .adv-guide-row-chevron {
+  transform: rotate(180deg);
 }
 
 .adv-guide-card {
