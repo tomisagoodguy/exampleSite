@@ -1068,7 +1068,7 @@
     flex: 1 1 100%;
   }
 
-  .adv-guide-view-switch {
+  #adv-guide-view-switch {
     margin-left: auto;
   }
 }
@@ -1149,6 +1149,67 @@
   border-radius: var(--adv-r);
   box-shadow: 4px 4px 0 var(--adv-water);
 }
+
+/* ─── 懶人包卡片色票：極淡和紙粉彩底色＋對應平塗陰影（日夜繪本自動適配） ─── */
+.adv-guide-card[data-guide-tone] {
+  background: var(--gt-bg, var(--adv-card));
+  box-shadow: 4px 4px 0 var(--gt-shadow, var(--adv-water));
+}
+
+.adv-guide-card--row[data-guide-tone] {
+  box-shadow: 2px 2px 0 var(--gt-shadow, var(--adv-water));
+}
+
+/* 有底色時讓一般標籤微微透白，保持與卡片底色的層次區隔 */
+.adv-guide-card[data-guide-tone] .adv-guide-tag:not(.adv-guide-tag--season) {
+  background: color-mix(in srgb, var(--adv-card) 72%, transparent);
+}
+
+/* 白天繪本：6 大地區 */
+.adv-guide-card[data-guide-tone="north"]         { --gt-bg: #F0F6FA; --gt-shadow: #98C4DC; }
+.adv-guide-card[data-guide-tone="tzm"]           { --gt-bg: #FCF3EB; --gt-shadow: #EDB68A; }
+.adv-guide-card[data-guide-tone="taichung"]      { --gt-bg: #FCF8E6; --gt-shadow: #EDD077; }
+.adv-guide-card[data-guide-tone="central_south"] { --gt-bg: #FDF1EE; --gt-shadow: #EEA296; }
+.adv-guide-card[data-guide-tone="east"]          { --gt-bg: #F0F7EC; --gt-shadow: #A7CE93; }
+.adv-guide-card[data-guide-tone="islands"]       { --gt-bg: #ECF7F6; --gt-shadow: #86C7C4; }
+
+/* 白天繪本：6 大主題 */
+.adv-guide-card[data-guide-tone="occasion"]      { --gt-bg: #FCF0F4; --gt-shadow: #E8A4BD; }
+.adv-guide-card[data-guide-tone="sea"]           { --gt-bg: #EDF6FA; --gt-shadow: #8AC4DE; }
+.adv-guide-card[data-guide-tone="mountain"]      { --gt-bg: #EFF6EC; --gt-shadow: #9BC489; }
+.adv-guide-card[data-guide-tone="walk"]          { --gt-bg: #FAF3EB; --gt-shadow: #DFB48C; }
+.adv-guide-card[data-guide-tone="food"]          { --gt-bg: #FDF3EA; --gt-shadow: #F0AC78; }
+.adv-guide-card[data-guide-tone="city"]          { --gt-bg: #F4F2FA; --gt-shadow: #B6AED8; }
+
+/* 夜晚繪本：依系統深色模式 */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="north"]         { --gt-bg: #26324F; --gt-shadow: #5E8FA8; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="tzm"]           { --gt-bg: #352D46; --gt-shadow: #C48A5E; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="taichung"]      { --gt-bg: #353447; --gt-shadow: #C4A552; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="central_south"] { --gt-bg: #382B47; --gt-shadow: #C97B70; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="east"]          { --gt-bg: #263549; --gt-shadow: #729E66; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="islands"]       { --gt-bg: #23364B; --gt-shadow: #5B9B99; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="occasion"]      { --gt-bg: #382B4B; --gt-shadow: #BE7A96; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="sea"]           { --gt-bg: #24344F; --gt-shadow: #5C93B0; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="mountain"]      { --gt-bg: #263547; --gt-shadow: #6E9A62; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="walk"]          { --gt-bg: #342E45; --gt-shadow: #B58B67; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="food"]          { --gt-bg: #382E44; --gt-shadow: #C98755; }
+  :root:not([data-theme="light"]) .adv-guide-card[data-guide-tone="city"]          { --gt-bg: #2E2D4F; --gt-shadow: #8B82B2; }
+}
+
+/* 夜晚繪本：手動切換夜晚開關 */
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="north"]         { --gt-bg: #26324F; --gt-shadow: #5E8FA8; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="tzm"]           { --gt-bg: #352D46; --gt-shadow: #C48A5E; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="taichung"]      { --gt-bg: #353447; --gt-shadow: #C4A552; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="central_south"] { --gt-bg: #382B47; --gt-shadow: #C97B70; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="east"]          { --gt-bg: #263549; --gt-shadow: #729E66; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="islands"]       { --gt-bg: #23364B; --gt-shadow: #5B9B99; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="occasion"]      { --gt-bg: #382B4B; --gt-shadow: #BE7A96; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="sea"]           { --gt-bg: #24344F; --gt-shadow: #5C93B0; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="mountain"]      { --gt-bg: #263547; --gt-shadow: #6E9A62; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="walk"]          { --gt-bg: #342E45; --gt-shadow: #B58B67; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="food"]          { --gt-bg: #382E44; --gt-shadow: #C98755; }
+:root[data-theme="dark"] .adv-guide-card[data-guide-tone="city"]          { --gt-bg: #2E2D4F; --gt-shadow: #8B82B2; }
 
 /* ─── 旅行：一趟一張卡片，可開完整行程頁或美食地圖 ─── */
 .adv-trip-card {

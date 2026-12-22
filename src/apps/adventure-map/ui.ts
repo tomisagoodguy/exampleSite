@@ -18,6 +18,8 @@ import {
   guideDay,
   isWalkGuide,
   isAfterWorkWalkGuide,
+  guideCardTone,
+  type GuideColorMode,
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
@@ -1039,9 +1041,11 @@ function guideDetailHTML(guide: Guide, placeById: Map<number, PlaceEntry>): stri
 function guideCardHTML(guide: Guide, placeById: Map<number, PlaceEntry>, tripDay: string): string {
   const located = guide.stops.filter((s) => s.place_id != null && hasCoords(placeById.get(s.place_id))).length;
   const chain = guide.stops.map((s) => esc(s.label)).join('<span class="adv-guide-chain-arrow">→</span>');
+  const tone = guideCardTone(guide, placeById, guideColorMode);
+  const toneAttr = tone ? ` data-guide-tone="${tone}"` : '';
 
   return `
-    <div class="adv-card adv-guide-card" data-guide-id="${guide.id}">
+    <div class="adv-card adv-guide-card" data-guide-id="${guide.id}"${toneAttr}>
       <button class="adv-guide-head" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
         <div class="adv-guide-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
         ${guide.summary ? `<div class="adv-guide-summary">${esc(guide.summary)}</div>` : ''}
@@ -1073,9 +1077,11 @@ function guideListRowHTML(guide: Guide, placeById: Map<number, PlaceEntry>, trip
     `${guide.stops.length} 站`,
   ].filter(Boolean);
   const stopPreview = guide.stops.slice(0, 4).map((s) => esc(s.label)).join(' → ') + (guide.stops.length > 4 ? ' …' : '');
+  const tone = guideCardTone(guide, placeById, guideColorMode);
+  const toneAttr = tone ? ` data-guide-tone="${tone}"` : '';
 
   return `
-    <div class="adv-card adv-guide-card adv-guide-card--row" data-guide-id="${guide.id}">
+    <div class="adv-card adv-guide-card adv-guide-card--row" data-guide-id="${guide.id}"${toneAttr}>
       <button class="adv-guide-head adv-guide-head--row" data-guide-action="toggle" data-guide-id="${guide.id}" aria-expanded="false">
         <div class="adv-guide-row-main">
           <div class="adv-guide-row-title">${guideNewBadge(guide)}${guideSavedBadge(guide)}${guideTasteBadge(guide)}${esc(guide.title)}</div>
@@ -1227,6 +1233,45 @@ let guideViewMode: GuideViewMode = (() => {
   }
 })();
 let guideViewRerender: (() => void) | null = null;
+
+/** 懶人包卡片配色模式：依地區（預設）／依主題／關閉，記憶在 localStorage */
+const GUIDE_COLOR_KEY = 'adv-guide-color-mode';
+let guideColorMode: GuideColorMode = (() => {
+  try {
+    const saved = localStorage.getItem(GUIDE_COLOR_KEY);
+    return saved === 'theme' || saved === 'off' ? saved : 'region';
+  } catch {
+    return 'region';
+  }
+})();
+let guideColorRerender: (() => void) | null = null;
+
+function syncGuideColorSwitch(rerender: () => void): void {
+  guideColorRerender = rerender;
+  const wrap = document.getElementById('adv-guide-color-switch');
+  if (!wrap) return;
+  wrap.querySelectorAll<HTMLButtonElement>('[data-guide-color]').forEach((btn) => {
+    const active = btn.dataset.guideColor === guideColorMode;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  if (wrap.dataset.bound) return;
+  wrap.dataset.bound = '1';
+  wrap.querySelectorAll<HTMLButtonElement>('[data-guide-color]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.guideColor;
+      if (next !== 'region' && next !== 'theme' && next !== 'off') return;
+      if (next === guideColorMode) return;
+      guideColorMode = next;
+      try {
+        localStorage.setItem(GUIDE_COLOR_KEY, next);
+      } catch {
+        // 私密瀏覽模式略過持久化
+      }
+      guideColorRerender?.();
+    });
+  });
+}
 
 function syncGuideViewSwitch(rerender: () => void): void {
   guideViewRerender = rerender;
@@ -1416,6 +1461,7 @@ export function renderGuides(
   const filtered = filterGuideList(searchedGuides, filter);
   let streetMapGuides = filtered;
   syncGuideViewSwitch(() => onFilterChange(filter));
+  syncGuideColorSwitch(() => onFilterChange(filter));
   renderGuideFilterBar(searchedGuides, filter, onFilterChange, () => handlers.onOpenStreetMap(streetMapGuides, allPlaces));
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;

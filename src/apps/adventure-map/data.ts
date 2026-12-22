@@ -197,6 +197,83 @@ export function isAfterWorkWalkGuide(guide: WalkGuideLike, placeById: Map<number
   return pts.length >= 2 && pts.every((p) => ideaTier(p) === 'mrt');
 }
 
+/** 懶人包卡片配色模式：依地區／依主題／關閉 */
+export type GuideColorMode = 'region' | 'theme' | 'off';
+
+/** 懶人包卡片色票代號（對應 CSS data-guide-tone） */
+export type GuideTone =
+  | Region
+  | 'occasion'
+  | 'sea'
+  | 'mountain'
+  | 'walk'
+  | 'food'
+  | 'city';
+
+export interface ToneGuideLike extends WalkGuideLike {
+  region: string | null;
+  tags: string[];
+  occasions: string[];
+}
+
+const REGION_TEXT_RULES: [Region, RegExp][] = [
+  ['islands', /澎湖|金門|馬祖|連江|綠島|蘭嶼|小琉球|琉球|離島/],
+  ['east', /宜蘭|花蓮|台東|臺東|礁溪|羅東|頭城|蘇澳|太魯閣|池上|鹿野|花東/],
+  ['taichung', /台中|臺中|霧峰|大甲|清水|高美|逢甲|勤美/],
+  ['central_south', /彰化|南投|雲林|嘉義|台南|臺南|高雄|屏東|墾丁|恆春|鹿港|日月潭|清境|阿里山|安平|旗津|駁二/],
+  ['tzm', /桃園|新竹|苗栗|大溪|中壢|內灣|北埔|南庄|三義|大湖|竹北/],
+  ['north', /台北|臺北|新北|基隆|淡水|九份|瑞芳|北投|陽明山|金山|萬里|平溪|十分|烏來|三峽|鶯歌|板橋|大稻埕|西門|信義|松山|萬華|士林|公館|雙北/],
+];
+
+const FOOD_THEME_RE = /美食|小吃|夜市|吃貨|咖啡|甜點|早午餐|老街|市場/;
+
+/** 依各站所屬 Region 多數決推算懶人包地區色，無座標時退回比對 guide.region / 標題 */
+export function guideRegionTone(guide: ToneGuideLike, placeById: Map<number, PlaceEntry>): Region | null {
+  const counts = new Map<Region, number>();
+  for (const s of guide.stops) {
+    const r = s.place_id != null ? placeById.get(s.place_id)?.region : null;
+    if (r) counts.set(r, (counts.get(r) ?? 0) + 1);
+  }
+  if (counts.size > 0) {
+    let best: Region | null = null;
+    let bestCount = 0;
+    for (const [r, c] of counts) {
+      if (c > bestCount) {
+        best = r;
+        bestCount = c;
+      }
+    }
+    return best;
+  }
+  const text = `${guide.region ?? ''} ${guide.title}`;
+  for (const [r, re] of REGION_TEXT_RULES) {
+    if (re.test(text)) return r;
+  }
+  return null;
+}
+
+/** 依節慶、場景、散步與美食標籤推算懶人包主題色 */
+export function guideThemeTone(guide: ToneGuideLike, placeById: Map<number, PlaceEntry>): Exclude<GuideTone, Region> | null {
+  if (guide.occasions.length > 0) return 'occasion';
+  if (guide.scenes.includes('sea')) return 'sea';
+  if (guide.scenes.includes('mountain')) return 'mountain';
+  if (isWalkGuide(guide, placeById) || WALK_TITLE_RE.test(guide.title)) return 'walk';
+  const tagText = `${guide.title} ${guide.tags.join(' ')}`;
+  if (FOOD_THEME_RE.test(tagText)) return 'food';
+  if (guide.scenes.includes('city')) return 'city';
+  return 'city';
+}
+
+/** 依目前配色模式回傳卡片應套用的色票代號 */
+export function guideCardTone(
+  guide: ToneGuideLike,
+  placeById: Map<number, PlaceEntry>,
+  mode: GuideColorMode
+): GuideTone | null {
+  if (mode === 'off') return null;
+  return mode === 'region' ? guideRegionTone(guide, placeById) : guideThemeTone(guide, placeById);
+}
+
 export type AchievementCategory =
   | 'nature' | 'photo' | 'festival' | 'island'
   | 'outing' | 'eat' | 'words' | 'music' | 'play' | 'talk' | 'quirky';
