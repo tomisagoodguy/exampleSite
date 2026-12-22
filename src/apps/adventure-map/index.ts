@@ -599,7 +599,7 @@ class DatingMapApp {
           color: row.color,
           fade: colorToFade(row.color),
           label: row.label,
-          placeholder: '/images/placeholders/quest.png',
+          placeholder: '/images/placeholders/quest.webp',
         };
       }
     } catch (err) {

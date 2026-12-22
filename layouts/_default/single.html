@@ -151,8 +151,8 @@
           </div>
         </div>
 
-        <!-- comments -->
-        {{ template "_internal/disqus.html" . }}
+        <!-- comments（捲動至底部才延遲載入） -->
+        {{ partial "lazy-disqus.html" . }}
       </div>
 
       <!-- 右側側邊欄（已移除） -->

@@ -2215,7 +2215,7 @@ export function openCategoryManagerModal(
       return;
     }
 
-    categoryConfig[label] = { color, fade: colorToFade(color), label, placeholder: '/images/placeholders/quest.png' };
+    categoryConfig[label] = { color, fade: colorToFade(color), label, placeholder: '/images/placeholders/quest.webp' };
     labelInput.value = '';
     renderList();
     onChanged();

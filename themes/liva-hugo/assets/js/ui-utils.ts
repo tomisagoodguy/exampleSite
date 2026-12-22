@@ -107,32 +107,23 @@ export function initNewsletter(): void {
     }
 }
 
-declare var Cookies: any;
-
 export function initCookies(expireDays: number): void {
     const cookieBox = document.getElementById('js-cookie-box');
     const cookieButton = document.getElementById('js-cookie-button');
+    if (!cookieBox) return;
 
-    function checkCookies(): void {
-        if (typeof Cookies === 'undefined') {
-            setTimeout(checkCookies, 1000);
-            return;
-        }
-
-        if (cookieBox && !Cookies.get('cookie-box')) {
-            cookieBox.classList.remove('cookie-box-hide');
-            if (cookieButton) {
-                cookieButton.onclick = function () {
-                    Cookies.set('cookie-box', true, {
-                        expires: expireDays
-                    });
-                    localStorage.setItem('cookie-consent', 'true');
-                    cookieBox.classList.add('cookie-box-hide');
-                };
-            }
+    const hasCookie = document.cookie.split('; ').some((c) => c.startsWith('cookie-box='));
+    if (!hasCookie && localStorage.getItem('cookie-consent') !== 'true') {
+        cookieBox.classList.remove('cookie-box-hide');
+        if (cookieButton) {
+            cookieButton.onclick = function () {
+                const expires = new Date(Date.now() + expireDays * 864e5).toUTCString();
+                document.cookie = `cookie-box=true; expires=${expires}; path=/; SameSite=Lax`;
+                try { localStorage.setItem('cookie-consent', 'true'); } catch {}
+                cookieBox.classList.add('cookie-box-hide');
+            };
         }
     }
-    checkCookies();
 }
 
 declare var $: any;

@@ -6,8 +6,13 @@
             <div class="col-lg-4 col-md-5 mb-4 mb-md-0">
                 <div class="profile-sidebar sticky-top">
                     {{ if .Params.Image }}
-                    <img loading="lazy" src="{{ .Params.Image | absURL }}" alt="{{ .Title }}"
+                    {{ $aboutImg := resources.Get .Params.Image }}
+                    {{ if $aboutImg }}
+                    {{ partial "opt-img.html" (dict "img" $aboutImg "alt" .Title "class" "img-fluid w-100 rounded-lg shadow-sm" "maxWidth" 600 "loading" "eager" "fetchpriority" "high" "quality" 82) }}
+                    {{ else }}
+                    <img loading="eager" decoding="async" src="{{ .Params.Image | absURL }}" alt="{{ .Title }}"
                         class="img-fluid w-100 rounded-lg shadow-sm">
+                    {{ end }}
                     {{ end }}
                     <h4 class="mt-4">{{ .Title | markdownify }}</h4>
                     <p>熱愛學習新知、運動、程式、INTJ</p>
@@ -23,10 +28,20 @@
                     <!-- LINE QR Code -->
                     <div class="line-qr-code mt-4">
                         <h5 class="mb-3">Line</h5>
-                        <a href="{{ `images/line.jpg` | absURL }}" class="venobox">
-                            <img loading="lazy" src="{{ `images/line.jpg` | absURL }}"
+                        {{ $lineImg := resources.Get "images/line.jpg" }}
+                        {{ if $lineImg }}
+                        {{ $lineWebp := $lineImg.Resize "500x webp q85" }}
+                        <a href="{{ $lineWebp.RelPermalink }}" class="venobox">
+                            <img loading="lazy" decoding="async" src="{{ $lineWebp.RelPermalink }}"
+                                width="{{ $lineWebp.Width }}" height="{{ $lineWebp.Height }}"
                                 alt="LINE QR Code - Click to view" class="img-fluid w-100 rounded-lg shadow-sm">
                         </a>
+                        {{ else }}
+                        <a href="{{ `images/line.jpg` | absURL }}" class="venobox">
+                            <img loading="lazy" decoding="async" src="{{ `images/line.jpg` | absURL }}"
+                                alt="LINE QR Code - Click to view" class="img-fluid w-100 rounded-lg shadow-sm">
+                        </a>
+                        {{ end }}
                     </div>
 
                     <!-- Kang Core -->

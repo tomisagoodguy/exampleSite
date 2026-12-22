@@ -135,6 +135,15 @@
   var indexURL = document.currentScript.dataset.indexUrl;
 </script>
 
+{{ "<!-- Core JS Bundle (jQuery + Bootstrap + Main + UI -> 單檔指紋快取 + defer) -->" | safeHTML }}
+{{ $jq := resources.FromString "js/jquery-inline.js" (readFile "themes/liva-hugo/static/plugins/jQuery/jquery.min.js") }}
+{{ $bsJs := resources.FromString "js/bootstrap-inline.js" (readFile "themes/liva-hugo/static/plugins/bootstrap/bootstrap.min.js") }}
+{{ $script := resources.Get "js/script.ts" | js.Build (dict "minify" true) }}
+{{ $ui := resources.Get "js/index.ts" | js.Build (dict "minify" true) }}
+{{ $sep := resources.FromString "js/sep.js" "\n;\n" }}
+{{ $coreJs := slice $jq $sep $bsJs $sep $script $sep $ui | resources.Concat "js/core-bundle.js" | fingerprint }}
+<script src="{{ $coreJs.Permalink }}" defer></script>
+
 {{ "<!-- JS Plugins（按頁面需求分流 + defer 非阻塞載入） -->" | safeHTML }}
 {{ $isHome := .IsHome }}
 {{ $isPage := .IsPage }}
@@ -146,14 +155,6 @@
 {{ end }}
 {{ end }}
 
-{{ "<!-- Main script with TypeScript support -->" | safeHTML }}
-{{ $script := resources.Get "js/script.ts" | js.Build (dict "minify" true) | fingerprint }}
-<script src="{{ $script.Permalink }}" defer></script>
-
-{{ "<!-- UI logic bundle with TypeScript -->" | safeHTML }}
-{{ $ui := resources.Get "js/index.ts" | js.Build (dict "minify" true) | fingerprint }}
-<script src="{{ $ui.Permalink }}" defer></script>
-
 {{ if $isSearch }}
 {{ "<!-- Search logic with TypeScript -->" | safeHTML }}
 {{ $search := resources.Get "js/search.ts" | js.Build (dict "minify" true) | fingerprint }}
@@ -162,9 +163,8 @@
 
 <!-- Newsletter Script placeholder (Logic moved to TypeScript) -->
 
-<!-- cookie -->
+<!-- cookie（已改原生 document.cookie，不再載入外部 js-cookie CDN） -->
 {{ if site.Params.cookies.enable }}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/js-cookie/2.2.1/js.cookie.min.js" defer></script>
 <div id="js-cookie-box" class="cookie-box cookie-box-hide"
   data-cookie-expire="{{ site.Params.cookies.expire_days | default 1 }}">
   <div class="container">
@@ -197,3 +197,12 @@
   ]
 }
 </script>
+{{ if ne .Section "adventure-map" }}
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('{{ "sw.js" | relURL }}', { scope: '/' }).catch(function () {});
+  }, { once: true });
+}
+</script>
+{{ end }}

@@ -1,0 +1,33 @@
+{{- $shortname := .Site.Config.Services.Disqus.Shortname -}}
+{{- if $shortname -}}
+<div id="disqus_thread" class="mt-5" style="min-height: 120px;">
+  <noscript>請啟用 JavaScript 以檢視留言。</noscript>
+</div>
+<script>
+(function () {
+  var el = document.getElementById('disqus_thread');
+  if (!el) return;
+  var loaded = false;
+  function loadDisqus() {
+    if (loaded) return;
+    loaded = true;
+    var d = document, s = d.createElement('script');
+    s.src = 'https://{{ $shortname }}.disqus.com/embed.js';
+    s.async = true;
+    s.setAttribute('data-timestamp', String(+new Date()));
+    (d.head || d.body).appendChild(s);
+  }
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      if (entries[0] && entries[0].isIntersecting) {
+        io.disconnect();
+        loadDisqus();
+      }
+    }, { rootMargin: '400px 0px' });
+    io.observe(el);
+  } else {
+    window.addEventListener('load', loadDisqus, { once: true });
+  }
+})();
+</script>
+{{- end -}}

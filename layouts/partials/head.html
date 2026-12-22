@@ -51,13 +51,13 @@
   <link rel="preconnect" href="https://ugjqncbaaeghujjpkvnv.supabase.co" crossorigin>
   <link rel="dns-prefetch" href="https://ugjqncbaaeghujjpkvnv.supabase.co">
   {{ end }}
-  {{/* 非阻塞載入 Google Fonts，避免首屏繪製被遠端字型 CSS 卡住 */}}
+  {{/* 非阻塞載入精簡版 Google Fonts（移除未使用的 Caveat 並精簡字重），避免首屏繪製被卡住 */}}
   <link
-    href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Huninn&family=Inter:wght@400;600&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@500;700&display=swap"
     rel="stylesheet" media="print" onload="this.media='{{ if $isAdvMap }}(min-width: 900px){{ else }}all{{ end }}'">
   <noscript>
     <link
-      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&family=Huninn&family=Inter:wght@400;500;600;700&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Huninn&family=Inter:wght@400;600&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@500;700&display=swap"
       rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
   </noscript>
   {{ if and .IsHome (not $isAdvMap) }}
@@ -87,8 +87,12 @@
   {{ end }}
   {{ end }}
 
-  {{ "<!-- Main Stylesheet -->" | safeHTML }}
-  {{ $styles := resources.Get "scss/style.scss" | toCSS | minify | fingerprint }}
+  {{ "<!-- Main Stylesheet Bundle (Bootstrap + Custom + Theme SCSS -> 單檔壓縮 + 指紋快取) -->" | safeHTML }}
+  {{ $bs := resources.FromString "css/bootstrap-inline.css" (readFile "themes/liva-hugo/static/plugins/bootstrap/bootstrap.min.css") }}
+  {{ $custom := resources.FromString "css/custom-inline.css" (readFile "static/css/custom.css") }}
+  {{ $themeStyle := resources.Get "scss/style.scss" | toCSS }}
+  {{ $perfCss := resources.FromString "css/perf-hints.css" ".footer-section,.navigation-container,#disqus_thread{content-visibility:auto;contain-intrinsic-size:auto 420px}" }}
+  {{ $styles := slice $bs $themeStyle $custom $perfCss | resources.Concat "css/site-bundle.css" | minify | fingerprint }}
   <link rel="stylesheet" href="{{ $styles.Permalink }}" media="{{ if $isAdvMap }}(min-width: 900px){{ else }}screen{{ end }}">
 
   {{ "<!-- Font Awesome CSS -->" | safeHTML }}
@@ -154,14 +158,30 @@
   {{ end }}
 
 
-  <!-- Google tag (gtag.js) -->
-  <script async src="https://www.googletagmanager.com/gtag/js?id=G-ZZ3XT9EZKH"></script>
+  <!-- Google tag (gtag.js)：延至頁面載入空閒時下載，避免搶佔首屏頻寬與主執行緒 -->
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag() { dataLayer.push(arguments); }
     gtag('js', new Date());
-
     gtag('config', 'G-ZZ3XT9EZKH');
+    (function () {
+      var loaded = false;
+      function loadGtag() {
+        if (loaded) return;
+        loaded = true;
+        var s = document.createElement('script');
+        s.async = true;
+        s.src = 'https://www.googletagmanager.com/gtag/js?id=G-ZZ3XT9EZKH';
+        document.head.appendChild(s);
+      }
+      window.addEventListener('load', function () {
+        if ('requestIdleCallback' in window) {
+          requestIdleCallback(loadGtag, { timeout: 2000 });
+        } else {
+          setTimeout(loadGtag, 1200);
+        }
+      }, { once: true });
+    })();
   </script>
 
 </head>

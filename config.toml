@@ -48,9 +48,7 @@ copyright = "| copyright © 2025 定康筆記 | Tom's Note All Rights Reserved |
 ############################# Plugins ##############################
 [params.plugins]
 
-# CSS Plugins
-[[params.plugins.css]]
-URL = "plugins/bootstrap/bootstrap.min.css"
+# CSS Plugins（bootstrap.min.css 與 custom.css 已於 head.html 合併壓縮為單一 bundle）
 [[params.plugins.css]]
 URL = "plugins/slick/slick.css"
 homeOnly = true
@@ -60,17 +58,9 @@ async = true
 [[params.plugins.css]]
 URL = "plugins/venobox/venobox.css"
 async = true
-[[params.plugins.css]]
-URL = "css/custom.css"
 
 
-# JS Plugins
-[[params.plugins.js]]
-URL = "plugins/jQuery/jquery.min.js"
-defer = true
-[[params.plugins.js]]
-URL = "plugins/bootstrap/bootstrap.min.js"
-defer = true
+# JS Plugins（jquery 與 bootstrap 已於 footer.html 與主腳本合併成單一指紋 bundle）
 [[params.plugins.js]]
 URL = "plugins/slick/slick.min.js"
 defer = true

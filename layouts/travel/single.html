@@ -1,7 +1,8 @@
 {{ define "main" }}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;700;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet"></noscript>
 
 <article class="tv">
 
@@ -182,7 +183,7 @@
       <div class="tv-nav--next">{{ with .NextInSection }}<a href="{{ .RelPermalink }}"><small>下一篇 →</small><strong>{{ .Title }}</strong></a>{{ end }}</div>
     </nav>
 
-    {{ template "_internal/disqus.html" . }}
+    {{ partial "lazy-disqus.html" . }}
   </div>
 </article>
 

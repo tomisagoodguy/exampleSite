@@ -1,0 +1,23 @@
+{{- $.Scratch.Add "index" slice -}}
+{{- range .Site.RegularPages -}}
+    {{- $image := "" -}}
+    {{- if .Params.image -}}
+        {{- $imgResource := .Resources.GetMatch .Params.image -}}
+        {{- if $imgResource -}}
+            {{- $sub := $imgResource.MediaType.SubType -}}
+            {{- if in (slice "jpeg" "jpg" "png" "webp") $sub -}}
+                {{- $w := cond (gt $imgResource.Width 560) 560 $imgResource.Width -}}
+                {{- $thumb := $imgResource.Resize (printf "%dx webp q78" $w) -}}
+                {{- $image = $thumb.Permalink -}}
+            {{- else -}}
+                {{- $image = $imgResource.Permalink -}}
+            {{- end -}}
+        {{- else -}}
+            {{- $image = .Params.image | absURL -}}
+        {{- end -}}
+    {{- end -}}
+    {{- $cleanContents := .Plain | replaceRE "\\s+" " " | truncate 500 -}}
+    {{- $cleanSummary := .Summary | plainify | replaceRE "\\s+" " " | truncate 140 -}}
+    {{- $.Scratch.Add "index" (dict "title" .Title "tags" .Params.tags "categories" .Params.categories "contents" $cleanContents "permalink" .Permalink "image" $image "date" (.Date.Format "02 Jan, 2006") "readingTime" .ReadingTime "summary" $cleanSummary) -}}
+{{- end -}}
+{{- $.Scratch.Get "index" | jsonify -}}

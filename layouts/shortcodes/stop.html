@@ -28,13 +28,17 @@
 <div class="travel-stop__main">
 <div class="travel-stop__body">{{ .Page.RenderString (dict "display" "block") .Inner | replaceRE "\n\n+" "\n" | safeHTML }}</div>
 {{- if $items }}{{ with index $items 0 }}
-<figure class="travel-stop__hero{{ if $tall }} is-tall{{ end }}"><a class="venobox" data-gall="{{ $gall }}" href="{{ .img.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" src="{{ .img.RelPermalink }}" width="{{ .img.Width }}" height="{{ .img.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
+{{- $heroW := cond (gt .img.Width 1080) 1080 .img.Width -}}
+{{- $hero := .img.Resize (printf "%dx webp q82" $heroW) -}}
+<figure class="travel-stop__hero{{ if $tall }} is-tall{{ end }}"><a class="venobox" data-gall="{{ $gall }}" href="{{ $hero.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" decoding="async" src="{{ $hero.RelPermalink }}" width="{{ $hero.Width }}" height="{{ $hero.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
 {{- end }}{{ end }}
 {{- if gt (len $items) 1 }}
 <div class="travel-strip">
 {{- range after 1 $items -}}
-{{- $t := .img.Resize "x400" }}
-<figure><a class="venobox" data-gall="{{ $gall }}" href="{{ .img.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" src="{{ $t.RelPermalink }}" width="{{ $t.Width }}" height="{{ $t.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
+{{- $t := .img.Resize "x360 webp q78" -}}
+{{- $fullW := cond (gt .img.Width 1440) 1440 .img.Width -}}
+{{- $full := .img.Resize (printf "%dx webp q82" $fullW) -}}
+<figure><a class="venobox" data-gall="{{ $gall }}" href="{{ $full.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" decoding="async" src="{{ $t.RelPermalink }}" width="{{ $t.Width }}" height="{{ $t.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
 {{- end }}
 </div>
 {{- end }}
