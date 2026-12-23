@@ -2,7 +2,8 @@
 import type { PlaceEntry } from '../../shared/types';
 import type { Guide, Occasion } from './supabase';
 import { occasionActiveOn, occasionBadgeText, shiftDate } from '../../../supabase/functions/line-webhook/ranking';
-import { RAIN_CHANCE } from '../../../supabase/functions/line-webhook/weather-rules';
+import { isCold, RAIN_CHANCE } from '../../../supabase/functions/line-webhook/weather-rules';
+import { feastDates, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 
 /** 士林站，與 LINE 去哪玩的 ORIGIN 相同 */
 const ORIGIN = { lat: 25.0936, lng: 121.5262 };
@@ -72,6 +73,29 @@ export function occasionKinds(all: Occasion[]): Pick<Occasion, 'key' | 'label' |
   });
   return [...byKey.values()];
 }
+
+/** 進行中或未來 windowDays 天內會開始的節慶 key（給篩選列折疊用，近期優先露在第一排） */
+export function upcomingOccasionKeys(all: Occasion[], date: string, windowDays = 45): Set<string> {
+  const limit = shiftDate(date, windowDays);
+  const keys = new Set<string>();
+  all.forEach((o) => {
+    if (o.end_date >= date && (occasionActiveOn(o, date) || o.start_date <= limit)) keys.add(o.key);
+  });
+  return keys;
+}
+
+const CELEBRATION_TAG_RE = /慶祝約會|約會|情人節|夜景|餐酒館|微醺|浪漫|甜點|下午茶|吃鍋|火鍋/;
+const CELEBRATION_TITLE_RE = /約會|浪漫|夜景|紀念日|慶祝|餐酒|微醺|夕陽|情人/;
+
+/** 適合生日、紀念日或儀式感約會的路線（篩選列「🥂 慶祝約會」與紀念日卡片共用） */
+export function isCelebrationGuide(guide: Guide): boolean {
+  if (guide.occasions.includes('valentine') || guide.occasions.includes('qixi') || guide.occasions.includes('xmas')) return true;
+  if (guide.tags.some((t) => CELEBRATION_TAG_RE.test(t))) return true;
+  return CELEBRATION_TITLE_RE.test(guide.title);
+}
+
+const WARM_GUIDE_RE = /溫泉|泡湯|湯屋|火鍋|鍋物|麻油雞|羊肉爐|薑母鴨|吃鍋/;
+const isWarmGuide = (g: Guide) => g.occasions.includes('hotspring') || WARM_GUIDE_RE.test(`${g.title} ${g.summary ?? ''} ${g.tags.join(' ')}`);
 
 /** 這週末：週六（含）以前看週六、週日；今天週日只看今天 */
 export function weekendDays(today: string): string[] {
@@ -182,9 +206,12 @@ export interface OccasionCardOptions {
   /** 搜尋後的懶人包（不套篩選列） */
   guides: Guide[];
   places: PlaceEntry[];
+  /** 兩人存的生日與紀念日（dating_map_settings.feast_dates） */
+  feastSaved?: SavedFeastDate[];
   today?: string;
   onPick: (guideId: number) => void;
   onFilter: (occasionKey: string) => void;
+  onFilterCelebration?: () => void;
   rerender: () => void;
 }
 
@@ -196,8 +223,12 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
   const active = activeOccasions(opts.occasions, today);
   const state = weekendWeather(today, opts.rerender);
   const rainy = state.status === 'ok' && state.days.some(isRainy);
+  const cold = state.status === 'ok' && state.days.some((d) => isCold(d));
+  const savedUpcoming = (opts.feastSaved?.length ? feastDates([], opts.feastSaved, today) : []).filter(
+    (d) => d.source === 'saved' && d.daysLeft >= 0 && d.daysLeft <= 14
+  );
 
-  if (!active.length && state.status !== 'ok') {
+  if (!active.length && !savedUpcoming.length && state.status !== 'ok') {
     mount.hidden = true;
     mount.innerHTML = '';
     return;
@@ -206,6 +237,27 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
   const placeById = new Map(opts.places.map((p) => [p.id, p]));
   const indoor = new Map(opts.guides.map((g) => [g.id, isIndoorMajority(g, placeById)]));
   const listed = new Set<number>();
+
+  // 生日／紀念日（14 天內）：主動端出「慶祝約會」懶人包
+  let celebrationBlock = '';
+  if (savedUpcoming.length) {
+    const celebPool = opts.guides.filter((g) => !g.trip_key && isCelebrationGuide(g));
+    const ordered = rainy ? [...celebPool].sort((a, b) => Number(indoor.get(b.id)) - Number(indoor.get(a.id))) : celebPool;
+    const shown = ordered.slice(0, PER_OCCASION);
+    shown.forEach((g) => listed.add(g.id));
+    if (shown.length) {
+      const next = savedUpcoming[0];
+      const when = next.daysLeft === 0 ? '就是今天' : `還有 ${next.daysLeft} 天（${shortDate(next.date)}）`;
+      celebrationBlock = `<div class="adv-occ-item">
+          <div class="adv-occ-item__head"><span class="adv-occ-badge">🎂 ${escapeHtml(next.label)}</span><span class="adv-occ-sep" aria-hidden="true">・</span><span class="adv-occ-when">${when}</span></div>
+          <div class="adv-occ-guides">${shown.map((g) => guideChip(g, Boolean(indoor.get(g.id)))).join('')}${
+            celebPool.length > PER_OCCASION && opts.onFilterCelebration
+              ? `<button type="button" class="adv-occ-more" data-occ-celebration>看全部 ${celebPool.length} 條慶祝約會</button>`
+              : ''
+          }</div>
+        </div>`;
+    }
+  }
 
   const occasionBlocks = active
     .map((o) => {
@@ -243,11 +295,27 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
     }
   }
 
+  let coldBlock = '';
+  if (cold && !rainy) {
+    const pool = opts.guides.filter(
+      (g) => !listed.has(g.id) && !g.trip_key && (g.duration === 'half' || g.duration === 'day') && isWarmGuide(g)
+    );
+    const picks = pool.slice(0, RAIN_PICKS);
+    if (picks.length) {
+      coldBlock = `<div class="adv-occ-item">
+          <div class="adv-occ-item__head"><span class="adv-occ-badge">🧣 天冷暖身去</span><span class="adv-occ-sep" aria-hidden="true">・</span><span class="adv-occ-when">這週末低溫 ≤ 15°C</span></div>
+          <div class="adv-occ-guides">${picks.map((g) => guideChip(g, Boolean(indoor.get(g.id)))).join('')}</div>
+        </div>`;
+    }
+  }
+
   mount.hidden = false;
   mount.innerHTML = `<section class="adv-occ" aria-label="節慶與週末天氣">
       ${weatherHTML(state)}
+      ${celebrationBlock}
       ${occasionBlocks}
       ${rainBlock}
+      ${coldBlock}
     </section>`;
 
   mount.querySelectorAll<HTMLButtonElement>('[data-occ-guide]').forEach((btn) => {
@@ -256,4 +324,5 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
   mount.querySelectorAll<HTMLButtonElement>('[data-occ-filter]').forEach((btn) => {
     btn.addEventListener('click', () => opts.onFilter(btn.dataset.occFilter || ''));
   });
+  mount.querySelector<HTMLButtonElement>('[data-occ-celebration]')?.addEventListener('click', () => opts.onFilterCelebration?.());
 }

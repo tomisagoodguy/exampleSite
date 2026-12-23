@@ -53,6 +53,7 @@ order by start_date;
 - 這週末剛好有的限期活動（市集、展覽）可以取代其中一個，但日期要在主辦或場館官網核對過，只有媒體寫的不用。可查 https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=6 、https://www.huashan1914.com/exhibition 、https://www.songshanculturalpark.org/exhibition 、https://newtaipei.travel/zh-tw 。使用者已排除、不要用：北美館、富邦美術館、新竹縣、苗栗、桃園的觀光或館方網站，La Vie、墨刻、ACCUPASS。
 - 挑好之後一定要照第 3 節逐站查證，查完才能進第 5 節推播。
 - 連假前一週，另外加列一個 50 公里以上的選項。
+- **外縣市多日節慶搶票提醒（前 45–60 天）**：另外查 `select key, label, emoji, start_date from dating_map_occasions where start_date between (date 'T' + 40) and (date 'T' + 65) and key in ('bluetears','penghufireworks','balloon','daylily','wisteria','mazu','cny','lantern') order by start_date;`。若查到這類需要提前搶機票／火車票／住宿的外縣市大型節慶或花季，在 LINE 與信的結尾補一行提醒（例如「🧳 提前搶票提醒：距離 💧 藍眼淚季還有約 N 天，想規劃外縣市／離島多日行程可先開網頁長假規劃器訂票」），這行不算進 3 個推薦上限，也不用逐站查證。
 - 口味摘要（每次都讀）：在 repo 根目錄執行（只讀資料庫，密碼取自環境變數、不會印出）： `mkdir -p /tmp/trip && npx -y tsx scripts/taste-brief.ts > /tmp/trip/taste.json` 結束碼不是 0，或 /tmp/trip/taste.json 不是合法 JSON ＝摘要沒讀到。
   `place` 是地點分類、`scene` 是山海城鎮的分數（weight −1 到 1，越高越喜歡，來自週一回饋、換掉的路線、按讚、去過、二選一）；`avoid.places` 是兩人按過 👎 的地點，有這些站的懶人包不推。天氣、距離和節慶規則都允許時，**3 個推薦最多 2 個照口味挑**（各站分類與 scenes 平均 weight 較高的），**至少 1 個不在分數最高的兩個分類裡**（優先 `explore.place`），讓他們試新的（使用者 2026-12-18 決定）。口味只在條件相近時決定先後，不可以因此違反上面的規則。
   摘要沒讀到：改用 `select key, kind, raw, weight from dating_map_taste order by weight desc;`，再失敗就不看口味。記下實際影響選擇的 key 和 weight、探索的是哪條，第 6 節要寫進信裡。

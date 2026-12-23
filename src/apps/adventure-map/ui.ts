@@ -23,14 +23,15 @@ import {
 } from './data';
 import {
   IDENTITIES, Identity, Guide, GuideStop, GuideInput, GuideStopInput, Season, Scene, GuideDuration,
-  Achievement, AchievementInput, Trip, TripInput, Occasion, PlaceStory, GuideStory, StorySource,
+  Achievement, AchievementInput, Trip, TripInput, Occasion, PlaceStory, GuideStory, StorySource, EventEntry,
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
 import { photoStripHTML } from './photos';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
-import { isIndoorMajority } from './occasions';
+import { isCelebrationGuide, isIndoorMajority, todayTaipei } from './occasions';
+import { distanceKm, shiftDate } from '../../../supabase/functions/line-webhook/ranking';
 import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import { mealLines, type MealStop } from '../../../supabase/functions/line-webhook/mealstop';
 import { guideStopHonest } from '../../../supabase/functions/line-webhook/honest';
@@ -1012,6 +1013,41 @@ function guideTasteBadge(guide: Guide): string {
     .join('');
 }
 
+function nearbyEventsHTML(guide: Guide, placeById: Map<number, PlaceEntry>): string {
+  if (!guideEventsList.length) return '';
+  const stops = guide.stops
+    .map((s) => (s.place_id != null ? placeById.get(s.place_id) : undefined))
+    .filter((p): p is PlaceEntry & { lat: number; lng: number } => Boolean(p && hasCoords(p)));
+  if (!stops.length) return '';
+  const today = todayTaipei();
+  const weekEnd = shiftDate(today, 7);
+  const hits: { ev: EventEntry; km: number }[] = [];
+  for (const ev of guideEventsList) {
+    if (ev.lat == null || ev.lng == null) continue;
+    if (ev.end_date < today || ev.start_date > weekEnd) continue;
+    let best = Infinity;
+    for (const s of stops) {
+      const d = distanceKm({ lat: s.lat, lng: s.lng }, { lat: ev.lat, lng: ev.lng });
+      if (d < best) best = d;
+    }
+    if (best <= 1.0) hits.push({ ev, km: best });
+  }
+  if (!hits.length) return '';
+  hits.sort((a, b) => a.km - b.km);
+  const items = hits
+    .slice(0, 3)
+    .map(({ ev, km }) => {
+      const dist = km < 0.1 ? '就在旁邊' : `約 ${Math.round(km * 1000)}m`;
+      const range = `${ev.start_date.slice(5).replace('-', '/')}–${ev.end_date.slice(5).replace('-', '/')}`;
+      const title = ev.url
+        ? `<a href="${esc(ev.url)}" target="_blank" rel="noopener">${esc(ev.title)}</a>`
+        : esc(ev.title);
+      return `<li class="adv-guide-nearby-item">${title}<span class="adv-guide-nearby-meta">${dist}・${range}${ev.venue ? `・${esc(ev.venue)}` : ''}</span></li>`;
+    })
+    .join('');
+  return `<div class="adv-guide-nearby-events"><div class="adv-guide-nearby-head">🎪 順路彩蛋（這週附近 1 公里內活動）</div><ul>${items}</ul></div>`;
+}
+
 function guideDetailHTML(guide: Guide, placeById: Map<number, PlaceEntry>): string {
   const routeUrl = guideRouteUrl(guide, placeById);
   return `
@@ -1020,6 +1056,7 @@ function guideDetailHTML(guide: Guide, placeById: Map<number, PlaceEntry>): stri
         <div class="adv-guide-timeline">
           ${guide.stops.map((s, i) => guideStopHTML(s, s.place_id != null ? placeById.get(s.place_id) : undefined, i, storyForStop(guide, i))).join('')}
         </div>
+        ${nearbyEventsHTML(guide, placeById)}
         <div class="adv-card-actions">
           ${speechSupported ? `<button class="adv-card-btn" data-guide-action="speak" data-guide-id="${guide.id}">🔊 聽導覽</button>` : ''}
           <button class="adv-card-btn" data-guide-action="poster" data-guide-id="${guide.id}">🎨 海報</button>
@@ -1171,9 +1208,11 @@ export interface GuideFilter {
   rain: 'all' | 'indoor';
   /** 'walk' = 全程步行可達的散步路線；'afterwork' = 半日＋北北基捷運可達的下班散步路線 */
   walk: 'all' | 'walk' | 'afterwork';
+  /** 'yes' = 適合生日、紀念日或儀式感約會的路線 */
+  celebration: 'all' | 'yes';
 }
 
-export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all', walk: 'all' };
+export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all', walk: 'all', celebration: 'all' };
 
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
@@ -1181,9 +1220,22 @@ let guidePlaceById = new Map<number, PlaceEntry>();
 type OccasionKind = Pick<Occasion, 'key' | 'label' | 'emoji' | 'kind'>;
 /** 節慶標籤資料（每個 key 一筆），由 index.ts 讀到節慶表後傳入；讀不到就是空陣列，節慶篩選與表單勾選都不出現 */
 let occasionKindList: OccasionKind[] = [];
+/** 近期 45 天內的節慶 key（直接露在篩選列第一排，其餘收進「更多節慶」） */
+let activeOccasionKeySet = new Set<string>();
+let guideOccasionsExpanded = false;
+/** 尚未結束的活動（用來在懶人包詳情顯示 1 公里內「順路彩蛋」） */
+let guideEventsList: EventEntry[] = [];
 
 export function setOccasionKinds(list: OccasionKind[]): void {
   occasionKindList = list;
+}
+
+export function setActiveOccasionKeys(keys: Set<string>): void {
+  activeOccasionKeySet = keys;
+}
+
+export function setGuideEvents(events: EventEntry[]): void {
+  guideEventsList = events;
 }
 
 function occasionTagText(key: string): string {
@@ -1200,6 +1252,7 @@ function matchOwn(guide: Guide, f: GuideFilter): boolean {
   if (f.rain === 'indoor' && !isIndoorMajority(guide, guidePlaceById)) return false;
   if (f.walk === 'walk' && !isWalkGuide(guide, guidePlaceById)) return false;
   if (f.walk === 'afterwork' && !isAfterWorkWalkGuide(guide, guidePlaceById)) return false;
+  if (f.celebration === 'yes' && !isCelebrationGuide(guide)) return false;
   return true;
 }
 
@@ -1376,9 +1429,27 @@ function renderGuideFilterBar(
   };
   const sep = '<span class="adv-guide-filter-sep" aria-hidden="true"></span>';
   const noneActive =
-    current.season === 'all' && current.scene === 'all' && current.duration === 'all' && current.occasion === 'all' && current.rain === 'all' && current.walk === 'all';
-  // 只列至少一條路線有標的節慶
+    current.season === 'all' &&
+    current.scene === 'all' &&
+    current.duration === 'all' &&
+    current.occasion === 'all' &&
+    current.rain === 'all' &&
+    current.walk === 'all' &&
+    current.celebration === 'all';
+  // 只列至少一條路線有標的節慶；預設只露出近期 45 天內（或目前選中）的節慶，其餘收進「更多節慶」避免手機橫列爆長
   const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
+  const primaryOccasions = activeOccasionKeySet.size
+    ? usedOccasions.filter((o) => activeOccasionKeySet.has(o.key) || current.occasion === o.key)
+    : usedOccasions;
+  const extraOccasions = activeOccasionKeySet.size
+    ? usedOccasions.filter((o) => !activeOccasionKeySet.has(o.key) && current.occasion !== o.key)
+    : [];
+  const visibleOccasions = guideOccasionsExpanded ? [...primaryOccasions, ...extraOccasions] : primaryOccasions;
+  const occasionToggleBtn = extraOccasions.length
+    ? `<button class="adv-guide-season ${guideOccasionsExpanded ? 'is-active' : ''}" data-occ-more aria-expanded="${guideOccasionsExpanded}">${
+        guideOccasionsExpanded ? '收起其他節慶' : `🗓️ 更多節慶<span class="adv-guide-season-count">${extraOccasions.length}</span>`
+      }</button>`
+    : '';
 
   bar.innerHTML = [
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
@@ -1387,6 +1458,7 @@ function renderGuideFilterBar(
     chip('rain', 'indoor', '☔ 雨天也能走'),
     chip('walk', 'walk', '🚶 散步路線', '非多日行程，各站相鄰步行 1.5 公里內、總步距 5 公里內'),
     chip('walk', 'afterwork', '🌆 下班散步', '半日散步路線，且各站都在北北基捷運可達範圍'),
+    chip('celebration', 'yes', '🥂 慶祝約會', '適合生日、紀念日、夜景、甜點或儀式感約會的路線'),
     ...(guideRanks
       ? [`<button class="adv-guide-season ${guideSortMode === 'taste' ? 'is-active' : ''}" data-guide-sort aria-pressed="${guideSortMode === 'taste'}" title="跟 LINE「去哪玩」同一套排序（想做清單、節慶、兩人口味、省錢月、去過、距離）；關掉就是新加入的排最前面">💞 適合我們</button>`]
       : []),
@@ -1401,10 +1473,16 @@ function renderGuideFilterBar(
     ...(Object.entries(SCENE_LABEL) as [Scene, string][]).map(([v, l]) => chip('scene', v, l)),
     sep,
     ...(Object.entries(DURATION_LABEL) as [GuideDuration, string][]).map(([v, l]) => chip('duration', v, l)),
-    ...(usedOccasions.length ? [sep, ...usedOccasions.map((o) => chip('occasion', o.key, `${o.emoji} ${esc(o.label)}`))] : []),
+    ...(usedOccasions.length
+      ? [sep, ...visibleOccasions.map((o) => chip('occasion', o.key, `${o.emoji} ${esc(o.label)}`)), ...(occasionToggleBtn ? [occasionToggleBtn] : [])]
+      : []),
   ].join('');
 
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
+  bar.querySelector('[data-occ-more]')?.addEventListener('click', () => {
+    guideOccasionsExpanded = !guideOccasionsExpanded;
+    onChange(current);
+  });
   bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
     guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
     onChange(current);

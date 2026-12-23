@@ -4,7 +4,7 @@ import { fetchGuideStories, type GuideStories } from './stories.ts';
 import { HoursLookup } from './hours.ts';
 import { MEAL_LOOKUPS, fetchMealStops } from './mealdb.ts';
 import type { MealStop } from './mealstop.ts';
-import { AQI_BAD, AQI_POOR, isWet, isWindy } from './weather-rules.ts';
+import { AQI_BAD, AQI_POOR, COLD_TEMP, HOT_TEMP, isCold, isHot, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideDay } from './tripplan-core.ts';
@@ -430,8 +430,26 @@ export function sampleCandidates(
   return { sample, notice };
 }
 
-/** 下雨、風大、空品門檻在 weather-rules.ts，網頁週末天氣與雨天備案用同一份 */
-export { AQI_BAD, AQI_POOR, isWet, isWindy };
+/** 下雨、風大、空品、低溫、高溫門檻在 weather-rules.ts，網頁週末天氣與雨天備案用同一份 */
+export { AQI_BAD, AQI_POOR, COLD_TEMP, HOT_TEMP, isCold, isHot, isWet, isWindy };
+
+const WARM_GUIDE_RE = /溫泉|泡湯|湯屋|火鍋|鍋物|麻油雞|羊肉爐|薑母鴨|湯圓/;
+const COOL_GUIDE_RE = /瀑布|森林|溪|冷泉|夜景|黃昏|夕陽|夜市|夜間|美術館|博物館/;
+
+/** 氣溫微調：寒流加權溫泉／鍋物／室內，酷暑加權室內／森林瀑布／夜間並降權正午曝曬 */
+export function tempNudge(c: Candidate, w: DayWeather): number {
+  const text = `${c.guide.title ?? ''} ${c.guide.summary ?? ''}`;
+  let delta = 0;
+  if (isCold(w)) {
+    if (c.occasions.includes('hotspring') || WARM_GUIDE_RE.test(text)) delta += 0.55;
+    else if (c.indoorShare >= 0.5) delta += 0.25;
+  }
+  if (isHot(w)) {
+    if (c.indoorShare >= 0.5 || COOL_GUIDE_RE.test(text)) delta += 0.3;
+    else delta -= 0.3;
+  }
+  return delta;
+}
 
 /** 分數越高越適合；不適合回 null。門檻跟每週排程相同 */
 export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | null {
@@ -440,7 +458,7 @@ export function score(c: Candidate, w: DayWeather, kind: SuggestKind): number | 
   if (mostlyOutdoor && (isWet(w) || isWindy(w) || air > AQI_BAD)) return null;
   const base = isWet(w) ? 1 : w.rainChance >= 30 ? 2 : 3;
   const airPenalty = air > AQI_POOR ? 1 - c.indoorShare : 0;
-  return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200 - airPenalty;
+  return base + (kind === 'in' ? c.indoorShare : 0) - w.rainChance / 200 - airPenalty + tempNudge(c, w);
 }
 
 /** 依適合程度排好的「哪條＋哪天」。forecasts[i] 是 sample[i] 各天的天氣；整個查不到傳 null，只給室內為主的。ctx 有天氣情境喜好時微調適合分數 */

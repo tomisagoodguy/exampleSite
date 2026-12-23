@@ -6629,3 +6629,36 @@ body.adv-offline-open {
   flex: 0 0 auto;
   padding: 8px 16px;
 }
+
+/* 懶人包詳情內的順路活動彩蛋（1 公里內這週活動） */
+.adv-guide-nearby-events {
+  margin: 0.75rem 0 0.5rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  background: rgba(255, 250, 240, 0.72);
+  border: 1px solid rgba(217, 119, 6, 0.22);
+  font-size: 0.86rem;
+}
+.adv-guide-nearby-head {
+  font-weight: 600;
+  color: #92400e;
+  margin-bottom: 0.35rem;
+}
+.adv-guide-nearby-events ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.adv-guide-nearby-item a {
+  color: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.adv-guide-nearby-meta {
+  margin-left: 0.4rem;
+  font-size: 0.78rem;
+  color: #64748b;
+}

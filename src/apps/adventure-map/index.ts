@@ -23,6 +23,8 @@ import {
   GuideFilter,
   GUIDE_FILTER_ALL,
   setOccasionKinds,
+  setActiveOccasionKeys,
+  setGuideEvents,
   setGuideSaved,
   setGuideTaste,
   setStories,
@@ -66,7 +68,7 @@ import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
-import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { renderOccasionCard, occasionKinds, todayTaipei, upcomingOccasionKeys } from './occasions';
 import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, feastReactReply, parseSavedDates, reactionsFor, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
@@ -1090,6 +1092,8 @@ class DatingMapApp {
       setIslandExtras(this.islandExtras());
       this.syncGuideTaste();
       setOccasionKinds(occasionKinds(this.occasions));
+      setActiveOccasionKeys(upcomingOccasionKeys(this.occasions, todayTaipei()));
+      setGuideEvents(this.events);
       renderGuides(
         this.filterGuides(),
         this.allPlaces,
@@ -1893,6 +1897,7 @@ class DatingMapApp {
       occasions: this.occasions,
       guides: this.filterGuides(),
       places: this.allPlaces,
+      feastSaved: this.feastSaved,
       onPick: (id) => {
         this.currentGuideFilter = GUIDE_FILTER_ALL;
         clearGuideMapFilter();
@@ -1901,6 +1906,12 @@ class DatingMapApp {
       },
       onFilter: (key) => {
         this.currentGuideFilter = { ...GUIDE_FILTER_ALL, occasion: key };
+        clearGuideMapFilter();
+        this.renderAll();
+        document.getElementById('adv-guide-seasons')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      },
+      onFilterCelebration: () => {
+        this.currentGuideFilter = { ...GUIDE_FILTER_ALL, celebration: 'yes' };
         clearGuideMapFilter();
         this.renderAll();
         document.getElementById('adv-guide-seasons')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
