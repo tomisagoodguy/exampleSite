@@ -27,6 +27,24 @@ export interface TasteCardOptions {
   name: string;
 }
 
+const PANEL_KEY = 'adv_panel_open_taste';
+
+function isPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function savePanelOpen(open: boolean): void {
+  try {
+    localStorage.setItem(PANEL_KEY, open ? '1' : '0');
+  } catch {
+    // 無痕或儲存空間受限時忽略
+  }
+}
+
 /** 畫在 mount 裡；rows 為空（還沒有任何線索）時顯示邀請玩二選一 */
 export function renderTasteCard(mount: HTMLElement, rows: TastePersonRow[], opts: TasteCardOptions): void {
   const s = summarize(rows as LineTasteRow[]);
@@ -63,14 +81,19 @@ export function renderTasteCard(mount: HTMLElement, rows: TastePersonRow[], opts
     : '';
 
   mount.hidden = false;
-  mount.innerHTML = `<section class="adv-taste" aria-label="${name}偏好偵探">
-      <div class="adv-taste-head">
+  mount.innerHTML = `<details class="adv-taste adv-panel" aria-label="${name}偏好偵探"${isPanelOpen() ? ' open' : ''}>
+      <summary class="adv-panel__summary adv-taste-head">
         <span class="adv-taste-title">🕵️ ${name}偏好偵探</span>
         <span class="adv-taste-conf" title="可信度：線索越多越準">${stars}</span>
+      </summary>
+      <div class="adv-panel__body adv-taste__body">
+        <p class="adv-taste-meta">線索 ${events} 條${srcText ? `（${escapeHtml(srcText)}）` : ''}・越近期的越算數</p>
+        ${body}
+        ${lines.length ? `<p class="adv-taste-lines">${lines.join('<br>')}</p>` : ''}
+        ${hint}
       </div>
-      <p class="adv-taste-meta">線索 ${events} 條${srcText ? `（${escapeHtml(srcText)}）` : ''}・越近期的越算數</p>
-      ${body}
-      ${lines.length ? `<p class="adv-taste-lines">${lines.join('<br>')}</p>` : ''}
-      ${hint}
-    </section>`;
+    </details>`;
+
+  const details = mount.querySelector<HTMLDetailsElement>('details.adv-panel');
+  details?.addEventListener('toggle', () => savePanelOpen(details.open));
 }

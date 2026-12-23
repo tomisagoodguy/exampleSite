@@ -53,6 +53,24 @@ function historyHTML(items: FeedbackHistoryItem[]): string {
     .join('')}</ul>`;
 }
 
+const PANEL_KEY = 'adv_panel_open_feedback';
+
+function isPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function savePanelOpen(open: boolean): void {
+  try {
+    localStorage.setItem(PANEL_KEY, open ? '1' : '0');
+  } catch {
+    // 無痕或儲存空間受限時忽略
+  }
+}
+
 export function renderFeedbackCard(mount: HTMLElement, view: FeedbackView, answer: AnswerFeedback): void {
   if (!view.pending.length && !view.history.length && !view.needIdentity) {
     mount.hidden = true;
@@ -61,17 +79,28 @@ export function renderFeedbackCard(mount: HTMLElement, view: FeedbackView, answe
   }
   mount.hidden = false;
   const head = view.pending.length ? '📝 週末去了嗎？' : '📝 出遊回饋';
+  const summaryRight = view.pending.length
+    ? `<span class="adv-panel__badge">待答 ${view.pending.length}</span>`
+    : `<span class="adv-feedback__sub">跟 LINE 週一問的同一份</span>`;
   mount.innerHTML = `
-    <section class="adv-feedback" aria-label="出遊回饋">
-      <div class="adv-feedback__head">${head}<span class="adv-feedback__sub">跟 LINE 週一問的同一份</span></div>
-      ${view.needIdentity ? '<p class="adv-feedback__empty">先點右上角「設定身份」，就能在這裡回答週末那條喜不喜歡。</p>' : ''}
-      ${view.pending.length ? `<ul class="adv-feedback__list">${view.pending.map(pendingHTML).join('')}</ul>` : ''}
-      ${view.history.length || view.pending.length ? `
-      <details class="adv-feedback__more" ${view.pending.length ? '' : 'open'}>
-        <summary>最近的回饋（${view.history.length}）</summary>
-        ${historyHTML(view.history)}
-      </details>` : ''}
-    </section>`;
+    <details class="adv-feedback adv-panel" aria-label="出遊回饋"${isPanelOpen() ? ' open' : ''}>
+      <summary class="adv-panel__summary adv-feedback__head">
+        <span class="adv-panel__title">${head}</span>
+        ${summaryRight}
+      </summary>
+      <div class="adv-panel__body adv-feedback__body">
+        ${view.needIdentity ? '<p class="adv-feedback__empty">先點右上角「設定身份」，就能在這裡回答週末那條喜不喜歡。</p>' : ''}
+        ${view.pending.length ? `<ul class="adv-feedback__list">${view.pending.map(pendingHTML).join('')}</ul>` : ''}
+        ${view.history.length || view.pending.length ? `
+        <details class="adv-feedback__more" ${view.pending.length ? '' : 'open'}>
+          <summary>最近的回饋（${view.history.length}）</summary>
+          ${historyHTML(view.history)}
+        </details>` : ''}
+      </div>
+    </details>`;
+
+  const details = mount.querySelector<HTMLDetailsElement>('details.adv-panel');
+  details?.addEventListener('toggle', () => savePanelOpen(details.open));
 
   mount.querySelectorAll<HTMLButtonElement>('[data-fb-log]').forEach((btn) => {
     btn.addEventListener('click', async () => {

@@ -5205,30 +5205,100 @@ button.adv-ach-place small {
   font-weight: 400;
 }
 
+/* 懶人包分頁頂部可收合卡片（寶寶偏好偵探、出遊回饋、小幫手）共用外框 */
+.adv-panel {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+
+.adv-panel__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.adv-panel__summary::-webkit-details-marker {
+  display: none;
+}
+
+.adv-panel__summary::before {
+  content: '▸';
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  color: var(--adv-ink);
+  transition: transform 0.15s ease;
+}
+
+.adv-panel[open] > .adv-panel__summary::before {
+  transform: rotate(90deg);
+}
+
+.adv-panel__summary:hover {
+  background: var(--adv-paper);
+}
+
+.adv-panel__summary:focus-visible {
+  outline: 3px solid var(--adv-ink);
+  outline-offset: -3px;
+}
+
+.adv-panel__title {
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-panel__badge {
+  flex-shrink: 0;
+  padding: 1px 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.adv-panel__body {
+  display: grid;
+  padding: 10px 14px 12px;
+  border-top: 2px dashed var(--adv-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adv-panel__summary::before {
+    transition: none;
+  }
+}
+
 /* 懶人包分頁頂部的「🕵️ 寶寶偏好偵探」卡（taste.ts renderTasteCard，動態載入） */
 .adv-taste-mount[hidden] {
   display: none;
 }
 
 .adv-taste {
-  display: grid;
-  gap: 6px;
-  margin: 0 2px 12px;
-  padding: 12px 14px;
+  margin: 0 2px 10px;
   border: 3px solid var(--adv-ink);
   border-radius: var(--adv-r);
   background: var(--adv-card);
   box-shadow: 4px 4px 0 var(--adv-drop);
 }
 
+.adv-taste__body {
+  gap: 6px;
+}
+
 .adv-taste-head {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
 }
 
 .adv-taste-title {
+  flex: 1;
+  min-width: 0;
   font-family: var(--adv-font);
   font-size: 1rem;
   color: var(--adv-ink);
@@ -5732,15 +5802,16 @@ button.adv-ach-place small {
 }
 
 .adv-feedback {
-  display: grid;
-  gap: 10px;
-  margin: 0 2px 12px;
-  padding: 12px 14px;
+  margin: 0 2px 10px;
   border: 3px solid var(--adv-ink);
   border-radius: var(--adv-r);
   background: var(--adv-card);
   box-shadow: 4px 4px 0 var(--adv-drop);
   color: var(--adv-ink);
+}
+
+.adv-feedback__body {
+  gap: 10px;
 }
 
 .adv-feedback__head {
@@ -5749,7 +5820,7 @@ button.adv-ach-place small {
 }
 
 .adv-feedback__sub {
-  margin-left: 8px;
+  flex-shrink: 0;
   font-size: 0.8rem;
   opacity: 0.7;
 }
@@ -5861,14 +5932,15 @@ button.adv-ach-place small {
 }
 
 .adv-helper {
-  display: grid;
-  gap: 8px;
-  margin: 0 2px 12px;
-  padding: 12px 14px;
+  margin: 0 2px 10px;
   border: 3px solid var(--adv-ink);
   border-radius: var(--adv-r);
   background: var(--adv-card);
   box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-helper__body {
+  gap: 8px;
 }
 
 .adv-helper__head {
@@ -5878,7 +5950,7 @@ button.adv-ach-place small {
 }
 
 .adv-helper__sub {
-  margin-left: 8px;
+  flex-shrink: 0;
   font-size: 0.8rem;
   opacity: 0.7;
 }

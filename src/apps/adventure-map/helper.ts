@@ -38,32 +38,59 @@ function currentPosition(): Promise<{ lat: number; lng: number } | null> {
   });
 }
 
+const PANEL_KEY = 'adv_panel_open_helper';
+
+function isPanelOpen(): boolean {
+  try {
+    return localStorage.getItem(PANEL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function savePanelOpen(open: boolean): void {
+  try {
+    localStorage.setItem(PANEL_KEY, open ? '1' : '0');
+  } catch {
+    // 無痕或儲存空間受限時忽略
+  }
+}
+
 export function renderHelperCard(mount: HTMLElement, ask: AskHelper, askLine: AskLine): void {
   if (mount.dataset.ready === '1') return;
   mount.dataset.ready = '1';
   mount.hidden = false;
   mount.innerHTML = `
-    <div class="adv-helper">
-      <div class="adv-helper__head">🤖 小幫手<span class="adv-helper__sub">跟 LINE 同一套</span></div>
-      ${GROUPS.map(
-        (g) => `<div class="adv-helper__group">
-        <div class="adv-helper__title">${esc(g.title)}</div>
-        <div class="adv-helper__btns">${g.items
-          .map((i) => `<button type="button" class="adv-guide-season${i.fill ? ' adv-helper__fill' : ''}" data-item="${ITEMS.indexOf(i)}" title="${esc(i.hint)}">${esc(i.label)}</button>`)
-          .join('')}</div>
-      </div>`
-      ).join('')}
-      <form class="adv-helper__recall" data-helper-recall>
-        <input type="text" class="adv-helper__input" maxlength="30" placeholder="🔎 回憶：輸入去過的地點" aria-label="回憶：輸入去過的地點" />
-        <button type="submit" class="adv-guide-season">那天做了什麼</button>
-      </form>
-      <div class="adv-helper__guide" data-helper-guide hidden></div>
-      <form class="adv-helper__recall" data-helper-ask>
-        <input type="text" class="adv-helper__input" maxlength="120" placeholder="💬 跟在 LINE 打字一樣，例如「抽 拉麵 咖哩」" aria-label="跟 LINE 小幫手說" />
-        <button type="submit" class="adv-guide-season">問</button>
-      </form>
-      <div class="adv-helper__out" aria-live="polite" hidden></div>
-    </div>`;
+    <details class="adv-helper adv-panel" aria-label="小幫手"${isPanelOpen() ? ' open' : ''}>
+      <summary class="adv-panel__summary adv-helper__head">
+        <span class="adv-panel__title">🤖 小幫手</span>
+        <span class="adv-helper__sub">跟 LINE 同一套</span>
+      </summary>
+      <div class="adv-panel__body adv-helper__body">
+        ${GROUPS.map(
+          (g) => `<div class="adv-helper__group">
+          <div class="adv-helper__title">${esc(g.title)}</div>
+          <div class="adv-helper__btns">${g.items
+            .map((i) => `<button type="button" class="adv-guide-season${i.fill ? ' adv-helper__fill' : ''}" data-item="${ITEMS.indexOf(i)}" title="${esc(i.hint)}">${esc(i.label)}</button>`)
+            .join('')}</div>
+        </div>`
+        ).join('')}
+        <form class="adv-helper__recall" data-helper-recall>
+          <input type="text" class="adv-helper__input" maxlength="30" placeholder="🔎 回憶：輸入去過的地點" aria-label="回憶：輸入去過的地點" />
+          <button type="submit" class="adv-guide-season">那天做了什麼</button>
+        </form>
+        <div class="adv-helper__guide" data-helper-guide hidden></div>
+        <form class="adv-helper__recall" data-helper-ask>
+          <input type="text" class="adv-helper__input" maxlength="120" placeholder="💬 跟在 LINE 打字一樣，例如「抽 拉麵 咖哩」" aria-label="跟 LINE 小幫手說" />
+          <button type="submit" class="adv-guide-season">問</button>
+        </form>
+        <div class="adv-helper__out" aria-live="polite" hidden></div>
+      </div>
+    </details>`;
+
+  const details = mount.querySelector<HTMLDetailsElement>('details.adv-panel');
+  details?.addEventListener('toggle', () => savePanelOpen(details.open));
+
   const out = mount.querySelector<HTMLElement>('.adv-helper__out')!;
   let busy = false;
 
