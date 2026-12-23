@@ -27,14 +27,21 @@
 - **收一條寫一條**：一條懶人包核對完就馬上寫入，並在同一個時間點把這篇寫進來源記憶（4.9 的 SQL，一次一列也可以）。不要等全部做完才寫，中途停掉也不會白做。
 
 ## 0. 節慶
-查這 21 天內開始或正在進行的節慶：
+查這 45 天內開始或正在進行的節慶：
 ```sql
 select key, label, emoji, kind, start_date, end_date, lead_days
 from dating_map_occasions
-where start_date <= (date 'T' + 21) and end_date >= date 'T'
+where start_date <= (date 'T' + 45) and end_date >= date 'T'
 order by start_date;
 ```
-這些叫「近期節慶」。同時查已經標了這些 key 的懶人包：`select id, title, occasions from dating_map_guides where occasions && array['key1','key2']`。
+這些叫「近期節慶」。同時查各節慶目前已標了幾條懶人包：
+```sql
+select o.key, o.label, count(g.id) as guide_count
+from (select distinct key, label from dating_map_occasions) o
+left join dating_map_guides g on o.key = any(g.occasions)
+group by 1, 2
+order by 3, 1;
+```
 
 ## 0b. 口味摘要（每次都做）
 在 repo 根目錄執行（只讀資料庫，密碼取自環境變數、不會印出）：
@@ -114,9 +121,10 @@ GitHub Actions 每週四傍晚會抓幾個固定整理台北活動的帳號（�
   - `tags` 第二個固定寫「🤖跨站合排」（不再重複加「🤖順序自動排」）；`summary` 最後一句固定寫「🤖 綜合兩篇資料排順。」。
 - **來源記憶（4.9）**：兩篇文章的網址各自寫一列 `accepted`，`guide_id` 都填同一條懶人包的 id（兩篇都算進讀的篇數，各自計算收錄率並避免日後重複抓）。
 
-### 節慶路線（第 0 節有近期節慶時一定要做）
-- 每個近期節慶，如果標了它的懶人包少於 2 條，就至少試 1 篇該節慶的路線文章。搜尋例如「台北 聖誕 散步 路線 2026」「跨年 煙火 一日遊 台北」「元宵 燈會 一日遊 新北」「陽明山 賞櫻 路線」，路線要在今年的節慶期間成立（燈飾、市集、燈會的日期要在主辦官網核對到）。
-- 寫入的節慶懶人包，INSERT 時把 occasions 填上該節慶的 key（例如 array['xmas']），一般懶人包填 array[]::text[]。只有路線重點就是這個節慶才標；平常也能走的路線不要標，否則節慶外就不會被推薦。
+### 節慶路線（每次都要檢查）
+- 每個近期節慶，如果標了它的懶人包**少於 5 條**，就至少試 1–2 篇該節慶的路線文章。搜尋例如「台北 聖誕 散步 路線 2026」「跨年 煙火 一日遊 台北」「元宵 燈會 一日遊 新北」「陽明山 賞櫻 路線」「迪化街 年貨大街 散步」「大稻埕 七夕 煙火 散步」，路線要在今年的節慶期間成立（燈飾、市集、燈會的日期要在主辦官網核對到）。
+- **補齊全年稀缺節慶**：即使近期節慶都已滿 5 條，只要第 0 節查出還有 `guide_count < 2` 的節慶／花季（例如春節、元宵、情人節、端午、中秋、七夕、螢火蟲、桐花、海芋繡球花、中元祭、白晝之夜、媽祖進香、金針花等），每次排程也至少挑 1 個稀缺節慶搜 1 篇路線文章，讓全年各節慶不會長期掛零。
+- 寫入的節慶懶人包，INSERT 時把 occasions 填上該節慶的 key（例如 array['xmas']），一般懶人包填 array[]::text[]。只有路線重點就是這個節慶／花季才標；平常也能走的路線不要標，否則節慶外就不會被推薦。
 - 搜尋時讀到有日期與場地、而且在主辦或場館官網核對到的節慶活動（聖誕市集、跨年晚會、燈會、花季活動），寫進 🎪 活動，整次最多 5 筆：
 把活動用 python json.dump 寫成 UTF-8 的 /tmp/trip/events.json，格式：
 ```json
@@ -227,7 +235,7 @@ select guide_id, count(*) from s group by 1;
 - 有作者排好順序的旅行行程就可以，實際走過的遊記或作者的「建議順序」「一日遊建議」都收；沒有順序的景點清單不收、不自己拼（4.1 不適用）。多日的整趟最多 3 天，每天 3–6 站，超過就精簡或拆開；住宿不當一站，寫在那天最後一站的 tip。
 - 每天的店家和場館一樣照「店家查證標準」核對，不合格的站一樣拿掉；某一天剩不到 3 站，多日的才整趟不寫。整趟要放的站都核對合格後才開始寫。缺的站新增地點每天最多 6 筆，算在這次的地點上限裡。
 - 一日的寫一筆 duration 'day'；多日的每天寫一筆 duration 'multi'，title 寫「Day N：…」（N 從 1 開始），各天的 trip_key 相同，用「auto-縣市英文-執行日 YYMMDD」（例如 auto-chiayi-261217；同一天第二趟同縣市就加 -2，先 `select 1 from dating_map_guides where trip_key = '…'` 確認沒用過），從 Day 1 依序一天一句 SQL 寫入，sort_order 照範本取 max+1 才會連號。INSERT 欄位多加 trip_key，一日的 trip_key 寫 null。
-- tags 是 array['🤖自動整理','🧳全台收藏', 其他 1–2 個短標籤]。region 寫縣市簡稱。occasions 一律 array[]::text[]。
+- tags 是 array['🤖自動整理','🧳全台收藏', 其他 1–2 個短標籤]。region 寫縣市簡稱。路線主題就是某個節慶或花季（如媽祖進香、金針花、賞楓、落羽松、燈會等）時，occasions 填對應的 key（例如 array['mazu']）；一般路線填 array[]::text[]。
 - 寫完 SELECT 確認每天的站數、順序、trip_key 和 sort_order 連號；不合不要自己改或刪，寫進最後回報。
 - 不收的原因不可以寫「超過 50 公里」。
 
