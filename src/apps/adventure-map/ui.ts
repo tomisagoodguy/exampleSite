@@ -27,7 +27,13 @@ import {
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
-import { photoStripHTML } from './photos';
+import { bindPhotoGallery, photoStripHTML, type Photo } from './photos';
+import {
+  buildMemoryTimeline,
+  buildThemeAlbums,
+  type MemoryTimelineEntry,
+  type ThemeAlbum,
+} from './memory-albums';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isCelebrationGuide, isIndoorMajority, todayTaipei } from './occasions';
@@ -1878,8 +1884,83 @@ export interface AchievementHandlers {
   onCreate: (category: AchievementCategory) => void;
 }
 
-/** 成就分頁的冊子：兩本成就冊，加上第三本「🏮 點亮台灣」（lightup.ts，用到才載入） */
-export type AchievementView = AchievementBook | 'light';
+/** 成就分頁的冊子、相簿或「🏮 點亮台灣」檢視 */
+export type AchievementView = AchievementBook | 'light' | 'albums';
+
+function memoryPhotoHTML(photo: Photo, index: number, detail = ''): string {
+  const alt = photo.caption || detail || '回憶照片';
+  return `
+    <figure class="adv-memory-photo">
+      <button type="button" class="adv-memory-photo__open" data-memory-photo-index="${index}" aria-label="看照片：${esc(alt)}">
+        <img src="${esc(photo.thumb)}" alt="${esc(alt)}" loading="lazy" decoding="async">
+      </button>
+      ${photo.caption ? `<figcaption>${esc(photo.caption)}</figcaption>` : ''}
+      ${detail ? `<div class="adv-memory-photo__meta">${esc(detail)}</div>` : ''}
+    </figure>
+  `;
+}
+
+function renderMemoryAlbums(
+  wall: HTMLElement,
+  themeAlbums: ThemeAlbum[],
+  timeline: MemoryTimelineEntry[]
+) {
+  const themeHTML = themeAlbums.map((album) => `
+    <article class="adv-memory-album">
+      <h3><span aria-hidden="true">${esc(album.emoji)}</span> ${esc(album.label)} <span class="adv-memory-count">${album.photos.length}</span></h3>
+      <div class="adv-memory-gallery" data-memory-gallery="theme-${album.book}">
+        ${album.photos.map((photo, index) => memoryPhotoHTML(photo, index)).join('')}
+      </div>
+    </article>
+  `).join('');
+
+  const groups = new Map<string, MemoryTimelineEntry[]>();
+  for (const entry of timeline) {
+    const key = entry.date || '';
+    const group = groups.get(key) || [];
+    group.push(entry);
+    groups.set(key, group);
+  }
+
+  let timelineIndex = 0;
+  const timelineHTML = [...groups].map(([date, entries]) => `
+    <section class="adv-memory-date-group">
+      <h3>${date ? esc(date) : '日期未記錄'}</h3>
+      <div class="adv-memory-gallery">
+        ${entries.map((entry) => {
+          const source = entry.dateType === 'visit' ? '到訪' : entry.dateType === 'unlock' ? '解鎖' : '日期未記錄';
+          return memoryPhotoHTML(entry.photo, timelineIndex++, `${entry.emoji} ${entry.title} · ${source}`);
+        }).join('')}
+      </div>
+    </section>
+  `).join('');
+
+  wall.innerHTML = `
+    <div class="adv-memory-page">
+      <nav class="adv-memory-nav" aria-label="相簿導覽">
+        <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-themes">🎞️ 主題相簿</a>
+        <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-timeline">🕰️ 全部回憶</a>
+      </nav>
+      <section class="adv-memory-section" id="adv-memory-themes">
+        <h2>🎞️ 主題相簿</h2>
+        ${themeHTML || '<p class="adv-ach-wall-empty">解鎖成就並新增照片後，主題相簿會自動整理在這裡。</p>'}
+      </section>
+      <section class="adv-memory-section" id="adv-memory-timeline">
+        <h2>🕰️ 全部回憶 <span class="adv-memory-count">${timeline.length}</span></h2>
+        ${timeline.length
+          ? `<div class="adv-memory-timeline" data-memory-gallery="timeline">${timelineHTML}</div>`
+          : '<p class="adv-ach-wall-empty">目前沒有可瀏覽的成就照片。</p>'}
+      </section>
+    </div>
+  `;
+
+  for (const album of themeAlbums) {
+    const gallery = wall.querySelector<HTMLElement>(`[data-memory-gallery="theme-${album.book}"]`);
+    if (gallery) bindPhotoGallery(gallery, album.photos);
+  }
+  const timelineGallery = wall.querySelector<HTMLElement>('[data-memory-gallery="timeline"]');
+  if (timelineGallery) bindPhotoGallery(timelineGallery, timeline.map((entry) => entry.photo));
+}
 
 /** 成就分頁：冊子切換 + 稱號 + 徽章進度（兼分類篩選）+ 成就卡片；選「點亮台灣」時只畫冊子切換，內容由 lightup.ts 畫在 #adv-light-mount */
 export function renderAchievements(
@@ -1907,12 +1988,14 @@ export function renderAchievements(
 
   const lightMount = document.getElementById('adv-light-mount');
   const lightActive = view === 'light';
+  const albumsActive = view === 'albums';
   if (lightMount) lightMount.hidden = !lightActive;
-  [wall, todoHead, mount].forEach((el) => (el.hidden = lightActive));
+  [wall, todoHead, mount].forEach((el) => (el.hidden = lightActive || albumsActive));
   const lightBtn = `<button type="button" class="adv-ach-book ${lightActive ? 'is-active' : ''}" data-ach-book="light" aria-pressed="${lightActive}">
       <span aria-hidden="true">🏮</span> 點亮台灣
       <span class="adv-ach-book-count">${lightCount ?? '…'}/22</span>
     </button>`;
+  const albumsBtn = `<button type="button" class="adv-ach-book ${albumsActive ? 'is-active' : ''}" data-ach-book="albums" aria-pressed="${albumsActive}">📚 回憶相簿</button>`;
   const bindBooks = () => summary.querySelectorAll<HTMLElement>('[data-ach-book]').forEach((btn) => {
     const key = btn.dataset.achBook as AchievementView;
     if (key !== view) btn.addEventListener('click', () => onBookChange(key));
@@ -1928,12 +2011,46 @@ export function renderAchievements(
         <span class="adv-ach-book-count">${list.filter(isUnlocked).length}/${list.length}</span>
       </button>`;
     }).join('') + lightBtn;
+  const bookTabs = `<div class="adv-ach-books adv-ach-books--three" role="group" aria-label="切換成就冊子">${books}</div>
+    <div class="adv-ach-album-action">${albumsBtn}</div>`;
 
   const credit = document.getElementById('adv-ach-credit');
   if (lightActive) {
-    summary.innerHTML = `<div class="adv-ach-books adv-ach-books--three" role="group" aria-label="切換成就冊子">${books}</div>`;
+    summary.innerHTML = bookTabs;
     bindBooks();
     if (credit) credit.hidden = true;
+    document.querySelectorAll('.adv-section-count[data-section="achievements"]').forEach((el) => {
+      el.textContent = `${everything.filter(isUnlocked).length}`;
+    });
+    return;
+  }
+  if (albumsActive) {
+    summary.innerHTML = `${bookTabs}<div class="adv-memory-heading">📚 回憶相簿</div>`;
+    bindBooks();
+    if (credit) credit.hidden = true;
+    wall.hidden = false;
+    const themeAlbums = buildThemeAlbums(everything.map((a) => ({
+      id: a.id,
+      category: a.category,
+      placeIds: a.place_ids,
+      unlocked: isUnlocked(a),
+    })));
+    const timeline = buildMemoryTimeline(
+      everything.map((a) => ({
+        id: a.id,
+        title: a.title,
+        emoji: a.emoji,
+        placeIds: a.place_ids,
+        unlocked: isUnlocked(a),
+        unlockDate: unlockDate(a) || null,
+      })),
+      allPlaces.map((place) => ({
+        id: place.id,
+        name: place.name,
+        visitDate: place.visit_date,
+      }))
+    );
+    renderMemoryAlbums(wall, themeAlbums, timeline);
     document.querySelectorAll('.adv-section-count[data-section="achievements"]').forEach((el) => {
       el.textContent = `${everything.filter(isUnlocked).length}`;
     });
@@ -1957,7 +2074,7 @@ export function renderAchievements(
     .sort((x, y) => unlockDate(y).localeCompare(unlockDate(x)))[0];
 
   summary.innerHTML = `
-    <div class="adv-ach-books adv-ach-books--three" role="group" aria-label="切換成就冊子">${books}</div>
+    ${bookTabs}
     <div class="adv-ach-rank">
       <span class="adv-ach-rank-title">${title}</span>
       <span class="adv-ach-rank-count">${total} / ${all.length}</span>

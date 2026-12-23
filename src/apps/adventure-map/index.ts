@@ -190,7 +190,7 @@ import {
   IDENTITIES,
 } from './supabase';
 
-/** 成就分頁上次看的冊子，只記在各自的裝置上 */
+/** 成就分頁上次看的冊子或相簿，只記在各自的裝置上 */
 const ACH_BOOK_KEY = 'adv-ach-book';
 /** 🥂 關掉的訂位提醒：「節日鍵:日期」的陣列 */
 const FEAST_DISMISSED_KEY = 'adv-feast-dismissed';
@@ -208,6 +208,7 @@ function readAchBook(): AchievementView {
   try {
     const saved = localStorage.getItem(ACH_BOOK_KEY);
     if (saved === 'light') return 'light';
+    if (saved === 'albums') return 'albums';
     if (saved && saved in ACHIEVEMENT_BOOKS) return saved as AchievementBook;
   } catch {
     // 讀不到就用預設冊子
@@ -758,7 +759,13 @@ class DatingMapApp {
       refresh: () => this.refresh(),
     };
     document.getElementById('adv-link-save-btn')?.addEventListener('click', async () => (await load())?.openLinkSave(deps));
-    document.getElementById('adv-nearby-btn')?.addEventListener('click', async () => (await load())?.openNearby());
+    document.getElementById('adv-nearby-btn')?.addEventListener('click', async () => (await load())?.openNearby((id) => {
+        this.currentGuideFilter = GUIDE_FILTER_ALL;
+        clearGuideMapFilter();
+        this.renderAll();
+        this.gotoTab('guides');
+        requestAnimationFrame(() => focusGuide(id));
+      }));
   }
 
   /**

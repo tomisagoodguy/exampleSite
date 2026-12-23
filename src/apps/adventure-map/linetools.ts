@@ -212,7 +212,11 @@ function nearbyHTML(picks: NearbyPicks): string {
   if (picks.guides.length) {
     sections.push(
       `<h4>🗺️ 經過這裡的懶人包</h4><ul>${picks.guides
-        .map(({ item, km }) => `<li>${esc(item.title)} <small>最近一站 ${distanceText(km)}</small></li>`)
+        .map(
+          ({ item, km }) =>
+            `<li><a href="#" class="adv-lt-guide-link" data-near-guide="${item.id}">${esc(item.title)}</a> ` +
+            `<small>最近一站 ${distanceText(km)}</small></li>`
+        )
         .join('')}</ul>`
     );
   }
@@ -220,7 +224,8 @@ function nearbyHTML(picks: NearbyPicks): string {
   return sections.length ? sections.join('') : '<p class="adv-lt-hint">這附近還沒有清單上的地點或名單美食</p>';
 }
 
-export async function openNearby(): Promise<void> {
+/** 點「經過這裡的懶人包」：由主程式清篩選、切到懶人包分頁並展開那條 */
+export async function openNearby(onOpenGuide?: (guideId: number) => void): Promise<void> {
   const { root, close } = openModal(`
     <h3>📍 附近有什麼</h3>
     <div class="adv-lt-result" id="adv-lt-near"><p class="adv-lt-hint">讀取你的位置中…</p></div>
@@ -241,6 +246,15 @@ export async function openNearby(): Promise<void> {
       guides: data.guides as NearGuide[],
     });
     out.innerHTML = nearbyHTML(picks);
+    out.querySelectorAll<HTMLAnchorElement>('[data-near-guide]').forEach((a) =>
+      a.addEventListener('click', (e) => {
+        e.preventDefault();
+        const id = Number(a.dataset.nearGuide);
+        if (!Number.isFinite(id) || !onOpenGuide) return;
+        close();
+        onOpenGuide(id);
+      })
+    );
   } catch (err) {
     console.warn('附近有什麼讀取失敗', err);
     out.innerHTML = '<p class="adv-lt-hint">暫時讀不到，等一下再試一次</p>';

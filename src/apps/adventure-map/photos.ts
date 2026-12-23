@@ -64,7 +64,7 @@ function esc(text: string): string {
 }
 
 /** 依序收集多個資料夾的照片當一組（成就牆：成就自己的資料夾＋連結的各地點） */
-function collectPhotos(keys: (PhotoKey | string)[]): Photo[] {
+export function collectPhotos(keys: (PhotoKey | string)[]): Photo[] {
   return keys.flatMap(folderPhotos);
 }
 
@@ -253,5 +253,13 @@ export function setupPhotoViewer() {
     const ids = (btn.dataset.photoIds || '').split(',').filter(Boolean);
     const photos = collectPhotos(ids);
     if (photos.length) openViewer(photos, Number(btn.dataset.photoIndex) || 0);
+  });
+}
+
+export function bindPhotoGallery(root: ParentNode, photos: Photo[]) {
+  root.querySelectorAll<HTMLButtonElement>('[data-memory-photo-index]').forEach((btn) => {
+    const index = Number(btn.dataset.memoryPhotoIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= photos.length) return;
+    btn.addEventListener('click', () => openViewer(photos, index));
   });
 }

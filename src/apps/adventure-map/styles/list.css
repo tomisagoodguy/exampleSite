@@ -2766,6 +2766,124 @@ button.adv-ach-place small {
   color: var(--adv-muted);
 }
 
+.adv-ach-album-action {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px 0 12px;
+}
+
+.adv-memory-heading {
+  margin-top: 8px;
+  font-size: 1.1rem;
+  color: var(--adv-ink);
+}
+
+.adv-memory-page {
+  display: grid;
+  gap: 18px;
+  padding-bottom: 12px;
+}
+
+.adv-memory-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.adv-memory-section {
+  scroll-margin-top: 16px;
+}
+
+.adv-memory-section > h2 {
+  margin: 0 0 12px;
+  color: var(--adv-ink);
+  font-size: 1.15rem;
+}
+
+.adv-memory-album {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 18px;
+  background: var(--adv-card);
+  box-shadow: 3px 3px 0 var(--adv-drop);
+}
+
+.adv-memory-album > h3,
+.adv-memory-date-group > h3 {
+  margin: 0 0 10px;
+  color: var(--adv-ink);
+  font-size: 1rem;
+}
+
+.adv-memory-count {
+  color: var(--adv-muted);
+  font-size: 0.85rem;
+}
+
+.adv-memory-timeline {
+  display: grid;
+  gap: 14px;
+}
+
+.adv-memory-date-group {
+  padding: 10px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 16px;
+  background: var(--adv-washi);
+}
+
+.adv-memory-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.adv-memory-photo {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 2px solid var(--adv-ink);
+  border-radius: 14px;
+  background: var(--adv-card);
+}
+
+.adv-memory-photo__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.adv-memory-photo__open img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.adv-memory-photo figcaption,
+.adv-memory-photo__meta {
+  padding: 7px 8px;
+  color: var(--adv-ink);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.adv-memory-photo__meta {
+  padding-top: 0;
+  color: var(--adv-muted);
+}
+
+@media (min-width: 600px) {
+  .adv-memory-gallery {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  }
+}
+
 
 /* ─── 無障礙：鍵盤焦點、減少動態 ─── */
 .adv-page :focus-visible,
