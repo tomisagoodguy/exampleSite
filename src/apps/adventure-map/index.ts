@@ -21,9 +21,9 @@ import {
   setIslandExtras,
   renderGuides,
   GuideFilter,
+  type GuideMonth,
   GUIDE_FILTER_ALL,
   setOccasionKinds,
-  setActiveOccasionKeys,
   setGuideEvents,
   setGuideSaved,
   setGuideTaste,
@@ -31,6 +31,8 @@ import {
   clearGuideMapFilter,
   setGuideMapCounty,
   focusGuide,
+  focusGuideSection,
+  clearGuideSavedMode,
   renderAchievements,
   achievementUnlock,
   AchievementFilter,
@@ -68,7 +70,8 @@ import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
 import { renderRecentEvents, openEventModal, setEventTaste, type EventFilter, type EventSort, type LatLng } from './events';
-import { renderOccasionCard, occasionKinds, todayTaipei, upcomingOccasionKeys } from './occasions';
+import { renderOccasionCard, occasionKinds, todayTaipei } from './occasions';
+import { guideMonthForOccasion } from './guide-timeline';
 import { bookingReminder, daysLeftText, dismissKey, feastDates, feastDay, feastReactReply, parseSavedDates, reactionsFor, type SavedFeastDate } from '../../../supabase/functions/line-webhook/feast-rules';
 import { feedbackEmoji, feedbackHistory, feedbackPending, type FeedbackRating } from '../../../supabase/functions/line-webhook/feedback-core';
 import {
@@ -301,6 +304,7 @@ class DatingMapApp {
   private tasteLoadedAt = 0;
   private tasteLoading = false;
   private currentGuideFilter: GuideFilter = GUIDE_FILTER_ALL;
+  private guideMonth: GuideMonth = Number(todayTaipei().slice(5, 7));
   private achievements: Achievement[] = [];
   private currentAchFilter: AchievementFilter = 'all';
   private currentAchBook: AchievementView = readAchBook();
@@ -327,6 +331,7 @@ class DatingMapApp {
   private currentCat: string = 'all';
   private currentAttr: AttrFilter = { region: 'all', rainOnly: false };
   private currentSearch: string = '';
+  private searchTimer: number | null = null;
   private identity: Identity | null = null;
   private refreshTimer: number | null = null;
   /** 第一次就用記住的密碼驗過（init 用來判斷同時讀的那批資料能不能用） */
@@ -759,13 +764,9 @@ class DatingMapApp {
       refresh: () => this.refresh(),
     };
     document.getElementById('adv-link-save-btn')?.addEventListener('click', async () => (await load())?.openLinkSave(deps));
-    document.getElementById('adv-nearby-btn')?.addEventListener('click', async () => (await load())?.openNearby((id) => {
-        this.currentGuideFilter = GUIDE_FILTER_ALL;
-        clearGuideMapFilter();
-        this.renderAll();
-        this.gotoTab('guides');
-        requestAnimationFrame(() => focusGuide(id));
-      }));
+    document.getElementById('adv-nearby-btn')?.addEventListener('click', async () =>
+      (await load())?.openNearby((id) => this.focusGuideFromOutside(id))
+    );
   }
 
   /**
@@ -1099,7 +1100,6 @@ class DatingMapApp {
       setIslandExtras(this.islandExtras());
       this.syncGuideTaste();
       setOccasionKinds(occasionKinds(this.occasions));
-      setActiveOccasionKeys(upcomingOccasionKeys(this.occasions, todayTaipei()));
       setGuideEvents(this.events);
       renderGuides(
         this.filterGuides(),
@@ -1119,6 +1119,16 @@ class DatingMapApp {
           loadMeals: (g) => {
             const pw = getStoredPassphrase();
             return pw && this.identity ? fetchGuideMeals(pw, this.identity, g.id) : Promise.resolve([]);
+          },
+        },
+        {
+          month: this.currentSearch.trim() ? 'all' : this.guideMonth,
+          occasions: this.occasions,
+          today: todayTaipei(),
+          onMonthChange: (month) => {
+            if (month === this.guideMonth) return;
+            this.guideMonth = month;
+            this.renderAll();
           },
         }
       );
@@ -1568,7 +1578,7 @@ class DatingMapApp {
     guideMap.openGuideMap({
       guides,
       places,
-      onGuideSelect: (id) => requestAnimationFrame(() => focusGuide(id)),
+      onGuideSelect: (id) => this.focusGuideFromOutside(id),
     });
   }
 
@@ -1877,11 +1887,7 @@ class DatingMapApp {
       places: this.allPlaces,
       guides: this.guides,
       onPickGuide: (id) => {
-        this.currentGuideFilter = GUIDE_FILTER_ALL;
-        clearGuideMapFilter();
-        this.renderAll();
-        // 按鈕帶 data-goto-tab，分頁在這個 click 冒泡到外層時才切過去
-        requestAnimationFrame(() => focusGuide(id));
+        this.focusGuideFromOutside(id);
       },
       // 特報要密碼與身分；還沒登入就不跳視窗，只看降雨機率與雨量
       alerts: (spots) => {
@@ -1905,17 +1911,14 @@ class DatingMapApp {
       guides: this.filterGuides(),
       places: this.allPlaces,
       feastSaved: this.feastSaved,
-      onPick: (id) => {
-        this.currentGuideFilter = GUIDE_FILTER_ALL;
-        clearGuideMapFilter();
+      onPick: (id) => this.focusGuideFromOutside(id),
+      onShowOccasion: (occasion) => {
+        const today = todayTaipei();
+        const month = guideMonthForOccasion(occasion, today);
+        this.resetGuideNavigation(month);
         this.renderAll();
-        focusGuide(id);
-      },
-      onFilter: (key) => {
-        this.currentGuideFilter = { ...GUIDE_FILTER_ALL, occasion: key };
-        clearGuideMapFilter();
-        this.renderAll();
-        document.getElementById('adv-guide-seasons')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        this.gotoTab('guides');
+        requestAnimationFrame(() => focusGuideSection(`occasion:${occasion.key}:${occasion.start_date}`));
       },
       onFilterCelebration: () => {
         this.currentGuideFilter = { ...GUIDE_FILTER_ALL, celebration: 'yes' };
@@ -2189,6 +2192,30 @@ class DatingMapApp {
     return this.guides.filter((g) => matchGuideSearch(g, this.currentSearch, placeById));
   }
 
+  private resetGuideNavigation(month: GuideMonth) {
+    this.currentSearch = '';
+    if (this.searchTimer !== null) {
+      window.clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    document.querySelectorAll<HTMLInputElement>('#adv-search-input, #adv-guide-search-input').forEach((input) => {
+      input.value = '';
+    });
+    const clearButton = document.getElementById('adv-guide-search-clear');
+    if (clearButton) clearButton.hidden = true;
+    this.currentGuideFilter = GUIDE_FILTER_ALL;
+    clearGuideMapFilter();
+    clearGuideSavedMode();
+    this.guideMonth = month;
+  }
+
+  private focusGuideFromOutside(id: number) {
+    this.resetGuideNavigation('all');
+    this.renderAll();
+    this.gotoTab('guides');
+    requestAnimationFrame(() => focusGuide(id));
+  }
+
   /** 照懶人包排行程：把每一站對應的地點依原本順序定案到同一天 */
   private async applyGuide(guide: Guide) {
     const stopPlaces = guide.stops
@@ -2241,12 +2268,7 @@ class DatingMapApp {
       taste,
       onSchedule: (days) => this.scheduleTripDays(days),
       onSaveTrip: (input) => this.savePlannedTrip(input),
-      onOpenGuide: (id) => {
-        this.currentGuideFilter = GUIDE_FILTER_ALL;
-        clearGuideMapFilter();
-        this.renderAll();
-        focusGuide(id);
-      },
+      onOpenGuide: (id) => this.focusGuideFromOutside(id),
     });
   }
 
@@ -2303,19 +2325,20 @@ class DatingMapApp {
       if (guideClear) guideClear.hidden = !val.trim();
     };
 
-    let timer: number | null = null;
     const applySearch = (val: string, immediate = false) => {
       for (const el of inputs) {
         if (el.value !== val) el.value = val;
       }
       syncClearBtn(val);
-      if (timer !== null) window.clearTimeout(timer);
+      if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
       if (immediate) {
         this.currentSearch = val;
+        this.searchTimer = null;
         this.renderAll();
       } else {
-        timer = window.setTimeout(() => {
+        this.searchTimer = window.setTimeout(() => {
           this.currentSearch = val;
+          this.searchTimer = null;
           this.renderAll();
         }, 150);
       }

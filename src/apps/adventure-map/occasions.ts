@@ -210,7 +210,7 @@ export interface OccasionCardOptions {
   feastSaved?: SavedFeastDate[];
   today?: string;
   onPick: (guideId: number) => void;
-  onFilter: (occasionKey: string) => void;
+  onShowOccasion: (occasion: Occasion) => void;
   onFilterCelebration?: () => void;
   rerender: () => void;
 }
@@ -322,7 +322,10 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
     btn.addEventListener('click', () => opts.onPick(Number(btn.dataset.occGuide)));
   });
   mount.querySelectorAll<HTMLButtonElement>('[data-occ-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => opts.onFilter(btn.dataset.occFilter || ''));
+    btn.addEventListener('click', () => {
+      const occasion = active.find((item) => item.key === btn.dataset.occFilter);
+      if (occasion) opts.onShowOccasion(occasion);
+    });
   });
   mount.querySelector<HTMLButtonElement>('[data-occ-celebration]')?.addEventListener('click', () => opts.onFilterCelebration?.());
 }

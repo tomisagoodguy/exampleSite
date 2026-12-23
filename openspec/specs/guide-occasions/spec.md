@@ -88,14 +88,121 @@ The guides tab SHALL show a card above the guide list that contains every occasi
 ---
 ### Requirement: Occasion filter chips
 
-The guide filter bar SHALL include an occasion group with one chip per occasion `key` that at least one guide carries, labelled with emoji and label and showing the number of matching guides. Selecting a chip SHALL keep only guides whose `occasions` contain that key, combined with the season, scene and duration filters; selecting the active chip again SHALL clear it. Multi-day trips SHALL follow the existing rule that one matching day keeps the whole trip.
+The guide filter bar SHALL NOT include occasion filter chips or an occasion overflow control. Occasion routes SHALL instead be discovered through the date-aware month timeline and the retained occasion/weather card. The retained scene, duration, weather, walk, celebration, map, sorting, and favorites controls SHALL continue to work with the timeline's visible routes and counts. Selecting a month SHALL replace the old occasion-chip filtering behavior; selecting 「全年」 SHALL show the filtered flat guide list.
 
-#### Scenario: Combine with scene filter
+#### Scenario: Occasion routes are available through the timeline
 
-- **WHEN** the user selects 🌸 櫻花 and 山
-- **THEN** only guides tagged `sakura` whose scenes include `mountain` are listed
+- **WHEN** at least one guide carries an occasion tag with a date row overlapping the selected month
+- **THEN** the guide appears in the matching occasion section and no occasion filter chip is rendered
 
-#### Scenario: No tagged guides
+##### Example: January occasion route
 
-- **WHEN** no guide carries any occasion tag
-- **THEN** the occasion group and its separator are not shown
+- **GIVEN** guide 501 is tagged `sakura` and its actual date row starts on 2027-01-20
+- **WHEN** the user selects January 2027
+- **THEN** guide 501 appears in the `sakura` section without an occasion filter chip
+
+#### Scenario: No occasion filter controls
+
+- **WHEN** the guide filter bar is rendered
+- **THEN** neither occasion chips nor a 「更多節慶」 control is present
+
+##### Example: No overflow control
+
+- **GIVEN** guides carry `xmas` and `sakura` tags
+- **WHEN** the guide filter bar is rendered
+- **THEN** neither the `xmas` or `sakura` chip nor 「更多節慶」 is shown
+
+
+<!-- @trace
+source: guide-month-timeline
+updated: 2026-12-24
+code:
+  - static/assets/tripmap-CLVhXVml.js
+  - static/js/adventure-map.bundle.js
+  - static/assets/tripplanner-BRxdjuMI.js
+  - static/assets/lightup-BW-jSD3g.js
+  - static/assets/lightup-Dq3RCMLh.js
+  - src/apps/adventure-map/styles/list.css
+  - static/assets/foodfinder-jcpMVm7w.js
+  - static/assets/adventure-map-DIf-JIpp.js
+  - src/apps/adventure-map/occasions.ts
+  - static/assets/ledger-dLpWF18l.js
+  - static/assets/linetools-CT2nxJZU.js
+  - static/assets/ui-BvGxTewz.js
+  - src/apps/adventure-map/index.ts
+  - static/assets/feast-T0YsUt9H.js
+  - static/css/adventure-map.bundle.css
+  - static/assets/tripmap-COqSMf9K.js
+  - static/assets/feast-DTtFgUWj.js
+  - src/apps/adventure-map/ui.ts
+  - src/apps/adventure-map/guide-timeline.ts
+  - static/assets/adventure-map-BxmzmhYB.js
+  - static/assets/adventure-map-BXN6TTvC.css
+  - scripts/check-guide-timeline.ts
+  - static/assets/ledger-BbaRiHGr.js
+  - static/assets/linetools-AdOywsoV.js
+  - static/assets/tripplanner-DIihSovH.js
+  - static/assets/ui-Dl3WH0nU.js
+  - static/assets/foodfinder-BKIbZqNs.js
+  - static/assets/adventure-map-D0dw9wtk.css
+-->
+
+---
+### Requirement: Occasion card navigates to the timeline
+
+The occasion/weather card SHALL retain its existing occasion and weather content. Activating an occasion's 「看全部」 control SHALL select the month containing that active occasion row's actual `start_date` when that date is today or in the future. If today falls within the row's inclusive actual date interval, the control SHALL instead select the current month, so an ongoing cross-month occasion remains visible. The matching occasion section SHALL be rendered and expanded. Clicking a route in the card SHALL use guide focus to reveal, expand, and scroll to that route in the all-year flat view, clearing the current search, guide filters, favorites-only mode, and county selection that would otherwise hide it. The occasion card's rain, cold-weather, and celebration route actions SHALL continue to reveal their selected routes or filtered results.
+
+#### Scenario: Show all routes for an upcoming occasion
+
+- **WHEN** the user activates 「看全部」 for an occasion whose actual `start_date` is 2027-01-20 while today is in December 2026
+- **THEN** the timeline selects January 2027 and expands that occasion section
+
+#### Scenario: Show all routes for an ongoing cross-month occasion
+
+- **WHEN** the user activates 「看全部」 for an occasion running from 2026-11-15 through 2027-01-15 while today is 2026-12-23
+- **THEN** the timeline selects December 2026 and expands that occasion section
+
+#### Scenario: Focus a route from the occasion card
+
+- **WHEN** the user clicks a route in the occasion/weather card while search, a guide filter, favorites-only mode, or county selection would hide it
+- **THEN** the guide tab switches to the all-year flat view, clears the conflicting constraints, expands the route card, and scrolls it into view
+
+##### Example: Card route bypasses active constraints
+
+- **GIVEN** route 501 is hidden by search, favorites-only mode, and a county selection
+- **WHEN** the user clicks route 501 in the occasion/weather card
+- **THEN** the guide tab clears those constraints, shows route 501 in the flat all-year list, expands its card, and scrolls to it
+
+<!-- @trace
+source: guide-month-timeline
+updated: 2026-12-24
+code:
+  - static/assets/tripmap-CLVhXVml.js
+  - static/js/adventure-map.bundle.js
+  - static/assets/tripplanner-BRxdjuMI.js
+  - static/assets/lightup-BW-jSD3g.js
+  - static/assets/lightup-Dq3RCMLh.js
+  - src/apps/adventure-map/styles/list.css
+  - static/assets/foodfinder-jcpMVm7w.js
+  - static/assets/adventure-map-DIf-JIpp.js
+  - src/apps/adventure-map/occasions.ts
+  - static/assets/ledger-dLpWF18l.js
+  - static/assets/linetools-CT2nxJZU.js
+  - static/assets/ui-BvGxTewz.js
+  - src/apps/adventure-map/index.ts
+  - static/assets/feast-T0YsUt9H.js
+  - static/css/adventure-map.bundle.css
+  - static/assets/tripmap-COqSMf9K.js
+  - static/assets/feast-DTtFgUWj.js
+  - src/apps/adventure-map/ui.ts
+  - src/apps/adventure-map/guide-timeline.ts
+  - static/assets/adventure-map-BxmzmhYB.js
+  - static/assets/adventure-map-BXN6TTvC.css
+  - scripts/check-guide-timeline.ts
+  - static/assets/ledger-BbaRiHGr.js
+  - static/assets/linetools-AdOywsoV.js
+  - static/assets/tripplanner-DIihSovH.js
+  - static/assets/ui-Dl3WH0nU.js
+  - static/assets/foodfinder-BKIbZqNs.js
+  - static/assets/adventure-map-D0dw9wtk.css
+-->

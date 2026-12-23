@@ -978,6 +978,16 @@
     flex-direction: column;
     gap: 8px;
   }
+
+  .adv-guide-section__cards {
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  }
+
+  .adv-guide-section__cards.adv-guide-list--compact {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
 }
 
 /* ─── 懶人包搜尋列＋檢視切換（卡片／清單） ─── */
@@ -1911,9 +1921,22 @@ body.adv-tripmap-open {
   background: var(--adv-coral-l);
 }
 
-/* 觸控設定與分類列（.adv-chip-bar）一致：鎖定橫向手勢，避免手機上滑不動 */
+/* 時間軸分成月份、摘要與篩選三列，只有手機月份列和篩選列橫向捲動。 */
 .adv-guide-seasons {
+  display: block;
+  overflow: visible;
+  padding: 0;
+}
+
+.adv-guide-timeline {
+  display: grid;
+  gap: 7px;
+}
+
+.adv-guide-month-bar,
+.adv-guide-filter-row {
   display: flex;
+  align-items: center;
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1921,11 +1944,77 @@ body.adv-tripmap-open {
   touch-action: pan-x;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  padding: 2px 2px 10px;
 }
 
-.adv-guide-seasons::-webkit-scrollbar {
+.adv-guide-month-bar {
+  padding: 2px 2px 3px;
+}
+
+.adv-guide-filter-row {
+  padding: 2px 2px 8px;
+}
+
+.adv-guide-month-bar::-webkit-scrollbar,
+.adv-guide-filter-row::-webkit-scrollbar {
   display: none;
+}
+
+.adv-guide-month-grid {
+  display: flex;
+  gap: 6px;
+}
+
+.adv-guide-month {
+  flex: 0 0 54px;
+  min-height: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 5px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 13px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.15;
+  cursor: pointer;
+}
+
+.adv-guide-month--all {
+  flex-basis: 58px;
+  background: var(--adv-washi);
+}
+
+.adv-guide-month:hover {
+  background: var(--adv-chip);
+}
+
+.adv-guide-month.is-active {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+  box-shadow: 2px 2px 0 var(--adv-drop);
+}
+
+.adv-guide-month__count {
+  font-size: 0.68rem;
+  opacity: 0.82;
+}
+
+.adv-guide-month-summary {
+  margin: 0;
+  overflow: hidden;
+  color: var(--adv-muted);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adv-guide-month-summary strong {
+  color: var(--adv-ink);
 }
 
 .adv-guide-season {
@@ -1952,7 +2041,79 @@ body.adv-tripmap-open {
   color: var(--adv-on-flat);
 }
 
-/* 懶人包篩選列：季節｜場景｜天數之間的分隔線 */
+.adv-guide-section {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.adv-guide-section__head {
+  position: sticky;
+  top: 6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 4px 0 0;
+  padding: 7px 12px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 14px;
+  background: var(--adv-washi);
+  color: var(--adv-ink);
+  box-shadow: 2px 2px 0 var(--adv-drop);
+  cursor: pointer;
+  list-style: none;
+}
+
+.adv-guide-section__head::-webkit-details-marker {
+  display: none;
+}
+
+.adv-guide-section__title {
+  font-family: var(--adv-font);
+  font-size: 0.98rem;
+}
+
+.adv-guide-section__badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  color: var(--adv-on-flat);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.adv-guide-section__count {
+  margin-left: auto;
+  color: var(--adv-muted);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.adv-guide-section__chevron {
+  color: var(--adv-muted);
+  transition: transform 0.16s ease;
+}
+
+.adv-guide-section[open] .adv-guide-section__chevron {
+  transform: rotate(180deg);
+}
+
+.adv-guide-section__cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 2px 8px;
+}
+
+.adv-guide-section__cards.adv-guide-list--compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 懶人包篩選列：場景｜天數之間的分隔線 */
 .adv-guide-filter-sep {
   flex-shrink: 0;
   align-self: stretch;
@@ -3167,9 +3328,25 @@ button.adv-ach-place small {
    懶人包篩選列在桌面也會比頁寬多出一截，被捲到一半時左邊的「全部」被截掉 */
 @media (min-width: 900px) {
   #adv-idea-tiers,
-  #adv-guide-seasons {
+  .adv-guide-filter-row {
     flex-wrap: wrap;
     overflow: visible;
+  }
+
+  .adv-guide-month-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    overflow: visible;
+  }
+
+  .adv-guide-month-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+
+  .adv-guide-month {
+    min-width: 0;
+    width: 100%;
   }
 }
 

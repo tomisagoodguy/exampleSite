@@ -34,6 +34,7 @@ import {
   type MemoryTimelineEntry,
   type ThemeAlbum,
 } from './memory-albums';
+import { guideMonthSections, monthRange } from './guide-timeline';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isCelebrationGuide, isIndoorMajority, todayTaipei } from './occasions';
@@ -1002,6 +1003,10 @@ export function setGuideSaved(saved: ReadonlyMap<number, ReadonlySet<string>>, p
   if (!picks.length) guideSavedOnly = false;
 }
 
+export function clearGuideSavedMode(): void {
+  guideSavedOnly = false;
+}
+
 function guideSavedBadge(guide: Guide): string {
   const who = [...(guideSaved.get(guide.id) ?? [])];
   if (!who.length) return '';
@@ -1220,24 +1225,27 @@ export interface GuideFilter {
 
 export const GUIDE_FILTER_ALL: GuideFilter = { season: 'all', scene: 'all', duration: 'all', occasion: 'all', rain: 'all', walk: 'all', celebration: 'all' };
 
+export type GuideMonth = 'all' | number;
+
+export interface GuideTimelineOptions {
+  month: GuideMonth;
+  occasions: Occasion[];
+  today: string;
+  onMonthChange: (month: GuideMonth) => void;
+}
+
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
 
 type OccasionKind = Pick<Occasion, 'key' | 'label' | 'emoji' | 'kind'>;
 /** 節慶標籤資料（每個 key 一筆），由 index.ts 讀到節慶表後傳入；讀不到就是空陣列，節慶篩選與表單勾選都不出現 */
 let occasionKindList: OccasionKind[] = [];
-/** 近期 45 天內的節慶 key（直接露在篩選列第一排，其餘收進「更多節慶」） */
-let activeOccasionKeySet = new Set<string>();
-let guideOccasionsExpanded = false;
 /** 尚未結束的活動（用來在懶人包詳情顯示 1 公里內「順路彩蛋」） */
 let guideEventsList: EventEntry[] = [];
+const guideSectionOpenState = new Map<string, boolean>();
 
 export function setOccasionKinds(list: OccasionKind[]): void {
   occasionKindList = list;
-}
-
-export function setActiveOccasionKeys(keys: Set<string>): void {
-  activeOccasionKeySet = keys;
 }
 
 export function setGuideEvents(events: EventEntry[]): void {
@@ -1374,11 +1382,26 @@ export function setGuideMapCounty(county: string): void {
 export function focusGuide(id: number): void {
   const card = document.querySelector<HTMLElement>(`.adv-guide-card[data-guide-id="${id}"]`);
   if (!card) return;
+  const section = card.closest<HTMLDetailsElement>('.adv-guide-section');
+  if (section && !section.open) {
+    section.open = true;
+    section.querySelector('.adv-guide-section__head')?.setAttribute('aria-expanded', 'true');
+  }
   const head = card.querySelector<HTMLElement>('.adv-guide-head');
   const detail = document.getElementById(`adv-guide-detail-${id}`);
   // 走標題的點擊，吃飯站才會一起讀
   if (detail && detail.hidden) head?.click();
   card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/** 展開並捲到指定節慶段落。 */
+export function focusGuideSection(key: string): void {
+  const section = Array.from(document.querySelectorAll<HTMLDetailsElement>('.adv-guide-section'))
+    .find((item) => item.dataset.guideSection === key);
+  if (!section) return;
+  if (!section.open) section.open = true;
+  section.querySelector('.adv-guide-section__head')?.setAttribute('aria-expanded', 'true');
+  section.querySelector('.adv-guide-section__head')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 /** 一條路線經過的縣市（由各站地點的 area 取） */
@@ -1415,16 +1438,18 @@ function renderGuideMap(guides: Guide[], placeById: Map<number, PlaceEntry>, rer
   }, false, islandExtras);
 }
 
-/** 季節｜場景｜天數 擠在同一條橫捲列，手機首屏不多佔兩排；再點一次已選的按鈕即取消 */
+/** 保留篩選與排序控制，月份及節慶／季節分段由時間軸呈現。 */
 function renderGuideFilterBar(
   guides: Guide[],
   current: GuideFilter,
   onChange: (next: GuideFilter) => void,
-  onOpenStreetMap: () => void
+  onOpenStreetMap: () => void,
+  timeline: GuideTimelineOptions,
+  monthGuides: Guide[]
 ) {
   const bar = document.getElementById('adv-guide-seasons');
   if (!bar) return;
-  bindHorizontalWheel(bar);
+  bar.setAttribute('aria-label', '依月份、場景、天數與路線特性瀏覽懶人包');
 
   type Key = keyof GuideFilter;
   const chip = (key: Key, value: string, label: string, title?: string) => {
@@ -1442,22 +1467,34 @@ function renderGuideFilterBar(
     current.rain === 'all' &&
     current.walk === 'all' &&
     current.celebration === 'all';
-  // 只列至少一條路線有標的節慶；預設只露出近期 45 天內（或目前選中）的節慶，其餘收進「更多節慶」避免手機橫列爆長
-  const usedOccasions = occasionKindList.filter((o) => guides.some((g) => g.occasions.includes(o.key)));
-  const primaryOccasions = activeOccasionKeySet.size
-    ? usedOccasions.filter((o) => activeOccasionKeySet.has(o.key) || current.occasion === o.key)
-    : usedOccasions;
-  const extraOccasions = activeOccasionKeySet.size
-    ? usedOccasions.filter((o) => !activeOccasionKeySet.has(o.key) && current.occasion !== o.key)
-    : [];
-  const visibleOccasions = guideOccasionsExpanded ? [...primaryOccasions, ...extraOccasions] : primaryOccasions;
-  const occasionToggleBtn = extraOccasions.length
-    ? `<button class="adv-guide-season ${guideOccasionsExpanded ? 'is-active' : ''}" data-occ-more aria-expanded="${guideOccasionsExpanded}">${
-        guideOccasionsExpanded ? '收起其他節慶' : `🗓️ 更多節慶<span class="adv-guide-season-count">${extraOccasions.length}</span>`
-      }</button>`
-    : '';
 
-  bar.innerHTML = [
+  const monthCounts = Array.from({ length: 12 }, (_, index) =>
+    guideMonthSections(monthGuides, timeline.occasions, index + 1, timeline.today)
+      .reduce((count, section) => count + section.guides.length, 0)
+  );
+  const monthButtons = monthCounts.map((count, index) => {
+    const month = index + 1;
+    const active = timeline.month === month;
+    return `<button class="adv-guide-month ${active ? 'is-active' : ''}" data-guide-month="${month}" aria-pressed="${active}">${month}月<span class="adv-guide-month__count">${count}</span></button>`;
+  }).join('');
+  const allActive = timeline.month === 'all';
+  const monthControl = `<div class="adv-guide-month-bar" role="group" aria-label="選擇懶人包月份">
+    <button class="adv-guide-month adv-guide-month--all ${allActive ? 'is-active' : ''}" data-guide-month="all" aria-pressed="${allActive}">全年<span class="adv-guide-month__count">${monthGuides.length}</span></button>
+    <div class="adv-guide-month-grid">${monthButtons}</div>
+  </div>`;
+  let summary = '顯示所有月份的路線';
+  if (timeline.month !== 'all') {
+    const range = monthRange(timeline.month, timeline.today);
+    const seen = new Set<string>();
+    const names = timeline.occasions
+      .filter((occasion) => occasion.start_date <= range.endDate && occasion.end_date >= range.startDate)
+      .sort((a, b) => a.start_date.localeCompare(b.start_date) || a.key.localeCompare(b.key))
+      .filter((occasion) => (seen.has(occasion.key) ? false : (seen.add(occasion.key), true)))
+      .map((occasion) => occasion.label);
+    summary = names.length ? names.join('・') : '本月沒有節慶日期';
+  }
+
+  const filterControls = [
     `<button class="adv-guide-season ${noneActive ? 'is-active' : ''}" data-gf-reset aria-pressed="${noneActive}">全部<span class="adv-guide-season-count">${guides.length}</span></button>`,
     `<button class="adv-guide-season adv-cmap-toggle ${guideMapOn ? 'is-active' : ''}" data-guide-map aria-pressed="${guideMapOn}" title="在台灣地圖上點縣市挑路線">🗺️ 地圖選</button>`,
     '<button class="adv-guide-season" data-guide-street-map title="在街區地圖上探索懶人包站點">📍 街區地圖</button>',
@@ -1473,22 +1510,34 @@ function renderGuideFilterBar(
       ? [`<button class="adv-guide-season ${guideSavedOnly ? 'is-active' : ''}" data-guide-saved aria-pressed="${guideSavedOnly}" title="跟 LINE「我的收藏」同一份：你收藏的在前，再來是對方收藏的">📌 我的收藏<span class="adv-guide-season-count">${guidePicks.length}</span></button>`]
       : []),
     sep,
-    ...(Object.entries(SEASON_LABEL) as [Season, string][]).map(([v, l]) => chip('season', v, l)),
-    chip('season', 'anytime', '全年皆宜'),
-    sep,
     ...(Object.entries(SCENE_LABEL) as [Scene, string][]).map(([v, l]) => chip('scene', v, l)),
     sep,
     ...(Object.entries(DURATION_LABEL) as [GuideDuration, string][]).map(([v, l]) => chip('duration', v, l)),
-    ...(usedOccasions.length
-      ? [sep, ...visibleOccasions.map((o) => chip('occasion', o.key, `${o.emoji} ${esc(o.label)}`)), ...(occasionToggleBtn ? [occasionToggleBtn] : [])]
-      : []),
   ].join('');
 
-  bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
-  bar.querySelector('[data-occ-more]')?.addEventListener('click', () => {
-    guideOccasionsExpanded = !guideOccasionsExpanded;
-    onChange(current);
+  bar.innerHTML = `<div class="adv-guide-timeline">
+    ${monthControl}
+    <p class="adv-guide-month-summary"><strong>${timeline.month === 'all' ? '全年' : `${timeline.month}月`}</strong> ${esc(summary)}</p>
+    <div class="adv-guide-filter-row">${filterControls}</div>
+  </div>`;
+  const monthBar = bar.querySelector<HTMLElement>('.adv-guide-month-bar');
+  const activeMonth = bar.querySelector<HTMLElement>('[data-guide-month][aria-pressed="true"]');
+  if (monthBar && activeMonth) {
+    const left = activeMonth.getBoundingClientRect().left - monthBar.getBoundingClientRect().left + monthBar.scrollLeft;
+    monthBar.scrollLeft = Math.max(0, left - (monthBar.clientWidth - activeMonth.offsetWidth) / 2);
+  }
+  bindHorizontalWheel(monthBar ?? bar);
+  const filterRow = bar.querySelector<HTMLElement>('.adv-guide-filter-row');
+  if (filterRow) bindHorizontalWheel(filterRow);
+
+  bar.querySelectorAll<HTMLButtonElement>('[data-guide-month]').forEach((button) => {
+    const value = button.dataset.guideMonth;
+    const month: GuideMonth = value === 'all' ? 'all' : Number(value);
+    if (month !== 'all' && (!Number.isInteger(month) || month < 1 || month > 12)) return;
+    button.addEventListener('click', () => timeline.onMonthChange(month));
   });
+
+  bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));
   bar.querySelector('[data-guide-sort]')?.addEventListener('click', () => {
     guideSortMode = guideSortMode === 'taste' ? 'new' : 'taste';
     onChange(current);
@@ -1535,7 +1584,8 @@ export function renderGuides(
   allPlaces: PlaceEntry[],
   filter: GuideFilter,
   onFilterChange: (next: GuideFilter) => void,
-  handlers: GuideHandlers
+  handlers: GuideHandlers,
+  timeline: GuideTimelineOptions
 ) {
   const mount = document.getElementById('adv-section-guides');
   if (!mount) return;
@@ -1546,14 +1596,23 @@ export function renderGuides(
   let streetMapGuides = filtered;
   syncGuideViewSwitch(() => onFilterChange(filter));
   syncGuideColorSwitch(() => onFilterChange(filter));
-  renderGuideFilterBar(searchedGuides, filter, onFilterChange, () => handlers.onOpenStreetMap(streetMapGuides, allPlaces));
   renderGuideMap(filtered, placeById, () => onFilterChange(filter));
   const shown = guideMapOn && guideCounty ? filterGuidesByCounty(filtered, guideCounty, placeById) : filtered;
   // 有喜好線索時依「適合我們」排，同分維持原順序；否則（或關掉時）新加入的排最前面，其餘維持原順序
   const ranks = guideRanks;
   const byId = new Map(searchedGuides.map((g) => [g.id, g]));
+  const savedGuides = guidePicks.flatMap((p) => byId.get(p.guide) ?? []);
+  const monthGuides = guideSavedOnly ? savedGuides : shown;
+  renderGuideFilterBar(
+    searchedGuides,
+    filter,
+    onFilterChange,
+    () => handlers.onOpenStreetMap(streetMapGuides, allPlaces),
+    timeline,
+    monthGuides
+  );
   const guides = guideSavedOnly
-    ? guidePicks.flatMap((p) => byId.get(p.guide) ?? [])
+    ? savedGuides
     : guideSortMode === 'date'
       ? sortByTaste(shown, guideAddedAt)
       : ranks && guideSortMode === 'taste'
@@ -1567,9 +1626,38 @@ export function renderGuides(
 
   mount.classList.toggle('adv-guide-list--compact', guideViewMode === 'list');
   const renderItem = guideViewMode === 'list' ? guideListRowHTML : guideCardHTML;
+  const sections = timeline.month !== 'all' && !guideSavedOnly
+    ? guideMonthSections(guides, timeline.occasions, timeline.month, timeline.today)
+    : null;
+  const defaultOpen = new Set((sections ?? []).filter((section) => section.key.startsWith('occasion:')).slice(0, 3).map((section) => section.key));
   mount.innerHTML = guides.length
-    ? guides.map((g) => renderItem(g, placeById, tripDayLabel(g, searchedGuides))).join('')
+    ? sections
+      ? sections.map((section) => {
+          const open = guideSectionOpenState.get(section.key) ?? defaultOpen.has(section.key);
+          const cardsClass = `adv-guide-section__cards${guideViewMode === 'list' ? ' adv-guide-list--compact' : ''}`;
+          return `<details class="adv-guide-section" data-guide-section="${esc(section.key)}"${open ? ' open' : ''}>
+            <summary class="adv-guide-section__head" aria-expanded="${open}">
+              <span class="adv-guide-section__title">${esc(section.emoji)} ${esc(section.label)}</span>
+              ${section.badge ? `<span class="adv-guide-section__badge">${esc(section.badge)}</span>` : ''}
+              <span class="adv-guide-section__count">${section.guides.length} 條</span>
+              <span class="adv-guide-section__chevron" aria-hidden="true">⌄</span>
+            </summary>
+            <div class="${cardsClass}">${section.guides.map((guide) => renderItem(guide, placeById, tripDayLabel(guide, searchedGuides))).join('')}</div>
+          </details>`;
+        }).join('')
+      : guides.map((g) => renderItem(g, placeById, tripDayLabel(g, searchedGuides))).join('')
     : `<p class="adv-empty">沒有符合的懶人包，試試換個關鍵字或按「全部」重設篩選</p>`;
+
+  mount.querySelectorAll<HTMLDetailsElement>('.adv-guide-section').forEach((section) => {
+    const key = section.dataset.guideSection;
+    const summary = section.querySelector<HTMLElement>('.adv-guide-section__head');
+    const syncDisclosureState = () => {
+      if (key) guideSectionOpenState.set(key, section.open);
+      summary?.setAttribute('aria-expanded', String(section.open));
+    };
+    section.addEventListener('toggle', syncDisclosureState);
+    syncDisclosureState();
+  });
 
   // 重新渲染（例如即時同步或切換模式）時保留使用者已展開的卡片
   openIds.forEach((id) => {
