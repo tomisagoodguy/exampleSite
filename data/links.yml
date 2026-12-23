@@ -150,6 +150,9 @@
       description: "理財相關 Podcast 完整逐字稿，方便搜尋與閱讀重點內容。"
 - category: "線上學習平台"
   links:
+    - title: "教育部全國社區大學課程查詢"
+      url: "https://cc.moe.edu.tw/course"
+      description: "教育部終身教育司的全國社區大學課程查詢平台，可依縣市、社區大學、年度、費用及課程名稱搜尋開課資訊。"
     - title: "Hahow 好學校"
       url: "https://hahow.in/group/programming/data-science"
       description: "Hahow 的數據科學與程式設計課程專區。"
