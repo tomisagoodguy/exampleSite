@@ -18,4 +18,4 @@
 
 ## 5. 部署與文件
 
-- [ ] 5.1 [after: 3.1, 4.1] push 後以新的完整 commit SHA 用一行 import 方式重新部署 line-webhook，並在 `.claude/rules/adventure-map-data.md` 懶人包段落補一條「🌟 這個月先去」說明（規則在 `month-picks.ts`、LINE 指令、不推播）。驗證：部署前對一行檔跑 `deno check`；LINE 打 `本月首選` 回的 3 條與網頁 12 月區塊一致
+- [x] 5.1 [after: 3.1, 4.1] push 後以新的完整 commit SHA 用一行 import 方式重新部署 line-webhook，並在 `.claude/rules/adventure-map-data.md` 懶人包段落補一條「🌟 這個月先去」說明（規則在 `month-picks.ts`、LINE 指令、不推播）。驗證：部署前對一行檔跑 `deno check`；LINE 打 `本月首選` 回的 3 條與網頁 12 月區塊一致
