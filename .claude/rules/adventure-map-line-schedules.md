@@ -166,3 +166,9 @@ paths:
 
 - **最後更新**：2026-12-14（每日去哪玩推播：喜歡／收藏回饋喜好、我的收藏）
 - **已知問題**：每週去哪玩的雲端環境還連不上 `sldo.gov.taipei`（士林官邸）與 `www.bella.tw`，這兩處的活動與店家無法核對
+
+## 部署 line-webhook
+
+> 自 CLAUDE.md 原文搬來（2026-12-24），沒有改寫。CLAUDE.md 仍保留「line-webhook 部署在舊專案 `zvomerdcsxvuymnpuvxk`」那條。
+
+- **沒有 Supabase CLI 時的部署方式**（2026-12-13 起，v47）：Supabase MCP 的 `deploy_edge_function` 只上傳一支 `index.ts`，內容是一行 `import "https://raw.githubusercontent.com/tomisagoodguy/exampleSite/<完整 commit SHA>/supabase/functions/line-webhook/index.ts";`（repo 公開，部署時由 Supabase 抓檔打包）。一定要用完整 SHA 釘版本，不要用 `main`；改完程式要先 push，再用新的 SHA 重新部署。部署前可在本機對這支一行的檔案跑 `deno check`，確認各檔都抓得到。有 CLI 時照常 `supabase functions deploy line-webhook --project-ref zvomerdcsxvuymnpuvxk --no-verify-jwt`

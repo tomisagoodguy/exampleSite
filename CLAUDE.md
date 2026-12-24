@@ -66,13 +66,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ./hugo.exe server -D --port 1314 --baseURL http://localhost:1314/   # 1313 被占用時
 ```
 
-> `hugo server` 開著時跑 `yarn build`，livereload 會重新整理頁面，Playwright 先前抓到的 DOM 元素全部失效；rebuild 後要重新 navigate 再測。
->
-> `hugo server` 是 Fast Render 模式：改了 `layouts/` 或 `yarn build` 換掉 bundle 後，**已開過的頁面不會重新產生**（curl 拿到的還是舊 HTML）。`touch` 該頁的內容檔（破關地圖是 `content/adventure-map/_index.md`）再看，或起 server 時加 `--disableFastRender`。`hugo server` 開著時 `yarn build` 偶爾會因檔案被鎖而失敗，再跑一次即可；但失敗過一次後 `hugo server` 常會卡在 sync，bundle 一直回 500（頁面像舊版或空白），要重開 server。**失敗時 `static/assets/` 可能已被刪掉、新檔沒搬進來**（bundle 仍引用 `island3d-*.js`，推上去立體小島會 404）：commit 前先 `git status` 確認 `static/assets/` 沒有 ` D`，有就關掉 `hugo server` 再 build 一次。
->
-> 換 port 一定要同時給 `--baseURL`：`list.html` 用 `absURL` 載 bundle，會指向 `localhost:1313`，跨 port 被 CORS 擋下，地圖整頁空白、沒有任何卡片。
->
-> 1313 已在跑**不代表 baseURL 是 1313**（可能是別的 session 用其他 baseURL 起的，曾指向 1414 導致整頁無樣式）。測試前先 `curl -s http://localhost:1313/adventure-map/ | grep -o 'href="[^"]*css[^"]*"'` 看 bundle 指向哪個 port，不對就自己開另一個 port＋`--baseURL`。
+> `hugo server` 的 Fast Render、換 port、建置失敗後 `static/assets/` 被刪等陷阱，寫在 `.claude/rules/local-dev-build.md`；開預覽或用 Playwright 測之前先讀。
 
 ### TypeScript 建置
 
@@ -86,11 +80,7 @@ yarn hugo:log                 # Hugo 建置 log → logs/hugo-build.log
 
 > `logs/` 已被 `.gitignore` 排除。遇到 build 錯誤時，先執行對應指令產生 log，再讓 Claude 讀取 `logs/` 下的檔案。
 
-**分包（2026-12-11 起）**：入口是 `src/apps/adventure-map/main.ts`（只有兩支 CSS 和 `import('./index')`），主程式、公帳 `ledger.ts`、行程地圖 `tripmap.ts`（含 Leaflet）、立體小島各自是 `static/assets/` 裡帶 hash 的分包。公帳在第一次 `renderAll` 後背景載入（`index.ts` `renderLedgerPanel`），行程地圖按下才載。
-
-- **不要把主程式改回直接當入口，分包也不能 import 入口裡的模組**：`list.html` 用 `js/adventure-map.bundle.js?v=…` 載入口，分包若從入口拿共用模組會用不帶 `?v=` 的網址，瀏覽器當成另一個模組，整個 App 初始化兩次、產生第二份狀態（曾讓「地圖選」一打開就被關掉）。分包需要的資料由呼叫端當參數傳進去，只用 `import type`。`vite.config.ts` 的 `codeSplitting.groups` 把 Vite 的 preload-helper 拆出來也是同一個原因。改完 build 後用 `grep -l 'adventure-map.bundle.js' static/assets/*.js` 確認沒有分包引用入口（應該沒有輸出）
-- `index.ts` 只能用 `import type` 引用 `ledger` / `tripmap`；要呼叫裡面的函式走 `loadLedgerModule()` 或 `await import('./tripmap')`，靜態 import 會把它們拉回首屏
-- `localDate` / `currentMonth` 搬到 `dates.ts`（`ledger.ts` 仍轉出），主程式用這兩個不必先載公帳
+**分包**：入口是 `src/apps/adventure-map/main.ts`，公帳、行程地圖、立體小島是分包。**不要把主程式改回直接當入口，分包也不能 import 入口裡的模組**（App 會初始化兩次）；細節與 build 後的檢查指令在 `.claude/rules/local-dev-build.md`。
 
 ### 型別檢查
 
@@ -128,9 +118,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 > **CRITICAL：破關地圖有自己的 Supabase 專案 `adventure-map`（`ugjqncbaaeghujjpkvnv`）**，2026-11-29 從 `my-case-tracker`（`zvomerdcsxvuymnpuvxk`）搬出：舊專案與 scrivener-flow 的 ETF 程式共用，容量用到 491／500 MB、IO 被耗盡，破關地圖整個停擺。SQL、RPC、資料一律對新專案下。
 > - **例外：LINE 記帳 webhook `line-webhook` 仍部署在舊專案**（LINE 的 webhook 網址與 secrets 都在那，搬了要到 LINE 後台重設），程式裡寫死 `DB_URL` 直連新專案，不用自動提供的 `SUPABASE_URL`。部署這支函式時 `project_id` 要用 `zvomerdcsxvuymnpuvxk`；`static/adventure-map/line-ledger/` 的 `API_URL` 也保持舊專案網址
-> - **沒有 Supabase CLI 時的部署方式**（2026-12-13 起，v47）：Supabase MCP 的 `deploy_edge_function` 只上傳一支 `index.ts`，內容是一行 `import "https://raw.githubusercontent.com/tomisagoodguy/exampleSite/<完整 commit SHA>/supabase/functions/line-webhook/index.ts";`（repo 公開，部署時由 Supabase 抓檔打包）。一定要用完整 SHA 釘版本，不要用 `main`；改完程式要先 push，再用新的 SHA 重新部署。部署前可在本機對這支一行的檔案跑 `deno check`，確認各檔都抓得到。有 CLI 時照常 `supabase functions deploy line-webhook --project-ref zvomerdcsxvuymnpuvxk --no-verify-jwt`
-> - 舊專案裡的 `dating_map_*` 表與函式已於 2026-11-29 刪除
-> - 搬家暫存表 `tmp_migrate` 與 `http` 擴充已於 2026-11-29 刪除，搬家沒有留下任何暫存物件
+> - 部署 `line-webhook`（尤其沒有 Supabase CLI、要用 MCP 部署時）先讀 `.claude/rules/adventure-map-line-schedules.md` 的「部署 line-webhook」；搬家留下的清理紀錄在 `adventure-map-data.md`
 
 1. `layouts/adventure-map/list.html` — 在 `<head>` 注入 `window.DATING_MAP_SUPABASE_URL` / `window.DATING_MAP_SUPABASE_KEY`（anon/publishable key，設計上可公開，非機密）
 2. `src/apps/adventure-map/supabase.ts` — 建立 Supabase client，提供 `fetchPlaces` / `proposePlace` / `updatePlace` / `deletePlace` / `toggleLike` / `fetchCategories` / `upsertCategory` / `deleteCategory`，並用 `subscribeToPlaces` / `subscribeToCategories` 做即時同步（Realtime）
@@ -145,7 +133,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | 規則檔 | 什麼時候載入／該讀 | 內容 |
 | --- | --- | --- |
 | `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料；補座標、大批匯入地點前 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
-| `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、吃大餐、吃飯站、Threads 抓取、全部功能選單、活動、個人提醒、健檢／回憶／快訊 |
+| `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播；部署 line-webhook 前 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、吃大餐、吃飯站、Threads 抓取、全部功能選單、活動、個人提醒、健檢／回憶／快訊 |
 | `adventure-map-achievements-trips.md` | 改成就、點亮台灣、旅行卡片與介紹頁 | 成就兩張表與解鎖規則、點亮台灣、探索雷達、旅行介紹頁、行程地圖 |
 | `adventure-map-ledger.md` | 改公帳、記一筆、對帳 | 公帳欄位、核對、預算、外幣、寶寶的飲料、個人卡、銀行對帳單 |
 | `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |
@@ -153,17 +141,10 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | `travel-skills.md` | 使用者要排旅行、查景點（多半不碰檔案，要主動讀） | 旅遊 skill 怎麼選、已移除的 skill、新旅行一條龍七步驟 |
 | `archify.md` | 要畫架構圖、流程圖（多半不碰檔案，要主動讀） | archify 什麼時候用、安裝、輸出位置、網路、不要做的事 |
 | `spectra.md` | 跑 `spectra` 指令、改 `openspec/` | 專案 context、`.spectra.yaml` 設定、CLI 陷阱 |
+| `local-dev-build.md` | 開 `hugo server`、`yarn build`、改 `vite.config.ts`、用 Playwright 測之前 | hugo server 陷阱、換 port、分包規則與 build 後檢查、Vite 輸出路徑 |
+| `src-modules.md` | 碰 `src/` | `src/` 各模組一行說明 |
 | `styles.md` | 改 CSS、layouts | 全站與破關地圖的日系繪本風、夜晚 token |
 | `content-writing.md` | 寫文章、Obsidian 筆記 | 潤稿、文章結構、圖片、表格、Obsidian |
-
-### Vite 打包輸出路徑（`yarn build` 後的結果）
-
-| 入口 | 輸出位置 |
-| --- | --- |
-| `src/apps/adventure-map/index.html` | `static/js/adventure-map.bundle.js` + `static/css/adventure-map.bundle.css` |
-| 共用 JS chunks | `static/assets/` |
-
-> 破關地圖主畫面是純清單看板，**唯一的地圖是「✈️ 旅行」卡片的「🗺️ 行程地圖」**（`tripmap.ts`，Leaflet `circleMarker`＋編號 `divIcon`，沒用 MarkerCluster）；`lat` / `lng` 另用於 `region` 判定。底圖用 Esri `World_Light_Gray_Base`（免金鑰；行程地圖浮層 `.adv-tripmap` 固定用白天 token，系統深色時也不切深色底圖）：OSM 預設圖磚滿是廟宇、店家圖示會蓋過標記，CARTO 已改成要 API key（顯示「API KEY REQUIRED」），也不要疊 `World_Light_Gray_Reference`（大比例尺時區名會放大成整片模糊字）。
 
 ### layouts/ 覆寫規則
 
@@ -188,27 +169,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 ### src/ 模組說明
 
-```text
-src/
-├── apps/adventure-map/     # 破關地圖（清單看板 + Supabase）
-│   ├── data.ts             # 分類設定（CATEGORY_CONFIG）、地區名稱與介紹（REGION_LABEL / REGION_INFO）
-│   ├── supabase.ts         # Supabase client、CRUD、Realtime 訂閱、懶人包（fetchGuides）與成就（fetchAchievements）讀取
-│   ├── geocode.ts          # 提案／編輯時以 ArcGIS 自動補座標
-│   ├── voice.ts            # 懶人包語音導覽（Web Speech API，逐段朗讀＋目前站狀態）
-│   ├── poster.ts           # 行程海報：Canvas 繪卷海報／時程甘特＋匯出 PNG（不畫地圖圖磚，避免 canvas tainted）
-│   ├── tripplanner.ts      # 🧳 長假規劃器：從懶人包組多日方案（純函式＋modal，動態載入）
-│   ├── tripmap.ts          # 旅行行程地圖：分天編號路線＋箭頭、播放動畫、吃的／逛的圖層、站點附近資訊卡、定位
-│   ├── countymap.ts        # 台灣縣市地圖選擇器（願望清單、懶人包的「🗺️ 地圖選」）
-│   ├── island3d.ts         # 地圖選的 🏝️ 立體小島（Three.js，動態載入）
-│   ├── taiwan-shape.ts     # 縣市 SVG 路徑（scripts/build-taiwan-shape.py 產生）
-│   ├── photos.ts           # 回憶照片：讀 window.DATING_MAP_PHOTOS、卡片縮圖列、燈箱
-│   ├── ledger.ts           # 💰 公帳分頁：流水、核對信用卡帳單、月度回顧、記一筆表單
-│   ├── fly.ts              # 換階段動畫：重畫前 captureCard、refresh 後 flyCard，卡片飛到新位置（看不到就飛進分頁按鈕／流程條），靠卡片上的 data-place 找新卡片
-│   ├── ui.ts               # 面板 UI 邏輯（面板、懶人包時間軸、成就徽章、Modal、Toast）
-│   └── index.ts            # 入口，組合各模組
-└── shared/
-    └── types.ts            # PlaceEntry 等共用型別
-```
+各模組一行說明在 `.claude/rules/src-modules.md`（碰 `src/` 自動載入）；要查程式直接用 CodeGraph。
 
 ---
 
