@@ -62,7 +62,7 @@
                 {{ range first 6 (.Site.Taxonomies.categories.ByCount) }}
                 <li>
                     <a href="{{ .Page.Permalink }}">{{ .Page.Title }}</a>
-                    <span style="color:#999; font-size:12px;">({{ .Count }})</span>
+                    <span style="color:var(--pb-muted); font-size:12px;">({{ .Count }})</span>
                 </li>
                 {{ end }}
                 <li style="margin-top:8px; border-top:1px solid #eee; padding-top:8px;">

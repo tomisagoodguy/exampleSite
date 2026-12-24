@@ -2013,6 +2013,16 @@ pre:hover .copy-button,
   font-size: 0.85rem;
 }
 
+/* .small 是 80%，疊上去只剩 10.9px */
+.hc--posts .post-meta .small {
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.hc--posts .post-meta .mx-2 {
+  margin: 0 2px !important;
+}
+
 .hc--posts .card-text {
   margin-bottom: 0.5rem !important;
   font-size: 0.95rem;
@@ -3638,7 +3648,6 @@ body.dark-mode .btn-read-more-red    { background-color: #c82333; }
   font-size: 0.58em;
   font-weight: 600;
   letter-spacing: 2px;
-  opacity: 0.7;
   text-transform: uppercase;
   line-height: 1.5;
 }
@@ -4044,8 +4053,15 @@ body.scrolled .navigation .navbar {
 .section-title.text-primary { background-image: linear-gradient(transparent 62%, var(--pb-mark-blue) 62%, var(--pb-mark-blue) 92%, transparent 92%); }
 .section-title.text-danger { background-image: linear-gradient(transparent 62%, var(--pb-coral-l) 62%, var(--pb-coral-l) 92%, transparent 92%); }
 
+/* 綠字壓在綠色螢光筆上對比只有 2.7，混一點墨色 */
+h2.section-title.text-success,
+h3.section-title.text-success {
+  color: color-mix(in srgb, var(--pb-green) 65%, var(--pb-ink)) !important;
+}
+
+/* 副標壓在螢光筆底線上，用次要文字色對比不到 4.5 */
 .section-title-sub {
-  color: var(--pb-muted) !important;
+  color: var(--pb-ink) !important;
 }
 
 .widget-title {
