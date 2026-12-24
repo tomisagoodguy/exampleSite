@@ -1371,6 +1371,18 @@ export async function toggleLike(passphrase: string, id: number, identity: Ident
   return data as PlaceEntry;
 }
 
+/** 「仍在營業」：清掉歇業／展期標記並記下查過時間（p_checked 用預設 now()），每週檢查 90 天內不再查這家 */
+export async function clearStale(passphrase: string, id: number): Promise<PlaceEntry> {
+  const { data, error } = await supabase.rpc('dating_map_set_stale', {
+    p_passphrase: passphrase,
+    p_id: id,
+    p_reason: null,
+  });
+
+  if (error) throw error;
+  return data as PlaceEntry;
+}
+
 /** 投表情（🔥 超想去／💸 太貴／👎 不要）；同一種再按一次＝取消。跟 LINE「超想去 XX」同一支 RPC */
 export async function setReaction(passphrase: string, id: number, identity: Identity, reaction: Reaction): Promise<PlaceEntry> {
   const { data, error } = await supabase.rpc('dating_map_set_reaction', {

@@ -45,6 +45,6 @@
 
 - Affected specs: adventure-map-mobile-nav（新增）、adventure-map-today-picks（新增）、adventure-map-wishlist-browse（新增）
 - Affected code:
-  - Modified: layouts/adventure-map/list.html, src/apps/adventure-map/index.ts, src/apps/adventure-map/ui.ts, src/apps/adventure-map/styles/map.css, src/apps/adventure-map/rainplan.ts, .claude/rules/adventure-map-ui.md
-  - New: src/apps/adventure-map/today.ts, src/apps/adventure-map/placemap.ts, src/apps/adventure-map/heat.ts, scripts/check-heat.ts, scripts/check-today-picks.ts, scripts/mobile-ia-audit.py
+  - Modified: layouts/adventure-map/list.html, src/apps/adventure-map/index.ts, src/apps/adventure-map/ui.ts, src/apps/adventure-map/styles/map.css, src/apps/adventure-map/rainplan.ts, src/apps/adventure-map/fly.ts, src/apps/adventure-map/supabase.ts, src/apps/adventure-map/occasions.ts, .claude/rules/adventure-map-ui.md
+  - New: src/apps/adventure-map/today.ts, src/apps/adventure-map/placemap.ts, src/apps/adventure-map/heat.ts, scripts/check-heat.ts, scripts/check-today-picks.ts, scripts/check-tabs.ts, scripts/check-quickfilter.ts, scripts/mobile-ia-audit.py, src/apps/adventure-map/tabs.ts, src/apps/adventure-map/quickfilter.ts
   - Removed: none

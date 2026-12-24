@@ -34,6 +34,9 @@ export function groupDefaultTab(group: TabGroup, hasProposed: boolean): TabId {
   return 'ledger';
 }
 
+/** 手機開場（沒帶 ?tab= 或認不得）：有提案就看提案，否則看 ✨ 推薦 */
+export const mobileOpeningTab = (hasProposed: boolean): TabId => (hasProposed ? 'proposed' : 'today');
+
 /**
  * 網址 ?tab= 對到的子畫面；LINE 的「看雷達圖」帶 explore＝成就分頁並展開等級卡。
  * 不認得（或空的）回 null，由開場規則決定。

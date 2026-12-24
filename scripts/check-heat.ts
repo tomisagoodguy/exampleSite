@@ -15,7 +15,7 @@ const place = (over: Partial<PlaceEntry>): PlaceEntry => ({
   ...over,
 });
 
-// spectra-scenario: adventure-map-today-picks / Place heat score / heat values
+// spectra-scenario: adventure-map-today-picks / Nope excludes regardless of likes / heat values
 const rows: [Partial<PlaceEntry>, number | null][] = [
   [{ liked_by: [], reactions: {}, note: undefined, created_at: '2026-10-01T03:00:00Z' }, 0],
   [{ liked_by: ['阿康'], reactions: {}, created_at: '2026-10-01T03:00:00Z' }, 2],

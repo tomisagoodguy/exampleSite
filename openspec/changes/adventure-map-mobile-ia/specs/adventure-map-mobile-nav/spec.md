@@ -59,6 +59,11 @@ On first render at a viewport narrower than 900px, when no `?tab=` parameter is 
 
 A `?tab=` parameter SHALL open the matching group and sub-view on all viewports.
 
+#### Scenario: Every legacy value maps
+
+- **WHEN** the page opens with one of the `?tab=` values below
+- **THEN** the listed group is active and `data-active-tab` is the listed value; an unknown value falls back to the opening rule
+
 ##### Example: tab mapping
 
 | `?tab=` | Group | `data-active-tab` |

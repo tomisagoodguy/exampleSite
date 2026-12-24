@@ -2211,6 +2211,15 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     display: none;
   }
 
+  /* 搜尋框與區塊頂端少留一點，子畫面第一個按鈕（＋ 新增旅行這類）落在 y < 200 */
+  .adv-page:not([data-active-tab="today"]) .adv-search-wrap {
+    padding-top: 8px;
+  }
+
+  .adv-page:not([data-active-tab="today"]) .adv-section {
+    padding-top: 10px;
+  }
+
   .adv-page:not([data-active-tab="today"]) :is(.adv-hero__inner, .adv-hero__text, .adv-hero__tools) {
     display: contents;
   }

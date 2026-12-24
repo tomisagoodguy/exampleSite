@@ -224,8 +224,9 @@ export function renderOccasionCard(opts: OccasionCardOptions): void {
   const state = weekendWeather(today, opts.rerender);
   const rainy = state.status === 'ok' && state.days.some(isRainy);
   const cold = state.status === 'ok' && state.days.some((d) => isCold(d));
+  // 節慶傳空陣列，所以回來的只有存的生日／紀念日
   const savedUpcoming = (opts.feastSaved?.length ? feastDates([], opts.feastSaved, today) : []).filter(
-    (d) => d.source === 'saved' && d.daysLeft >= 0 && d.daysLeft <= 14
+    (d) => d.daysLeft >= 0 && d.daysLeft <= 14
   );
 
   if (!active.length && !savedUpcoming.length && state.status !== 'ok') {

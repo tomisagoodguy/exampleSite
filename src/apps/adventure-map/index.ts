@@ -97,7 +97,7 @@ import { QUICK_NONE, type QuickFilter, type QuickKey } from './quickfilter';
 import type { PlaceMapHandle } from './placemap';
 import { isWet } from '../../../supabase/functions/line-webhook/weather-rules';
 import type { DayWeather } from './rainplan';
-import { TAB_GROUP, groupDefaultTab, isTabGroup, isTabId, resolveTabParam, type TabGroup, type TabId } from './tabs';
+import { TAB_GROUP, groupDefaultTab, isTabGroup, isTabId, mobileOpeningTab, resolveTabParam, type TabGroup, type TabId } from './tabs';
 import {
   fetchPlaces,
   fetchEvents,
@@ -154,6 +154,7 @@ import {
   resetToIdea,
   toggleLike,
   setReaction,
+  clearStale,
   getStoredPassphrase,
   getDataVersion,
   hasDataCache,
@@ -943,7 +944,7 @@ class DatingMapApp {
    */
   private defaultTab(): string {
     const count = (status: PlaceEntry['status'][]) => this.allPlaces.filter((p) => status.includes(p.status)).length;
-    if (isMobileView()) return count(['proposed']) ? 'proposed' : 'today';
+    if (isMobileView()) return mobileOpeningTab(count(['proposed']) > 0);
     if (count(['proposed'])) return 'proposed';
     if (count(['confirmed', 'done'])) return 'itinerary';
     if (count(['idea'])) return 'idea';
@@ -1137,6 +1138,7 @@ class DatingMapApp {
         onReschedule: (p) => this.reschedulePlace(p),
         onReorder: (dayKey, orderedIds) => this.reorderDay(dayKey, orderedIds),
         onShare: (p) => this.sharePlace(p),
+        onDismissStale: (p) => void this.dismissStale(p),
         onBulkReset: (places, scope) => this.bulkReset(places, scope),
       }, {
         filter: this.ideaQuick,
@@ -2045,9 +2047,15 @@ class DatingMapApp {
     const fresh = this.todayWeather?.date === today && Date.now() - this.todayWeather.at < TODAY_WEATHER_TTL_MS;
     if (fresh || this.todayWeatherLoading) return;
     this.todayWeatherLoading = true;
-    this.rainPlanModule ??= import('./rainplan').catch(chunkFailed);
+    // 推薦頁天氣查不到不跳錯誤：分包載不到也只寫 console，不記住失敗，之後按雨天備案會再載一次並照常提示
+    const load =
+      this.rainPlanModule ??
+      import('./rainplan').then((mod) => {
+        this.rainPlanModule = Promise.resolve(mod);
+        return mod;
+      });
     const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), TODAY_WEATHER_TIMEOUT_MS));
-    const request = this.rainPlanModule.then(async (mod) => {
+    const request = load.then(async (mod) => {
       if (!mod) return null;
       const byDay = await mod.requestWeather([{ date: today, at: SHILIN }], today);
       return byDay.get(today) ?? null;
@@ -2858,7 +2866,8 @@ class DatingMapApp {
 
     const from = captureCard(idea.id);
     const saved = await this.withPassphrase(async (pw) => {
-      await toggleLike(pw, idea.id, identity);
+      // dating_map_toggle_like 是切換：已經按過讚的再呼叫會把讚取消，所以只在還沒讚時補一個
+      if (!(idea.liked_by ?? []).includes(identity)) await toggleLike(pw, idea.id, identity);
       return updatePlace({
         passphrase: pw,
         id: idea.id,
@@ -3027,6 +3036,14 @@ class DatingMapApp {
     this.allPlaces = this.allPlaces.map((p) => (p.id === saved.id ? { ...p, reactions: saved.reactions, liked_by: saved.liked_by } : p));
     if (refresh) await this.refresh();
     return saved;
+  }
+
+  /** 「仍在營業」：清掉歇業／展期標記；展期的備註日期沒改，下週檢查仍會標回去 */
+  private async dismissStale(place: PlaceEntry) {
+    const saved = await this.withPassphrase((pw) => clearStale(pw, place.id));
+    if (!saved) return;
+    showToast(`已清掉「${place.name}」的標記`);
+    await this.refresh();
   }
 
   private async toggleLike(place: PlaceEntry) {

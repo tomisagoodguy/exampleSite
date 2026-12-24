@@ -34,7 +34,7 @@
 
 ### 分頁群組只是 data-active-tab 之上的一層
 
-保留現有 7＋1 個 `data-active-tab` 值與各 `.adv-section[data-tab]`，另加一個 `today` 值；新增常數 `TAB_GROUP`（`today|idea|guides|events` → `explore`、`proposed|itinerary` → `plan`、`achievements|trips` → `memories`、`ledger` → `ledger`），`setActive` 依它更新新的底部列與子畫面切換列，並把群組寫到 `#adv-app-root[data-active-group]`。
+保留現有 7＋1 個 `data-active-tab` 值與各 `.adv-section[data-tab]`，另加一個 `today` 值；新增常數 `TAB_GROUP`（放在 `src/apps/adventure-map/tabs.ts`，跟 `groupDefaultTab`、`resolveTabParam`、`mobileOpeningTab` 一起當純函式測，`scripts/check-tabs.ts`；`today|idea|guides|events` → `explore`、`proposed|itinerary` → `plan`、`achievements|trips` → `memories`、`ledger` → `ledger`），`setActive` 依它更新新的底部列與子畫面切換列，並把群組寫到 `#adv-app-root[data-active-group]`。
 理由：`map.css` 依 `data-active-tab` 藏篩選列、`activeRenderGroup`、dirty 重畫、桌面 deskbar 全部照舊運作，改動面最小。
 替代方案：改成 4 個新的 tab 值並重寫 render 分組——要動所有 CSS 選擇器和 LINE 連結，風險高、收益小。
 
@@ -45,7 +45,7 @@
 
 ### 熱度與今天推薦是純函式、放在 src/apps/adventure-map
 
-`heat.ts` 輸出 `placeHeat(p, today)`、`isBaobaoWant(p)`；`today.ts` 輸出 `todayPicks(places, { today, season, wet })`。兩者不碰 DOM、不讀網路，引用 `reactions.ts` 的 `isNoped`／`isFired`，季節用 `month-rules.ts` 的 `seasonOfMonth`（12–2 月 winter）；地點本身沒有季節欄位（2026-12-24 apply 時查證 `dating_map_places` 無 `seasons`，`PlaceEntry.seasons` 永遠是空的），改用「有這個地點當站的懶人包標了哪些季節」（`placeSeasons(guides)`，全年皆宜的懶人包不算，使用者 2026-12-24 選定），用 `scripts/check-heat.ts`、`scripts/check-today-picks.ts`（`node:assert`，`npx -y tsx` 執行）驗證規格裡的 Example 表。
+`heat.ts` 輸出 `placeHeat(p, today)`、`isBaobaoWant(p)`；`today.ts` 輸出 `todayPicks(places, { today, inSeason, wet })`（季節由 `today` 推算，不另傳）。兩者不碰 DOM、不讀網路，引用 `reactions.ts` 的 `isNoped`／`isFired`，季節用 `month-rules.ts` 的 `seasonOfMonth`（12–2 月 winter）；地點本身沒有季節欄位（2026-12-24 apply 時查證 `dating_map_places` 無 `seasons`，`PlaceEntry.seasons` 永遠是空的），改用「有這個地點當站的懶人包標了哪些季節」（`placeSeasons(guides)`，全年皆宜的懶人包不算，使用者 2026-12-24 選定），用 `scripts/check-heat.ts`、`scripts/check-today-picks.ts`（`node:assert`，`npx -y tsx` 執行）驗證規格裡的 Example 表。
 理由：專案沒有測試框架，既有慣例就是 `scripts/check-*.ts`。
 替代方案：沿用 LINE 的 `suggest.ts`——它以懶人包為單位且綁 Supabase 讀取，網頁要的是地點層級的推薦，硬接要拆很多。
 
@@ -78,7 +78,7 @@
 
 ### 行程先列未來
 
-`groupItineraryByDay` 排序改為：今天以後的日子由近到遠 → 未排日期 → 過去的日子由近到遠收進一個預設收合的「📒 已去過 N 天」。手機桌面都套用（是內容排序，不是版面）。
+行程排序改為（`groupItineraryByDay` 本身不變，在 `ui.ts` 呼叫端把各天拆成未來與過去）：今天以後的日子由近到遠 → 未排日期 → 過去的日子由近到遠收進一個預設收合的「📒 已去過 N 天」。手機桌面都套用（是內容排序，不是版面）。
 
 ### 開場分頁在手機與桌面分開判斷
 
@@ -99,8 +99,8 @@
 - `#adv-app-root` 多一個屬性 `data-active-group`
 - `placeHeat(p: PlaceEntry, today: string): number | null`
 - `placeSeasons(guides: { seasons: string[]; stops: { place_id: number | null }[] }[]): Map<number, Set<string>>`
-- `todayPicks(places: PlaceEntry[], opts: { today: string; season: string; inSeason: Map<number, Set<string>>; wet: boolean | null }): { place: PlaceEntry; reasons: string[] }[]`（`wet: null` 代表天氣查不到）
-- `openPlaceMap(mount: HTMLElement, places: PlaceEntry[], onPropose: (p: PlaceEntry) => void): { destroy(): void }`
+- `todayPicks(places: PlaceEntry[], opts: { today: string; inSeason: Map<number, Set<string>>; wet: boolean | null }): { place: PlaceEntry; reasons: string[] }[]`（`wet: null` 代表天氣查不到）
+- `openPlaceMap(mount: HTMLElement, places: PlaceEntry[], onPropose: (p: PlaceEntry) => void): Promise<{ update(places: PlaceEntry[]): void }>`（每次篩選後用 `update` 重畫，同一個 mount 只建一次地圖）
 
 **Failure modes**
 
@@ -111,8 +111,8 @@
 
 **Acceptance criteria**
 
-- `npx -y tsx scripts/check-heat.ts`、`npx -y tsx scripts/check-today-picks.ts` 全過，涵蓋規格裡的 Example 表與 Scenario
-- tsc（CLAUDE.md 的指定入口指令）無錯誤；`yarn build` 成功；`CHECK_BUNDLE_ALL=1 python .githooks/check-bundle.py` 通過；`static/assets/placemap-*.js` 存在且入口 bundle 不含 markercluster
+- `npx -y tsx scripts/check-heat.ts`、`scripts/check-today-picks.ts`、`scripts/check-tabs.ts`、`scripts/check-quickfilter.ts` 全過，涵蓋規格裡的 Example 表與純函式能驗的 Scenario
+- tsc 無錯誤：`npx tsc --noEmit --strict --target es2020 --module esnext --moduleResolution bundler --lib es2022,dom,dom.iterable --allowImportingTsExtensions --skipLibCheck src/apps/adventure-map/index.ts src/apps/adventure-map/placemap.ts`（CLAUDE.md 那行用 `es2020` lib，`line-webhook` 的 `.at()`／`Object.hasOwn` 會報 TS2550、`.ts` 副檔名 import 報 TS5097，不是這次的程式；Vite 預設輸出本來就支援 es2022）；`yarn build` 成功；`CHECK_BUNDLE_ALL=1 python .githooks/check-bundle.py` 通過；`static/assets/placemap-*.js` 存在且入口 bundle 不含 markercluster
 - `scripts/mobile-ia-audit.py` 改版後重跑：390px 底部列 4 顆不截字；情境 A（找台北下雨可去、寶寶想去的點）步驟數少於改版前基準；所有分頁無主控台錯誤
 - Playwright 截圖確認 390px 與 1280px、白天與夜晚主題各一輪；1280px 的 deskbar 與規劃看板和改版前截圖一致
 - `?tab=` 對照表每一列實測一次
@@ -166,14 +166,16 @@
 | 開場分頁（手機、沒有提案） | 行程 | ✨ 今天推薦 |
 | 底部列 | 7 顆、各 52–57px 寬 | 4 顆、各約 89–91×52px，白天／夜晚都不截字 |
 | 非推薦分頁標題列高 | Hero 約 245px＋橫幅約 90px | 精簡標題列 62px、橫幅只在推薦頁 |
-| 非推薦分頁第一個可操作內容 | y≈365–430 | y≈146（記帳 88） |
+| 非推薦分頁第一個可操作內容 | y≈365–430 | 搜尋框 y≈140（記帳 88）；子畫面自己的第一顆按鈕（＋ 新增旅行、🧳 長假規劃器）y=194 |
 | 情境 A（台北、下雨可去、寶寶想去） | 5 下，展開後逐列掃 88 列 | 3 下（願望清單 → ☔ 下雨可去 → 💕 寶寶要去），92 筆，第一個候選 y=353 在首屏內，列上直接標 🔥 寶寶／❤️ 阿康／☔ 室內 |
 | 情境 B（這週定案行程） | 0 下但 12/26 在第 3.95 屏 | 1 下（計畫），12/26 在 y=393 首屏內，已去過收進「📒 已去過」 |
-| 願望清單第一塊內容 | 篩選 4 層後 y≈600–820 | 「💕 我們挑過的」y≈308–311（< 320） |
+| 願望清單第一塊內容 | 篩選 4 層後 y≈600–820 | 「💕 我們挑過的」y≈298（< 320） |
 | 各子畫面主控台程式錯誤 | 0 | 0（只剩假資料的 404 與 web-weather CORS） |
 | 願望清單 <44px 觸控 | 45 | 89：精簡標題列、快速篩選、清單｜地圖、滑卡都是 40px 高，加上「我們挑過的」12 列的列內按鈕 |
 
 - 情境 A 的「台北」：3 下拿到的是全台寶寶想去的室內點，「我們挑過的」依熱度排，第一個不一定在台北；要限縮台北再按「📍 附近」（第 4 下）或「⚙️ 篩選 › 北北基」（第 4、5 下）
 - 舊版情境 A_legacy 的 `.adv-tab` 已不存在，重跑時記為 failed；改版前的數字以上面的「改版前基準」為準
 - 地圖模式（5.4）收起「我們挑過的」、自動找到、分組與清單，只留地圖：篩選後的全部地點都在地圖上，清單那幾塊在地圖下方只會把地圖推出首屏
+- verify 後（2026-12-24）重跑 `logs/mobile-audit-after3`：原本 ＋ 新增旅行在 y=208、超過規格的 200，把手機非推薦畫面的搜尋框上方留白 14→8px、區塊上方 18→10px 後是 194
+- verify 後一併修掉的既有問題：「仍在營業」按鈕從 `cbb13c6` 起沒接上（`index.ts` 沒傳 `onDismissStale`，`supabase.ts` 也沒有呼叫 `dating_map_set_stale` 的函式），補上 `clearStale`；`goIdea` 對已按讚的人再呼叫 `dating_map_toggle_like`（切換）會把讚取消，改成只在還沒讚時補讚（願望清單、推薦卡、地圖彈窗的提案都走這裡）；推薦頁天氣分包載不到改成只寫 console、不跳錯誤也不記住失敗
 - 地圖分包載入逾時 12 秒就當失敗：實測遇過預載同一支失敗後 `import()` 一直不回、畫面停在空白地圖

@@ -32,9 +32,10 @@ assert.equal(seasonOfDate('2026-03-01'), 'spring');
     place(3, { area: daTong, reactions: { 小黃: 'fire' } }), // 3
     place(4, { area: daTong, liked_by: ['阿康', '小黃'] }), // 4
     place(5, { area: '新北市瑞芳區', liked_by: ['阿康'] }), // 2
-    place(6, { area: '新北市淡水區', liked_by: ['小黃'], created_at: '2026-12-01T03:00:00Z' }), // 2，比 5 新
+    place(6, { area: '新北市淡水區', created_at: '2026-12-20T03:00:00Z' }), // 1：14 天內新加入
   ];
-  assert.deepEqual(ids(todayPicks(places, { today: TODAY, inSeason: none, wet: null })), [1, 2, 6, 5]);
+  // 前四高都在大同區、第五高在瑞芳區 → 兩個大同區、瑞芳區、再來是大同區以外的下一名
+  assert.deepEqual(ids(todayPicks(places, { today: TODAY, inSeason: none, wet: null })), [1, 2, 5, 6]);
 }
 
 // 最多 5 個；同分新的在前、再 id 大的在前

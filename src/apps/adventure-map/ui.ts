@@ -48,6 +48,7 @@ import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved'
 import type { TodayPick } from './today';
 import { placeFans, placeHeat, showName } from './heat';
 import { applyQuick, type QuickFilter, type QuickKey } from './quickfilter';
+import { groupItineraryByDay, splitItineraryDays, UNSCHEDULED_KEY } from './itinerary-days';
 
 /**
  * 依實際出現在資料中的分類，動態產生篩選 chips
@@ -448,7 +449,6 @@ function bindActions(mount: HTMLElement, places: PlaceEntry[], actions: CardActi
   });
 }
 
-const UNSCHEDULED_KEY = '__unscheduled__';
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** 只有 2 筆以上才出現；1 筆時卡片上的單筆按鈕就夠了。一次動到整區，放在清單最下面、做成小字連結，不跟定案搶目光 */
@@ -462,30 +462,6 @@ function dayLabel(dayKey: string): string {
   const d = new Date(`${dayKey}T00:00:00`);
   if (isNaN(d.getTime())) return `📅 ${dayKey}`;
   return `📅 ${dayKey}（週${WEEKDAYS[d.getDay()]}）`;
-}
-
-function groupItineraryByDay(itinerary: PlaceEntry[]): [string, PlaceEntry[]][] {
-  const groups = new Map<string, PlaceEntry[]>();
-  for (const place of itinerary) {
-    const key = place.visit_date || UNSCHEDULED_KEY;
-    if (!groups.has(key)) groups.set(key, []);
-    (groups.get(key) as PlaceEntry[]).push(place);
-  }
-
-  for (const list of groups.values()) {
-    list.sort((a, b) => {
-      const orderA = a.sort_order ?? Number.MAX_SAFE_INTEGER;
-      const orderB = b.sort_order ?? Number.MAX_SAFE_INTEGER;
-      if (orderA !== orderB) return orderA - orderB;
-      return a.id - b.id;
-    });
-  }
-
-  return Array.from(groups.entries()).sort(([a], [b]) => {
-    if (a === UNSCHEDULED_KEY) return 1;
-    if (b === UNSCHEDULED_KEY) return -1;
-    return a.localeCompare(b);
-  });
 }
 
 function getDragAfterElement(container: HTMLElement, y: number): Element | null {
@@ -931,10 +907,7 @@ function renderPlanColumn(allPlaces: PlaceEntry[], actions: CardActions, ideaCou
     if (itinerary.length) {
       const groups = groupItineraryByDay(itinerary);
       // 今天以後的日子先列（近到遠）、再來未排日期，過去的日子收進「📒 已去過」（近到遠）
-      const today = todayTaipei();
-      const isPast = (key: string) => key !== UNSCHEDULED_KEY && key < today;
-      const upcoming = groups.filter(([key]) => !isPast(key));
-      const past = groups.filter(([key]) => isPast(key)).reverse();
+      const { upcoming, past } = splitItineraryDays(groups, todayTaipei());
       // 已去過（done）是紀錄，不在退回範圍
       const pending = (places: PlaceEntry[]) => places.filter((p) => p.status === 'confirmed');
       const dayHTML = ([dayKey, places]: [string, PlaceEntry[]]) => `

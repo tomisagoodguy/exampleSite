@@ -6,7 +6,7 @@ Defines how the adventure map wishlist is browsed once it holds thousands of pla
 
 ### Requirement: Signalled places shown first
 
-The 願望清單 sub-view SHALL show a 「💕 我們挑過的」 block above all other wishlist content, listing idea places with heat ≥ 2 (see the heat score in adventure-map-today-picks) sorted by heat descending, then newer `created_at`. The block SHALL show at most 12 rows and a 「看全部 N 筆」 button when more exist. When no place qualifies, the block SHALL be hidden.
+The 願望清單 sub-view SHALL show a 「💕 我們挑過的」 block directly below the quick filter row and the 清單｜地圖 switch, above every other wishlist list (recently added, region groups, county map), listing idea places with heat ≥ 2 (see the heat score in adventure-map-today-picks) sorted by heat descending, then newer `created_at`. The block SHALL show at most 12 rows and a 「看全部 N 筆」 button when more exist. When no place qualifies, the block SHALL be hidden.
 
 #### Scenario: Liked place listed first
 
