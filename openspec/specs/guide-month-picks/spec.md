@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Guide month picks select the routes worth doing first in a chosen month (three on LINE, up to 18 on the web), so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
+Guide month picks select the routes worth doing first in a chosen month (three on LINE, all eligible routes in ranked order on the web), so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
 
 ## Requirements
 
@@ -96,7 +96,7 @@ The ranking context SHALL use a representative date: today when M is the current
 ---
 ### Requirement: Web month picks block
 
-When the guide tab has a month from 1 to 12 selected, the search box is empty, and 「📌 我的收藏」 is off, the guide tab SHALL show a 「🌟 這個月先去」 block below the month summary listing each pick's tier label, title, and reasons. The block SHALL show the first 6 picks and a button that reveals 6 more at a time, up to 18; changing the month SHALL return to the first 6. Picks SHALL be computed from all guides before the guide filters, so changing season, scene, duration, or other guide filters SHALL NOT change them. Selecting a pick SHALL clear the guide filters, scroll to that guide, and expand it. When there are no picks, or 「全年」 is selected, the block SHALL NOT render.
+When the guide tab has a month from 1 to 12 selected, the search box is empty, and 「📌 我的收藏」 is off, the guide tab SHALL show a 「🌟 這個月先去」 block below the month summary listing each pick's tier label, title, and reasons. The block SHALL show the first 6 picks and a button that shows how many remain and reveals 6 more at a time until every eligible unit is listed, with no fixed upper limit; changing the month SHALL return to the first 6. Picks SHALL be computed from all guides before the guide filters, so changing season, scene, duration, or other guide filters SHALL NOT change them. Selecting a pick SHALL clear the guide filters, scroll to that guide, and expand it. When there are no picks, or 「全年」 is selected, the block SHALL NOT render.
 
 #### Scenario: Block shows for a month
 

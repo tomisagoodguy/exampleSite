@@ -1482,6 +1482,7 @@ export interface GuideTimelineOptions {
 /** 「這個月先去」一次列幾條；展開到幾條依月份記，換月份回到第一批 */
 const MONTH_PICKS_STEP = 6;
 let monthPicksShown: { month: GuideMonth; count: number } = { month: 'all', count: MONTH_PICKS_STEP };
+const monthPicksMoreLabel = (left: number): string => `再看 ${Math.min(MONTH_PICKS_STEP, left)} 條（還有 ${left} 條）`;
 
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
@@ -1783,7 +1784,7 @@ function renderGuideFilterBar(
           </button>`;
         })
         .join('')}</div>
-      ${picksLeft > 0 ? `<button type="button" class="adv-guide-season adv-month-picks__more" data-month-picks-more>再看 ${Math.min(MONTH_PICKS_STEP, picksLeft)} 條</button>` : ''}
+      ${picksLeft > 0 ? `<button type="button" class="adv-guide-season adv-month-picks__more" data-month-picks-more>${monthPicksMoreLabel(picksLeft)}</button>` : ''}
     </section>`
     : '';
 
@@ -1821,7 +1822,7 @@ function renderGuideFilterBar(
     monthPicksShown.count += MONTH_PICKS_STEP;
     cards.forEach((card, i) => (card.hidden = i >= monthPicksShown.count));
     const left = cards.length - monthPicksShown.count;
-    if (left > 0) more.textContent = `再看 ${Math.min(MONTH_PICKS_STEP, left)} 條`;
+    if (left > 0) more.textContent = monthPicksMoreLabel(left);
     else more.remove();
     firstNew?.focus({ preventScroll: true });
   });

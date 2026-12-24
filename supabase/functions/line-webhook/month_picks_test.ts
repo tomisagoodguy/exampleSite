@@ -107,7 +107,7 @@ Deno.test('max 多要幾條：前 3 條不變、不重複，每批同一組最�
   const input = { guides: [...xmasGuides, guide(6), guide(7)], occasions: [xmas], month: 12, today: TODAY };
   assert.deepEqual(ids(monthPicks(input)), [1, 2, 6]);
   assert.deepEqual(ids(monthPicks({ ...input, max: 6 })), [1, 2, 6, 3, 4, 7]);
-  assert.deepEqual(ids(monthPicks({ ...input, max: 18 })), [1, 2, 6, 3, 4, 7, 5]);
+  assert.deepEqual(ids(monthPicks({ ...input, max: Infinity })), [1, 2, 6, 3, 4, 7, 5]);
 });
 
 Deno.test('有站被 👎 的不列', () => {
