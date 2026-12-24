@@ -30,7 +30,9 @@
 {{- if $items }}{{ with index $items 0 }}
 {{- $heroW := cond (gt .img.Width 1080) 1080 .img.Width -}}
 {{- $hero := .img.Resize (printf "%dx webp q82" $heroW) -}}
-<figure class="travel-stop__hero{{ if $tall }} is-tall{{ end }}"><a class="venobox" data-gall="{{ $gall }}" href="{{ $hero.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" decoding="async" src="{{ $hero.RelPermalink }}" width="{{ $hero.Width }}" height="{{ $hero.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
+{{- /* 手機只有 ~350px 寬，另產 540 寬的給 srcset；直拍大圖最寬 380px */ -}}
+{{- $srcset := "" -}}{{- if gt $heroW 640 }}{{ $small := .img.Resize "540x webp q82" }}{{ $srcset = printf "%s 540w, %s %dw" $small.RelPermalink $hero.RelPermalink $hero.Width }}{{ end -}}
+<figure class="travel-stop__hero{{ if $tall }} is-tall{{ end }}"><a class="venobox" data-gall="{{ $gall }}" href="{{ $hero.RelPermalink }}" title="{{ .cap }}"><img loading="lazy" decoding="async" src="{{ $hero.RelPermalink }}"{{ with $srcset }} srcset="{{ . }}" sizes="{{ if $tall }}380px{{ else }}(max-width: 680px) 100vw, 760px{{ end }}"{{ end }} width="{{ $hero.Width }}" height="{{ $hero.Height }}" alt="{{ .cap | default .file }}"></a>{{ with .cap }}<figcaption>{{ . }}</figcaption>{{ end }}</figure>
 {{- end }}{{ end }}
 {{- if gt (len $items) 1 }}
 <div class="travel-strip">

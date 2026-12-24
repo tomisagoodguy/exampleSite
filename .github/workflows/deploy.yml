@@ -24,6 +24,14 @@ jobs:
           hugo-version: '0.127.0'
           extended: true
 
+      # Hugo 縮好的圖（resources/_gen）沿用上次的，不用每次重縮近千張圖；--gc 會清掉用不到的
+      - name: Cache Hugo resources
+        uses: actions/cache@v4
+        with:
+          path: resources/_gen
+          key: hugo-resources-${{ github.sha }}
+          restore-keys: hugo-resources-
+
       - name: Build site
         run: hugo --gc --minify
 

@@ -26,7 +26,7 @@
       {{ $img := $.Page.Resources.GetMatch $name }}
       {{ if $img }}
       <figure>
-        {{ partial "opt-img.html" (dict "img" $img "alt" ($cap | default $name) "maxWidth" 800 "quality" 80) }}
+        {{ partial "opt-img.html" (dict "img" $img "alt" ($cap | default $name) "maxWidth" 800 "quality" 80 "sizes" "(max-width: 680px) 50vw, 300px") }}
         {{ with $cap }}<figcaption>{{ . }}</figcaption>{{ end }}
       </figure>
       {{ else }}<!-- 找不到圖片：{{ $name }} -->{{ end }}
