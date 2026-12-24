@@ -42,7 +42,6 @@
   {{ "<!-- Resource Hints -->" | safeHTML }}
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://cdnjs.cloudflare.com">
   {{/* 破關地圖（section adventure-map）：手機會把部落格導覽列藏起來，用不到的樣式不讓它擋住畫面。
        部落格字體、Bootstrap、部落格主樣式只在桌面寬度套用（手機照樣背景下載但不阻塞首屏），Huninn 由 list.html 非同步載；
        輪播 slick、燈箱 venobox、themify 圖示這頁都沒用到，直接不載 */}}
@@ -81,16 +80,11 @@
   {{ $bs := resources.FromString "css/bootstrap-inline.css" (readFile "themes/liva-hugo/static/plugins/bootstrap/bootstrap.min.css") }}
   {{ $custom := resources.FromString "css/custom-inline.css" (readFile "static/css/custom.css") }}
   {{ $themeStyle := resources.Get "scss/style.scss" | toCSS }}
+  {{/* Font Awesome 只留用到的圖示（scripts/build-fa-subset.py 產生，字型在 static/fonts/），併進主樣式省掉 cdnjs 的 CSS 與 124 KB 字型 */}}
+  {{ $fa := resources.FromString "css/fa-subset.css" (readFile "static/css/fa-subset.css") }}
   {{ $perfCss := resources.FromString "css/perf-hints.css" ".footer-section,.navigation-container,#disqus_thread{content-visibility:auto;contain-intrinsic-size:auto 420px}" }}
-  {{ $styles := slice $bs $themeStyle $custom $perfCss | resources.Concat "css/site-bundle.css" | minify | fingerprint }}
+  {{ $styles := slice $bs $themeStyle $custom $fa $perfCss | resources.Concat "css/site-bundle.css" | minify | fingerprint }}
   <link rel="stylesheet" href="{{ $styles.Permalink }}" media="{{ if $isAdvMap }}(min-width: 900px){{ else }}screen{{ end }}">
-
-  {{ "<!-- Font Awesome CSS -->" | safeHTML }}
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
-    media="print" onload="this.media='{{ if $isAdvMap }}(min-width: 900px){{ else }}all{{ end }}'">
-  <noscript>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
-  </noscript>
 
   {{ "<!--Favicon-->" | safeHTML }}
   <link rel="icon" type="image/png" href="{{ `images/favicon.png` | absURL }}">
