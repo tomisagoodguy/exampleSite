@@ -25,7 +25,7 @@ create index if not exists dating_map_vitals_created_at_idx on public.dating_map
 alter table public.dating_map_vitals enable row level security;
 
 -- 沒有就建（不用 drop policy，整個檔案都不含 DROP，可以重跑）
-do $$
+do $do$
 begin
   if not exists (
     select 1 from pg_policies
@@ -38,7 +38,7 @@ begin
       using ((select public.dating_map_request_authorized()));
   end if;
 end;
-$$;
+$do$;
 
 grant select on public.dating_map_vitals to anon, authenticated;
 
@@ -48,7 +48,7 @@ returns integer
 language plpgsql
 security definer
 set search_path to 'public', 'extensions'
-as $$
+as $fn$
 declare
   v_row jsonb;
   v_metric text;
@@ -79,7 +79,7 @@ begin
       raise exception '% 的值要是數字', v_metric;
     end if;
     v_value := (v_row ->> 'value')::double precision;
-    if v_value < 0 or v_value > case when v_metric = 'CLS' then 10 else 120000 end then
+    if v_value < 0 or v_value > (case when v_metric = 'CLS' then 10 else 120000 end) then
       raise exception '% 的值超出範圍：%', v_metric, v_value;
     end if;
     if v_device is null or v_device not in ('mobile', 'desktop') then
@@ -106,7 +106,7 @@ begin
 
   return v_count;
 end;
-$$;
+$fn$;
 
 revoke all on function public.dating_map_log_vitals(text, jsonb) from public;
 grant execute on function public.dating_map_log_vitals(text, jsonb) to anon, authenticated;
