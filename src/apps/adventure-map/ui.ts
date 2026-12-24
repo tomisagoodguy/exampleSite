@@ -40,11 +40,14 @@ import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isCelebrationGuide, isIndoorMajority, todayTaipei } from './occasions';
 import { distanceKm, shiftDate } from '../../../supabase/functions/line-webhook/ranking';
-import { REACTION_INFO, REACTION_KEYS, reactionSummary, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
+import { REACTION_INFO, REACTION_KEYS, whoReacted, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
 import { mealLines, type MealStop } from '../../../supabase/functions/line-webhook/mealstop';
 import { guideStopHonest } from '../../../supabase/functions/line-webhook/honest';
 import { sortByTaste, TASTE_BADGE_MIN, type GuideRank } from './pairtaste';
 import type { WeeklyPick } from '../../../supabase/functions/line-webhook/saved';
+import type { TodayPick } from './today';
+import { placeFans, placeHeat, showName } from './heat';
+import { applyQuick, type QuickFilter, type QuickKey } from './quickfilter';
 
 /**
  * 依實際出現在資料中的分類，動態產生篩選 chips
@@ -272,10 +275,22 @@ function reactionRowHTML(place: PlaceEntry): string {
 /** 剛投過表情的清單列：重畫後保持展開 */
 let keepDetailOpenId: number | null = null;
 
+/** 清單列的小標：誰 🔥／❤️ 了、誰按 💸／👎，室內加 ☔ */
+function rowBadgesHTML(place: PlaceEntry): string {
+  const badge = (cls: string, text: string) => `<span class="adv-row-badge adv-row-badge--${cls}">${esc(text)}</span>`;
+  const fans = placeFans(place).map((f) => badge(f.fire ? 'fire' : 'like', `${f.fire ? '🔥' : '❤️'} ${showName(f.name)}`));
+  const others = (['pricey', 'nope'] as const).flatMap((r) =>
+    whoReacted(place, r).map((name) => badge(r, `${REACTION_INFO[r].emoji} ${showName(name)}`))
+  );
+  const indoor = place.is_indoor === true ? [badge('indoor', '☔ 室內')] : [];
+  const all = [...fans, ...others, ...indoor];
+  return all.length ? `<span class="adv-row-badges">${all.join('')}</span>` : '';
+}
+
 function ideaRow(place: PlaceEntry, addedText = ''): string {
   const config = CATEGORY_CONFIG[place.category];
   const hasNote = Boolean(place.note);
-  const summary = reactionSummary(place);
+  const badges = rowBadgesHTML(place);
   const open = keepDetailOpenId === place.id;
   return `
     <div class="adv-row-wrap" data-place="${place.id}">
@@ -283,7 +298,7 @@ function ideaRow(place: PlaceEntry, addedText = ''): string {
         <span class="adv-row-dot" title="${config?.label || place.category}"></span>
         <div class="adv-row-main" data-action="expand" data-id="${place.id}">
           <span class="adv-row-name">${place.name}</span>
-          ${summary ? `<span class="adv-row-react">${esc(summary)}</span>` : ''}
+          ${badges}
           ${metaLine(place) ? `<span class="adv-row-meta">${metaLine(place)}</span>` : ''}
           ${addedText ? `<span class="adv-row-added">${addedText}</span>` : ''}
         </div>
@@ -716,22 +731,190 @@ function renderAutoFound(ideas: PlaceEntry[], actions: CardActions) {
   bindActions(mount, found, actions);
 }
 
-export function renderSections(allPlaces: PlaceEntry[], actions: CardActions) {
-  const allIdeas = allPlaces.filter(p => p.status === 'idea');
+/** 「💕 我們挑過的」：heat ≥ 2 的地點排最前面，平常只列前幾筆 */
+const PICKED_MIN_HEAT = 2;
+const PICKED_MAX = 12;
+let pickedOpen = true;
+let pickedShowAll = false;
+
+function renderPicked(ideas: PlaceEntry[], actions: CardActions) {
+  const mount = document.getElementById('adv-idea-picked');
+  if (!mount) return;
+  const today = todayTaipei();
+  const picked = ideas
+    .map((p) => ({ p, heat: placeHeat(p, today) ?? 0 }))
+    .filter((x) => x.heat >= PICKED_MIN_HEAT)
+    .sort((a, b) => b.heat - a.heat || (b.p.created_at ?? '').localeCompare(a.p.created_at ?? '') || b.p.id - a.p.id)
+    .map((x) => x.p);
+  mount.hidden = !picked.length;
+  if (!picked.length) {
+    mount.innerHTML = '';
+    return;
+  }
+  const shown = pickedShowAll ? picked : picked.slice(0, PICKED_MAX);
+  const more = picked.length > PICKED_MAX
+    ? `<button type="button" class="adv-idea-more" data-picked-all>${pickedShowAll ? '收起' : `看全部 ${picked.length} 筆`}</button>`
+    : '';
+  mount.innerHTML = `
+    <details class="adv-idea-recent adv-idea-picked" ${pickedOpen ? 'open' : ''}>
+      <summary class="adv-idea-group-head">
+        <span class="adv-idea-group-name">💕 我們挑過的</span>
+        <span class="adv-idea-group-count">${picked.length}</span>
+      </summary>
+      <div class="adv-idea-group-body">${shown.map((p) => ideaRow(p)).join('')}${more}</div>
+    </details>`;
+  const details = mount.querySelector('details') as HTMLDetailsElement;
+  details.addEventListener('toggle', () => { pickedOpen = details.open; });
+  mount.querySelector('[data-picked-all]')?.addEventListener('click', () => {
+    pickedShowAll = !pickedShowAll;
+    renderPicked(ideas, actions);
+  });
+  bindActions(mount, shown, actions);
+}
+
+/** 「📒 已去過」打開過就維持打開（這次開著的頁面內） */
+let pastOpen = false;
+
+/** 願望清單快速篩選列的狀態與動作（index.ts 持有狀態；☔ 下雨可去就是 currentAttr.rainOnly） */
+export interface IdeaQuickView {
+  filter: QuickFilter;
+  rainOnly: boolean;
+  /** 正在向瀏覽器要定位 */
+  locating: boolean;
+  onToggle: (key: QuickKey) => void;
+  /** 收在「⚙️ 篩選」底部面板裡、套用中的分類／地區／雨天篩選數（手機才有這顆） */
+  advancedCount: number;
+  onAdvanced: (trigger: HTMLElement) => void;
+  /** 清單｜地圖 */
+  view: 'list' | 'map';
+  onView: (view: 'list' | 'map') => void;
+  /** 地圖模式：index.ts 載入 placemap 分包並畫上這些地點（篩選後、有座標的） */
+  renderMap: (mount: HTMLElement, places: PlaceEntry[]) => void;
+}
+
+function renderViewSwitch(quick: IdeaQuickView) {
+  const mount = document.getElementById('adv-idea-view');
+  if (!mount) return;
+  mount.innerHTML = (['list', 'map'] as const)
+    .map((v) => `<button type="button" class="adv-view-switch__btn${quick.view === v ? ' is-active' : ''}" data-idea-view="${v}" aria-pressed="${quick.view === v}">${v === 'list' ? '📋 清單' : '🗺️ 地圖'}</button>`)
+    .join('');
+  mount.querySelectorAll<HTMLElement>('[data-idea-view]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const v = el.dataset.ideaView as 'list' | 'map';
+      if (v !== quick.view) quick.onView(v);
+    });
+  });
+}
+
+const QUICK_CHIPS: { key: QuickKey; label: string }[] = [
+  { key: 'near', label: '📍 附近' },
+  { key: 'rain', label: '☔ 下雨可去' },
+  { key: 'baobao', label: '💕 寶寶要去' },
+  { key: 'fresh', label: '🆕 新加入' },
+];
+
+function renderQuickChips(quick: IdeaQuickView, count: number) {
+  const mount = document.getElementById('adv-idea-quick');
+  if (!mount) return;
+  const on = (key: QuickKey) =>
+    key === 'near' ? Boolean(quick.filter.near) : key === 'rain' ? quick.rainOnly : quick.filter[key];
+  mount.innerHTML =
+    QUICK_CHIPS.map(({ key, label }) => {
+      const active = on(key);
+      const busy = key === 'near' && quick.locating;
+      return `<button type="button" class="adv-quick__chip${active ? ' is-active' : ''}" data-quick="${key}" aria-pressed="${active}"${busy ? ' aria-busy="true" disabled' : ''}>${busy ? '📍 定位中…' : label}</button>`;
+    }).join('') +
+    `<button type="button" class="adv-quick__chip adv-quick__chip--advanced${quick.advancedCount ? ' is-active' : ''}" data-quick-advanced aria-haspopup="dialog">⚙️ 篩選${quick.advancedCount ? ` ${quick.advancedCount}` : ''}</button>` +
+    `<span class="adv-quick__count" aria-live="polite">${count} 筆</span>`;
+  bindHorizontalWheel(mount);
+  mount.querySelectorAll<HTMLElement>('[data-quick]').forEach((el) => {
+    el.addEventListener('click', () => quick.onToggle(el.dataset.quick as QuickKey));
+  });
+  const advanced = mount.querySelector<HTMLElement>('[data-quick-advanced]');
+  advanced?.addEventListener('click', () => quick.onAdvanced(advanced));
+}
+
+/** 開了「📍 附近」：不分組，近到遠一次列一批 */
+const NEAR_PAGE = 60;
+let nearShown = NEAR_PAGE;
+
+function renderNearList(mount: HTMLElement, ideas: PlaceEntry[], origin: { lat: number; lng: number }, actions: CardActions) {
+  const shown = ideas.slice(0, nearShown);
+  const km = (p: PlaceEntry) =>
+    p.lat != null && p.lng != null ? `${distanceKm(origin, { lat: p.lat, lng: p.lng }).toFixed(1)} 公里` : '';
+  const more = ideas.length > shown.length
+    ? `<button type="button" class="adv-idea-more" data-near-more>再看 ${Math.min(NEAR_PAGE, ideas.length - shown.length)} 筆</button>`
+    : '';
+  mount.innerHTML = `
+    <div class="adv-idea-group adv-idea-near">
+      <div class="adv-idea-group-head"><span class="adv-idea-group-name">📍 附近 10 公里，近到遠</span><span class="adv-idea-group-count">${ideas.length}</span></div>
+      <div class="adv-idea-group-body">${shown.map((p) => ideaRow(p, km(p))).join('')}${more}</div>
+    </div>`;
+  bindActions(mount, shown, actions);
+  mount.querySelector('[data-near-more]')?.addEventListener('click', () => {
+    nearShown += NEAR_PAGE;
+    renderNearList(mount, ideas, origin, actions);
+  });
+}
+
+export function renderSections(allPlaces: PlaceEntry[], actions: CardActions, quick?: IdeaQuickView) {
+  const unfilteredIdeas = allPlaces.filter(p => p.status === 'idea');
+  const allIdeas = quick ? applyQuick(unfilteredIdeas, quick.filter, todayTaipei()) : unfilteredIdeas;
+  if (quick) renderQuickChips(quick, allIdeas.length);
+  const near = quick?.filter.near ?? null;
+  if (!near) nearShown = NEAR_PAGE;
+  const mapView = quick?.view === 'map';
+  if (quick) renderViewSwitch(quick);
+  // 地圖模式：清單那幾塊收起來，篩選後的全部地點都上地圖（不分出門成本組）
+  const pmap = document.getElementById('adv-idea-placemap');
+  if (pmap) pmap.hidden = !mapView;
+  for (const id of ['adv-idea-picked', 'adv-idea-recent', 'adv-section-idea']) {
+    const el = document.getElementById(id);
+    if (el && mapView) el.hidden = true;
+    else if (el && id === 'adv-section-idea') el.hidden = false;
+  }
+  if (mapView && quick) {
+    const located = allIdeas.filter((p) => p.lat != null && p.lng != null);
+    const note = document.getElementById('adv-idea-placemap-note');
+    const missing = allIdeas.length - located.length;
+    if (note) {
+      note.hidden = missing === 0;
+      note.textContent = `${missing} 筆沒有座標，不在地圖上`;
+    }
+    const canvas = document.getElementById('adv-idea-placemap-canvas');
+    const tiers = document.getElementById('adv-idea-tiers');
+    const cmap = document.getElementById('adv-idea-map');
+    if (tiers) tiers.hidden = true;
+    if (cmap) cmap.hidden = true;
+    if (canvas) quick.renderMap(canvas, located);
+    return renderPlanColumn(allPlaces, actions, allIdeas.length);
+  }
+  renderPicked(allIdeas, actions);
   renderAutoFound(allIdeas, actions);
-  const ideas = renderIdeaTiers(allIdeas, () => renderSections(allPlaces, actions));
-  const proposed = allPlaces.filter(p => p.status === 'proposed');
-  const itinerary = allPlaces.filter(p => p.status === 'confirmed' || p.status === 'done');
-
+  const tiersMount = document.getElementById('adv-idea-tiers');
+  if (tiersMount) tiersMount.hidden = Boolean(near);
+  const ideas = near ? allIdeas : renderIdeaTiers(allIdeas, () => renderSections(allPlaces, actions, quick));
+  if (near) {
+    const mapMount = document.getElementById('adv-idea-map');
+    if (mapMount) mapMount.hidden = true;
+  }
   const ideaMount = document.getElementById('adv-section-idea');
-  const proposedMount = document.getElementById('adv-section-proposed');
-  const itineraryMount = document.getElementById('adv-section-itinerary');
-
   if (ideaMount) {
-    if (ideas.length) renderIdeaGroups(ideaMount, ideas, actions);
+    if (near && ideas.length) renderNearList(ideaMount, ideas, near, actions);
+    else if (near) ideaMount.innerHTML = `<p class="adv-empty">附近 10 公里內沒有符合的地點</p>`;
+    else if (ideas.length) renderIdeaGroups(ideaMount, ideas, actions);
     else if (ideaMapOn && !ideaCounty) ideaMount.innerHTML = `<p class="adv-empty">在上面的地圖點一個縣市，這裡就會列出那裡的地點</p>`;
     else ideaMount.innerHTML = `<p class="adv-empty">目前沒有這個分類的願望清單項目</p>`;
   }
+  renderPlanColumn(allPlaces, actions, allIdeas.length);
+}
+
+/** 提案中與行程（不吃願望清單的快速篩選與清單｜地圖） */
+function renderPlanColumn(allPlaces: PlaceEntry[], actions: CardActions, ideaCount: number) {
+  const proposed = allPlaces.filter(p => p.status === 'proposed');
+  const itinerary = allPlaces.filter(p => p.status === 'confirmed' || p.status === 'done');
+  const proposedMount = document.getElementById('adv-section-proposed');
+  const itineraryMount = document.getElementById('adv-section-itinerary');
 
   if (proposedMount) {
     proposedMount.innerHTML = proposed.length
@@ -747,10 +930,14 @@ export function renderSections(allPlaces: PlaceEntry[], actions: CardActions) {
   if (itineraryMount) {
     if (itinerary.length) {
       const groups = groupItineraryByDay(itinerary);
+      // 今天以後的日子先列（近到遠）、再來未排日期，過去的日子收進「📒 已去過」（近到遠）
+      const today = todayTaipei();
+      const isPast = (key: string) => key !== UNSCHEDULED_KEY && key < today;
+      const upcoming = groups.filter(([key]) => !isPast(key));
+      const past = groups.filter(([key]) => isPast(key)).reverse();
       // 已去過（done）是紀錄，不在退回範圍
       const pending = (places: PlaceEntry[]) => places.filter((p) => p.status === 'confirmed');
-      itineraryMount.innerHTML = groups
-        .map(([dayKey, places]) => `
+      const dayHTML = ([dayKey, places]: [string, PlaceEntry[]]) => `
           <div class="adv-day-group">
             <div class="adv-day-header">
               <span>${dayLabel(dayKey)}</span>
@@ -763,8 +950,20 @@ export function renderSections(allPlaces: PlaceEntry[], actions: CardActions) {
               ${places.map((p, i) => itineraryCard(p, i + 1, places.length)).join('')}
             </div>
           </div>
-        `)
-        .join('') + bulkResetBar('itinerary', pending(itinerary).length, '清空還沒去的行程');
+        `;
+      const pastHTML = past.length
+        ? `<details class="adv-past-days"${pastOpen ? ' open' : ''}>
+            <summary class="adv-idea-group-head">
+              <span class="adv-idea-group-name">📒 已去過 ${past.length} 天</span>
+            </summary>
+            <div class="adv-past-days__body">${past.map(dayHTML).join('')}</div>
+          </details>`
+        : '';
+      itineraryMount.innerHTML =
+        upcoming.map(dayHTML).join('') + pastHTML + bulkResetBar('itinerary', pending(itinerary).length, '清空還沒去的行程');
+      itineraryMount.querySelector<HTMLDetailsElement>('details.adv-past-days')?.addEventListener('toggle', (e) => {
+        pastOpen = (e.currentTarget as HTMLDetailsElement).open;
+      });
       bindActions(itineraryMount, itinerary, actions);
       itineraryMount.querySelectorAll<HTMLElement>('[data-day-poster]').forEach((btn) => {
         const group = groups.find(([key]) => key === btn.dataset.dayPoster);
@@ -784,13 +983,82 @@ export function renderSections(allPlaces: PlaceEntry[], actions: CardActions) {
   }
 
   const counts: Record<string, number> = {
-    idea: allIdeas.length,
+    idea: ideaCount,
     proposed: proposed.length,
     itinerary: itinerary.length,
   };
   document.querySelectorAll('.adv-section-count').forEach(el => {
     const section = (el as HTMLElement).dataset.section || '';
     if (section in counts) el.textContent = `${counts[section]}`;
+  });
+}
+
+// ───────────────────────── ✨ 今天推薦 ─────────────────────────
+
+export interface TodayView {
+  picks: TodayPick[];
+  /** 今天士林白天的天氣；null＝還沒查到或查不到 */
+  weather: { wet: boolean; rainChance: number } | null;
+  /** 本月懶人包入口卡的月份（1–12） */
+  month: number;
+}
+
+export interface TodayActions {
+  onPropose: (place: PlaceEntry) => void;
+  onNope: (place: PlaceEntry) => void;
+  onMonthGuides: () => void;
+}
+
+/** 鄉鎮區名稱（「新北市瑞芳區」→「瑞芳區」）；沒有就用捷運站 */
+function todayAreaText(place: PlaceEntry): string {
+  const district = place.area?.replace(/^[^市縣]+[市縣]/, '') || place.area || '';
+  return district || (place.mrt_station ? `🚇 ${place.mrt_station}` : '');
+}
+
+function todayCardHTML(pick: TodayPick): string {
+  const { place, reasons } = pick;
+  const config = CATEGORY_CONFIG[place.category];
+  const area = todayAreaText(place);
+  return `
+    <article class="adv-today-card" data-place="${place.id}" style="--cat-color:${config?.color || '#999'}">
+      <header class="adv-today-card__head">
+        <span class="adv-row-dot" title="${esc(config?.label || place.category)}"></span>
+        <h3 class="adv-today-card__name">${esc(place.name)}</h3>
+        ${area ? `<span class="adv-today-card__area">${esc(area)}</span>` : ''}
+      </header>
+      ${reasons.length ? `<p class="adv-today-card__why">${reasons.map((r) => `<span>${esc(r)}</span>`).join('')}</p>` : ''}
+      <div class="adv-today-card__actions">
+        ${canNavigate(place) ? `<a class="adv-today-card__nav" href="https://www.google.com/maps?q=${navQuery(place)}" target="_blank" rel="noopener" aria-label="用 Google 地圖看 ${esc(place.name)}">🗺️</a>` : ''}
+        <button type="button" class="adv-today-card__btn adv-today-card__btn--nope" data-today="nope" data-id="${place.id}">👎 不要</button>
+        <button type="button" class="adv-today-card__btn adv-today-card__btn--go" data-today="propose" data-id="${place.id}">🗳️ 提案</button>
+      </div>
+    </article>`;
+}
+
+/** 推薦清單：天氣橫幅 → 最多 5 張地點卡 → 本月懶人包入口；沒候選就引導去願望清單 */
+export function renderTodayPicks(mount: HTMLElement, view: TodayView, actions: TodayActions): void {
+  const banner = view.weather?.wet
+    ? `<p class="adv-today-banner" role="status">☔ 今天士林一帶白天降雨機率 ${view.weather.rainChance}%，只推室內的</p>`
+    : '';
+  const cards = view.picks.length
+    ? `<div class="adv-today-list">${view.picks.map(todayCardHTML).join('')}</div>`
+    : `<div class="adv-empty adv-today-empty">還沒有可以推的地點：去願望清單按 ❤️ 或 🔥，這裡就會依你們的喜好推<br>
+        <button type="button" class="adv-empty__action" data-goto-tab="idea">💭 去願望清單挑 →</button></div>`;
+  mount.innerHTML = `${banner}${cards}
+    <button type="button" class="adv-today-guides" data-today="month">📚 ${view.month} 月的懶人包精選 <span aria-hidden="true">→</span></button>`;
+  const byId = new Map(view.picks.map((p) => [p.place.id, p.place]));
+  mount.querySelectorAll<HTMLElement>('[data-today]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const kind = el.dataset.today;
+      if (kind === 'month') {
+        actions.onMonthGuides();
+        return;
+      }
+      const place = byId.get(Number(el.dataset.id));
+      if (!place) return;
+      if (kind === 'propose') actions.onPropose(place);
+      else if (kind === 'nope') actions.onNope(place);
+    });
   });
 }
 

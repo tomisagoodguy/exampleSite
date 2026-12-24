@@ -1,4 +1,4 @@
-import{i as e,n as t,r as n,s as r}from"./feedback-core-BQSIKmPh.js";var i=e=>e.replace(/[&<>"']/g,e=>({"&":`&amp;`,"<":`&lt;`,">":`&gt;`,'"':`&quot;`,"'":`&#39;`})[e]);function a(e){let r=t.map(t=>`<button type="button" class="adv-feedback__btn" data-fb-log="${e.log_id}" data-fb-rating="${t.rating}">${i(t.label)}</button>`).join(``);return`
+import{i as e,n as t,r as n,s as r}from"./feedback-core-CtgIka1b.js";var i=e=>e.replace(/[&<>"']/g,e=>({"&":`&amp;`,"<":`&lt;`,">":`&gt;`,'"':`&quot;`,"'":`&#39;`})[e]);function a(e){let r=t.map(t=>`<button type="button" class="adv-feedback__btn" data-fb-log="${e.log_id}" data-fb-rating="${t.rating}">${i(t.label)}</button>`).join(``);return`
     <li class="adv-feedback__item">
       <div class="adv-feedback__title">${i(e.title)}</div>
       <div class="adv-feedback__meta">${n(e.target_date)}・${e.kind===`weekly`?`每週推薦`:`去哪玩`}</div>

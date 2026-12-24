@@ -540,7 +540,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 @media (max-width: 899px) {
   .adv-back-top {
     /* 放左下：右下是「＋」和卡片的「定案」，疊在那裡會蓋住按鈕 */
-    bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
     right: auto;
     left: 16px;
   }
@@ -1238,7 +1238,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 
 @media (max-width: 899px) {
   .adv-page {
-    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   }
 
   /* 靠右縮小，不再擋住清單中間的「想去」按鈕與卡片標籤 */
@@ -1248,7 +1248,7 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     transform: none;
     padding: 9px 16px;
     font-size: 0.92rem;
-    bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
   .adv-fab:hover {
@@ -1274,128 +1274,66 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     padding: 4px 6px calc(6px + env(safe-area-inset-bottom, 0px));
   }
 
-  /* 上層：玩的六個子分頁，或記帳的「＋ 記一筆」，依目前分頁二選一 */
-  .adv-tabbar__sub {
-    display: flex;
-    gap: 2px;
-    min-height: 48px;
-    padding-bottom: 4px;
-    border-bottom: 2px dashed var(--adv-line);
-  }
-
-  .adv-page[data-active-tab="ledger"] .adv-tabbar__sub--play,
-  .adv-page:not([data-active-tab="ledger"]) .adv-tabbar__sub--ledger {
-    display: none;
-  }
-
-  .adv-tabbar__add {
-    flex: 1;
-    border-radius: 16px;
-    border: 3px solid var(--adv-ink);
-    background: var(--adv-coral);
-    color: var(--adv-on-flat);
-    font-family: var(--adv-font);
-    font-size: 1.05rem;
-    cursor: pointer;
-    box-shadow: 0 3px 0 var(--adv-drop);
-  }
-
-  .adv-tabbar__add:active {
-    transform: translateY(3px);
-    box-shadow: none;
-  }
-
-  /* 下層：玩／記帳兩顆大按鈕，各佔半邊 */
-  .adv-tabbar__modes {
-    display: flex;
+  /* 單層四個群組（tabs.ts TAB_GROUP），子畫面在上方 #adv-subnav 切換 */
+  .adv-tabbar {
+    flex-direction: row;
     gap: 6px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
   }
 
-  .adv-mode {
+  .adv-group {
     flex: 1;
-    min-height: 48px;
-    border-radius: 16px;
-    border: 2px solid var(--adv-line);
-    background: var(--adv-card);
-    color: var(--adv-muted);
-    font-family: var(--adv-font);
-    font-size: 1.05rem;
-    cursor: pointer;
-    transition: background 0.15s ease, color 0.15s ease;
-  }
-
-  .adv-mode:active {
-    transform: scale(0.97);
-  }
-
-  .adv-mode--active {
-    border: 3px solid var(--adv-ink);
-    color: var(--adv-on-flat);
-    box-shadow: 0 3px 0 var(--adv-drop);
-  }
-
-  .adv-mode--play.adv-mode--active {
-    background: var(--adv-water);
-  }
-
-  .adv-mode--ledger.adv-mode--active {
-    background: var(--adv-yellow);
-  }
-
-  .adv-tab {
-    flex: 1;
+    min-height: 52px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 6px 2px 4px;
+    border-radius: 16px;
     border: 2px solid transparent;
     background: transparent;
     color: var(--adv-muted);
     font-family: var(--adv-font);
-    font-size: 0.72rem;
+    font-size: 0.86rem;
+    white-space: nowrap;
     cursor: pointer;
-    border-radius: 16px;
-    position: relative;
     transition: background 0.15s ease, color 0.15s ease;
   }
 
-  .adv-tab:active {
-    transform: scale(0.95);
-  }
-
-  /* 七個子分頁一排，「願望清單」不能折成兩行 */
-  .adv-tab {
-    padding: 4px 2px 2px;
-    font-size: 0.76rem;
-    white-space: nowrap;
-  }
-
-  .adv-tab__icon {
-    font-size: 1.05rem;
+  .adv-group__icon {
+    font-size: 1.25rem;
     line-height: 1;
   }
 
-  .adv-tab--active {
-    color: var(--adv-on-flat);
-    background: var(--adv-yellow);
-    border-color: var(--adv-ink);
+  .adv-group:active {
+    transform: scale(0.96);
   }
 
-  .adv-tab__badge {
-    position: absolute;
-    top: 0;
-    right: calc(50% - 28px);
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border-radius: 999px;
-    background: var(--adv-coral);
+  .adv-group--active {
+    border: 3px solid var(--adv-ink);
+    background: var(--adv-water);
     color: var(--adv-on-flat);
-    font-size: 0.62rem;
-    line-height: 14px;
-    border: 2px solid var(--adv-ink);
+    box-shadow: 0 3px 0 var(--adv-drop);
+  }
+
+  .adv-group--ledger.adv-group--active {
+    background: var(--adv-yellow);
+  }
+
+  /* 觸控點過後 :hover／:focus 會黏著，沒選中的不要留底色；鍵盤操作仍有外框 */
+  .adv-group:not(.adv-group--active):is(:hover, :focus) {
+    background: transparent;
+    color: var(--adv-muted);
+  }
+
+  .adv-group:focus-visible {
+    outline: 3px solid var(--adv-water);
+    outline-offset: 2px;
+  }
+
+  /* 記帳的「＋ 記一筆」已經是右下浮動按鈕，標題列那顆不重複 */
+  #adv-ledger-new {
+    display: none;
   }
 }
 
@@ -2135,4 +2073,671 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-lt-paste-save {
   width: 100%;
   min-height: 48px;
+}
+
+
+/* ─── 手機四群組：子畫面切換列（#adv-subnav）、記一筆浮動按鈕、✨ 今天推薦、精簡標題列 ─── */
+.adv-subnav,
+.adv-ledger-fab {
+  display: none;
+}
+
+/* 桌面不顯示今天推薦（不佔規劃看板的格線） */
+@media (min-width: 900px) {
+  .adv-board .adv-section[data-tab="today"] {
+    display: none !important;
+  }
+}
+
+@media (max-width: 899px) {
+  /* 只列目前群組的子畫面；記帳沒有子畫面，整列收起 */
+  .adv-subnav {
+    display: flex;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 400;
+    margin: 4px 0 0;
+    padding: 6px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--adv-paper);
+    border-bottom: 2px dashed var(--adv-line);
+  }
+
+  .adv-subnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .adv-page[data-active-group="ledger"] .adv-subnav,
+  .adv-page:not([data-active-group]) .adv-subnav {
+    display: none;
+  }
+
+  .adv-subnav__btn {
+    flex: none;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 2px solid var(--adv-line);
+    background: var(--adv-card);
+    color: var(--adv-ink);
+    font-family: var(--adv-font);
+    font-size: 0.92rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .adv-page[data-active-group="explore"] .adv-subnav__btn[data-subnav-group="explore"],
+  .adv-page[data-active-group="plan"] .adv-subnav__btn[data-subnav-group="plan"],
+  .adv-page[data-active-group="memories"] .adv-subnav__btn[data-subnav-group="memories"] {
+    display: inline-flex;
+  }
+
+  .adv-subnav__btn--active {
+    border: 3px solid var(--adv-ink);
+    background: var(--adv-yellow);
+    color: var(--adv-on-flat);
+    box-shadow: 0 2px 0 var(--adv-drop);
+  }
+
+  .adv-subnav__btn .adv-section-count {
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--adv-washi);
+    border: 1px solid var(--adv-line);
+    color: var(--adv-muted);
+    font-size: 0.74rem;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  /* 記帳：「＋ 記一筆」浮在右下，跟著底部列收起 */
+  .adv-page[data-active-group="ledger"] .adv-ledger-fab {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    position: fixed;
+    right: 16px;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    z-index: 500;
+    min-height: 52px;
+    padding: 0 20px;
+    border-radius: 999px;
+    border: 3px solid var(--adv-ink);
+    background: var(--adv-coral);
+    color: var(--adv-on-flat);
+    font-family: var(--adv-font);
+    font-size: 1rem;
+    cursor: pointer;
+    box-shadow: var(--adv-shadow);
+    transition: bottom 0.25s ease, transform 0.15s ease;
+  }
+
+  .adv-ledger-fab:active {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 var(--adv-drop);
+  }
+
+  .adv-bar-hidden .adv-ledger-fab {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 推薦頁不搜尋、不篩選地點 */
+  .adv-page[data-active-tab="today"] :is(.adv-search-wrap, #adv-filter-mount, #adv-attr-mount, #adv-region-mount) {
+    display: none !important;
+  }
+
+  /* 精簡標題列：完整 Hero 與可關的提醒只留在推薦頁，其他子畫面壓成一列可橫捲的按鈕 */
+  .adv-page:not([data-active-tab="today"]) .adv-hero {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-height: 64px;
+    margin-top: calc(4px + env(safe-area-inset-top, 0px));
+    padding: 8px 10px;
+    border-radius: 20px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    box-sizing: border-box;
+  }
+
+  .adv-page:not([data-active-tab="today"]) .adv-hero::-webkit-scrollbar {
+    display: none;
+  }
+
+  .adv-page:not([data-active-tab="today"]) :is(.adv-hero__inner, .adv-hero__text, .adv-hero__tools) {
+    display: contents;
+  }
+
+  .adv-page:not([data-active-tab="today"]) :is(.adv-hero__art, .adv-hero__subtitle) {
+    display: none;
+  }
+
+  .adv-page:not([data-active-tab="today"]) .adv-hero .adv-hero__title {
+    flex: none;
+    font-size: 1.1rem;
+    white-space: nowrap;
+  }
+
+  .adv-page:not([data-active-tab="today"]) .adv-hero .adv-hero__actions {
+    order: 9;
+    flex: none;
+  }
+
+  .adv-page:not([data-active-tab="today"]) .adv-hero :is(.adv-hero__next-trip-btn, .adv-hero__tool) {
+    flex: none;
+    width: auto;
+    max-width: none;
+    min-height: 40px;
+    margin: 0;
+    padding: 0 12px;
+    font-size: 0.86rem;
+    white-space: nowrap;
+    border-width: 2px;
+    box-shadow: 0 2px 0 var(--adv-drop);
+  }
+
+  .adv-page:not([data-active-tab="today"]) :is(#adv-feast-remind, #adv-intro) {
+    display: none !important;
+  }
+
+  /* 旅途中首頁只在推薦與行程出現 */
+  .adv-page:not(:is([data-active-tab="today"], [data-active-tab="itinerary"])) #adv-tripday {
+    display: none !important;
+  }
+}
+
+/* ─── ✨ 今天推薦卡片 ─── */
+.adv-today-banner {
+  margin: 4px 0 10px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+  font-size: 0.92rem;
+}
+
+.adv-today-list {
+  display: grid;
+  gap: 12px;
+}
+
+.adv-today-card {
+  padding: 12px 14px;
+  border-radius: var(--adv-r);
+  border: 3px solid var(--adv-ink);
+  border-left: 10px solid var(--cat-color);
+  background: var(--adv-card);
+  box-shadow: var(--adv-shadow);
+}
+
+.adv-today-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.adv-today-card__name {
+  margin: 0;
+  font-family: var(--adv-font);
+  font-size: 1.08rem;
+  font-weight: 400;
+  color: var(--adv-ink);
+}
+
+.adv-today-card__area {
+  color: var(--adv-muted);
+  font-size: 0.84rem;
+}
+
+.adv-today-card__why {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.adv-today-card__why span {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--adv-washi);
+  border: 1px solid var(--adv-line);
+  color: var(--adv-ink);
+  font-size: 0.8rem;
+}
+
+.adv-today-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.adv-today-card__nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 2px solid var(--adv-line);
+  text-decoration: none;
+}
+
+.adv-today-card__btn {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.adv-today-card__btn--go {
+  background: var(--adv-coral);
+  color: var(--adv-on-flat);
+  box-shadow: 0 2px 0 var(--adv-drop);
+}
+
+.adv-today-card__btn:active {
+  transform: translateY(2px);
+}
+
+.adv-today-guides {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 14px;
+  padding: 0 16px;
+  border-radius: var(--adv-r);
+  border: 2px dashed var(--adv-ink);
+  background: var(--adv-washi);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.98rem;
+  cursor: pointer;
+}
+
+.adv-today-empty {
+  text-align: center;
+  padding: 18px 8px;
+}
+
+/* ─── 🧭 行程：過去的日子收進「📒 已去過」 ─── */
+.adv-past-days {
+  margin-top: 12px;
+  border: 2px dashed var(--adv-line);
+  border-radius: var(--adv-r);
+  background: var(--adv-washi);
+}
+
+.adv-past-days > summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.adv-past-days__body {
+  padding: 4px 8px 10px;
+}
+
+/* 💕 我們挑過的：願望清單最上面，超過 12 筆時底部「看全部 N 筆」 */
+.adv-idea-more {
+  display: block;
+  width: calc(100% - 24px);
+  margin: 8px 12px 12px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.adv-idea-more:focus-visible {
+  outline: 3px solid var(--adv-ink);
+  outline-offset: 2px;
+}
+
+/* 願望清單快速篩選列：搜尋框下面一排，捲動時黏住（手機黏在子畫面切換列下面） */
+.adv-quick {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--adv-paper);
+}
+
+.adv-quick::-webkit-scrollbar {
+  display: none;
+}
+
+.adv-quick__chip {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 4px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--adv-ink);
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.9rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.adv-quick__chip.is-active {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
+.adv-quick__chip:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.adv-quick__chip:focus-visible {
+  outline: 3px solid var(--adv-ink);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .adv-quick__chip:not(.is-active):hover {
+    background: var(--adv-chip);
+  }
+}
+
+/* 筆數黏在右邊：手機上快速篩選按鈕橫捲時筆數仍看得到 */
+.adv-quick__count {
+  position: sticky;
+  right: 0;
+  flex-shrink: 0;
+  margin-left: auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 6px 0 8px;
+  background: var(--adv-paper);
+  box-shadow: -14px 0 12px -2px var(--adv-paper);
+  font-size: 0.86rem;
+  color: var(--adv-muted);
+  white-space: nowrap;
+}
+
+@media (max-width: 899px) {
+  .adv-quick {
+    top: var(--adv-subnav-h, 58px);
+  }
+}
+
+/* ─── 分類／地區／雨天篩選面板：桌面當作不存在（照常攤開），手機是底部面板 ─── */
+.adv-filter-sheet,
+.adv-filter-sheet__panel {
+  display: contents;
+}
+
+.adv-filter-sheet__head,
+.adv-quick__chip--advanced {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .adv-filter-sheet {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    align-items: flex-end;
+    background: rgba(30, 26, 24, 0.45);
+  }
+
+  .adv-page.adv-filters-open .adv-filter-sheet {
+    display: flex;
+  }
+
+  .adv-filter-sheet__panel {
+    display: block;
+    width: 100%;
+    max-height: 75vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 4px calc(16px + env(safe-area-inset-bottom));
+    background: var(--adv-paper);
+    border-top: 3px solid var(--adv-ink);
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.2);
+  }
+
+  .adv-filter-sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px 4px;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--adv-ink);
+  }
+
+  .adv-filter-sheet__done {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 2px solid var(--adv-ink);
+    background: var(--adv-yellow);
+    color: var(--adv-on-flat);
+    font-family: var(--adv-font);
+    font-size: 0.95rem;
+    cursor: pointer;
+  }
+
+  .adv-filter-sheet__done:focus-visible {
+    outline: 3px solid var(--adv-ink);
+    outline-offset: 2px;
+  }
+
+  /* 面板裡空間夠，換行全部攤開，不用橫捲 */
+  .adv-filter-sheet :is(#adv-filter-mount, #adv-attr-mount) {
+    flex-wrap: wrap;
+    overflow: visible;
+    touch-action: auto;
+  }
+
+  .adv-quick__chip--advanced {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  /* 願望清單用快速篩選列最後那顆，搜尋框旁的就不重複 */
+  .adv-page[data-active-tab="idea"] .adv-filter-toggle {
+    display: none;
+  }
+}
+
+/* 清單列小標：誰想去、誰嫌貴／不要、室內 */
+.adv-row-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.adv-row-badge {
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--adv-ink);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--adv-on-flat);
+  background: var(--adv-chip);
+}
+
+.adv-row-badge--fire {
+  background: var(--adv-coral);
+}
+
+.adv-row-badge--like {
+  background: var(--adv-yellow);
+}
+
+.adv-row-badge--indoor {
+  background: var(--adv-water);
+}
+
+.adv-row-badge--pricey,
+.adv-row-badge--nope {
+  color: var(--adv-ink);
+  background: transparent;
+}
+
+/* 多了小標後一列放不下時，先截地址、保住店名（手機 <600px 本來就上下排，不受影響） */
+@media (min-width: 600px) {
+  .adv-row-main .adv-row-name {
+    flex-shrink: 0;
+    max-width: 50%;
+  }
+
+  .adv-row-main .adv-row-meta {
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ─── 願望清單「清單｜地圖」與聚合地圖（placemap.ts） ─── */
+.adv-view-switch {
+  display: inline-flex;
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.adv-view-switch__btn {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.adv-view-switch__btn + .adv-view-switch__btn {
+  border-left: 2px solid var(--adv-ink);
+}
+
+.adv-view-switch__btn.is-active {
+  background: var(--adv-water);
+  color: var(--adv-on-flat);
+}
+
+.adv-view-switch__btn:focus-visible {
+  outline: 3px solid var(--adv-ink);
+  outline-offset: -3px;
+}
+
+/* 手機標題列放不下：數字已在快速篩選列與子畫面按鈕上，這裡藏起來 */
+@media (max-width: 899px) {
+  .adv-section[data-tab="idea"] > .adv-section-header .adv-section-count {
+    display: none;
+  }
+}
+
+.adv-pmap__note {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--adv-muted);
+}
+
+.adv-pmap__canvas {
+  height: min(62vh, 560px);
+  border: 3px solid var(--adv-ink);
+  border-radius: var(--adv-r);
+  overflow: hidden;
+  /* 地圖底圖固定淺色（同行程地圖），框外跟主題 */
+  background: #f2efe9;
+}
+
+.adv-pmap-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--adv-coral);
+  border: 3px solid #3E3A39;
+  color: #3E3A39;
+  font-family: var(--adv-font);
+  font-weight: 700;
+  font-size: 0.85rem;
+  box-shadow: 0 3px 0 rgba(62, 58, 57, 0.35);
+}
+
+.adv-pmap-dot span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--cat-color);
+  border: 3px solid #3E3A39;
+  box-sizing: border-box;
+}
+
+.adv-pmap-pop {
+  display: grid;
+  gap: 4px;
+  min-width: 160px;
+  font-family: var(--adv-font);
+  color: #3E3A39;
+}
+
+.adv-pmap-pop span {
+  font-size: 0.8rem;
+  color: #6b6461;
+}
+
+.adv-pmap-pop__go {
+  margin-top: 4px;
+  min-height: 40px;
+  border-radius: 999px;
+  border: 2px solid #3E3A39;
+  background: #F2A497;
+  color: #3E3A39;
+  font-family: var(--adv-font);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+/* 這幾塊有自己的 display，hidden 屬性要明寫才藏得起來（附近／地圖模式會切換） */
+#adv-idea-tiers[hidden],
+#adv-idea-picked[hidden],
+#adv-idea-recent[hidden],
+#adv-section-idea[hidden],
+.adv-pmap[hidden],
+.adv-pmap__note[hidden] {
+  display: none;
 }

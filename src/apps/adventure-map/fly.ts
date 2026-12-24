@@ -45,8 +45,11 @@ function revealCard(el: HTMLElement): boolean {
 }
 
 function stageTarget(stage: Stage): HTMLElement | null {
+  // 手機：先找子畫面切換列上那一顆，不在畫面上就飛進底部群組列（願望在探索、提案和行程在計畫）
+  const group = stage === 'idea' ? 'explore' : 'plan';
   const selectors = [
-    `.adv-tab[data-tab-target="${stage}"] .adv-tab__icon`,
+    `#adv-subnav [data-tab-target="${stage}"]`,
+    `.adv-group[data-group-target="${group}"] .adv-group__icon`,
     `.adv-flow__step[data-flow-step="${stage}"] .adv-flow__dot`,
   ];
   for (const sel of selectors) {

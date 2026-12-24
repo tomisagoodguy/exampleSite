@@ -111,6 +111,18 @@
     <button class="adv-intro__close" id="adv-intro-close" aria-label="關閉說明">知道了</button>
   </div>
 
+  {{/* ─── 手機：群組內的子畫面切換（只顯示目前群組那幾顆，記帳沒有；桌面隱藏，用 deskbar） ─── */}}
+  <nav class="adv-subnav" id="adv-subnav" aria-label="切換畫面">
+    <button type="button" class="adv-subnav__btn" data-subnav-group="explore" data-tab-target="today">✨ 推薦</button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="explore" data-tab-target="idea">💭 願望清單 <span class="adv-section-count" data-section="idea">0</span></button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="explore" data-tab-target="guides">📚 懶人包</button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="explore" data-tab-target="events">🎪 活動</button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="plan" data-tab-target="proposed">🗳️ 提案 <span class="adv-section-count" data-section="proposed">0</span></button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="plan" data-tab-target="itinerary">🧭 行程 <span class="adv-section-count" data-section="itinerary">0</span></button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="memories" data-tab-target="achievements">🏆 成就</button>
+    <button type="button" class="adv-subnav__btn" data-subnav-group="memories" data-tab-target="trips">✈️ 旅行</button>
+  </nav>
+
   {{/* 桌面：主題切換與搜尋框併成一列，省一排高度；手機只剩搜尋框 */}}
   <div class="adv-topbar">
   {{/* ─── 桌面版主題切換：規劃看板／懶人包／成就分開看，不再一路往下疊（手機用底部分頁列） ─── */}}
@@ -132,9 +144,17 @@
   </div>
   </div>
 
-  {{/* ─── 篩選 chips（依實際資料動態產生） ─── */}}
-  <div class="adv-chip-bar" id="adv-filter-mount"></div>
-  <div class="adv-guide-seasons adv-attr-bar" id="adv-attr-mount" role="group" aria-label="依地區與雨天篩選地點"></div>
+  {{/* ─── 篩選 chips（依實際資料動態產生）；手機收進底部面板（index.ts setupFilterToggle），桌面 display: contents 照常攤開 ─── */}}
+  <div class="adv-filter-sheet" id="adv-filter-sheet">
+    <div class="adv-filter-sheet__panel" id="adv-filter-sheet-panel" aria-labelledby="adv-filter-sheet-title">
+      <div class="adv-filter-sheet__head">
+        <span id="adv-filter-sheet-title">⚙️ 篩選</span>
+        <button type="button" class="adv-filter-sheet__done" id="adv-filter-sheet-done">完成</button>
+      </div>
+      <div class="adv-chip-bar" id="adv-filter-mount"></div>
+      <div class="adv-guide-seasons adv-attr-bar" id="adv-attr-mount" role="group" aria-label="依地區與雨天篩選地點"></div>
+    </div>
+  </div>
   <div class="adv-region-card" id="adv-region-mount" hidden></div>
 
   {{/* ─── 桌面流程條：地點依序從願望 → 提案 → 行程往前走，點一下跳到那一段（手機由底部分頁列代替） ─── */}}
@@ -160,16 +180,24 @@
 
     {{/* 願望清單 */}}
     <div class="adv-section" data-tab="idea">
+      <div class="adv-quick" id="adv-idea-quick" role="group" aria-label="快速篩選願望清單"></div>
       <div class="adv-section-header">
         <span>💭 願望清單</span>
         <div class="adv-section-header__right">
+          <span class="adv-view-switch" id="adv-idea-view" role="group" aria-label="清單或地圖"></span>
           <button class="adv-pk-trigger" id="adv-swipe-btn" title="用滑卡片方式決定想去哪">🔥 滑卡</button>
           <span class="adv-section-count" data-section="idea">0</span>
         </div>
       </div>
+      <div id="adv-idea-picked" hidden></div>
       <div id="adv-idea-recent" hidden></div>
       <div class="adv-guide-seasons" id="adv-idea-tiers" role="group" aria-label="依出門成本分組願望清單"></div>
       <div class="adv-cmap-mount" id="adv-idea-map" hidden></div>
+      {{/* 清單｜地圖切到地圖時：篩選後的地點畫成聚合點（placemap.ts 分包） */}}
+      <div class="adv-pmap" id="adv-idea-placemap" hidden>
+        <p class="adv-pmap__note" id="adv-idea-placemap-note" hidden></p>
+        <div class="adv-pmap__canvas" id="adv-idea-placemap-canvas"></div>
+      </div>
       <div class="adv-card-list adv-row-list" id="adv-section-idea"></div>
     </div>
 
@@ -275,6 +303,14 @@
       <div id="adv-events-mount"></div>
     </div>
 
+    {{/* ✨ 今天推薦：只在手機的探索群組（today.ts todayPicks），桌面不顯示 */}}
+    <div class="adv-section" data-tab="today">
+      <div class="adv-section-header">
+        <span>✨ 今天去哪</span>
+      </div>
+      <div id="adv-today-mount"></div>
+    </div>
+
     {{/* 公帳：兩人每月各存一萬的共同帳，內容由 ledger.ts 依月份產生（流水／月曆／核對／回顧） */}}
     <div class="adv-section adv-section--guides" data-tab="ledger">
       <div class="adv-section-header">
@@ -296,53 +332,15 @@
   {{/* ─── 回到頂部 ─── */}}
   <button class="adv-back-top" id="adv-back-top" aria-label="回到頂部" title="回到頂部">↑</button>
 
-  {{/* ─── 手機版底部分頁列，桌面隱藏：下層是「玩／記帳」兩顆大按鈕，上層隨模式換成六個子分頁或「＋ 記一筆」 ─── */}}
-  <nav class="adv-tabbar" id="adv-tabbar">
-    {{/* 玩的子分頁：前三個依流程順序，願望 → 提案 → 行程 */}}
-    <div class="adv-tabbar__sub adv-tabbar__sub--play">
-    <button class="adv-tab" data-tab-target="idea">
-      <span class="adv-tab__icon">💭</span>
-      願望清單
-      <span class="adv-section-count adv-tab__badge" data-section="idea">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="proposed">
-      <span class="adv-tab__icon">🗳️</span>
-      提案中
-      <span class="adv-section-count adv-tab__badge" data-section="proposed">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="itinerary">
-      <span class="adv-tab__icon">🧭</span>
-      行程
-      <span class="adv-section-count adv-tab__badge" data-section="itinerary">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="guides">
-      <span class="adv-tab__icon">📚</span>
-      懶人包
-      <span class="adv-section-count adv-tab__badge" data-section="guides">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="achievements">
-      <span class="adv-tab__icon">🏆</span>
-      成就
-      <span class="adv-section-count adv-tab__badge" data-section="achievements">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="trips">
-      <span class="adv-tab__icon">✈️</span>
-      旅行
-      <span class="adv-section-count adv-tab__badge" data-section="trips">0</span>
-    </button>
-    <button class="adv-tab" data-tab-target="events">
-      <span class="adv-tab__icon">🎪</span>
-      活動
-      <span class="adv-section-count adv-tab__badge" data-section="events">0</span>
-    </button>
-    </div>
-    <div class="adv-tabbar__sub adv-tabbar__sub--ledger">
-      <button type="button" class="adv-tabbar__add" id="adv-tabbar-ledger-new">＋ 記一筆</button>
-    </div>
-    <div class="adv-tabbar__modes">
-      <button type="button" class="adv-mode adv-mode--play" data-mode-target="play">🎒 玩</button>
-      <button type="button" class="adv-mode adv-mode--ledger" data-mode-target="ledger">💰 記帳</button>
-    </div>
+  {{/* ─── 手機：公帳的「＋ 記一筆」浮動按鈕（只在記帳群組出現，處理函式同標題列的記一筆） ─── */}}
+  <button type="button" class="adv-ledger-fab" id="adv-tabbar-ledger-new" aria-label="記一筆"><span aria-hidden="true">＋</span> 記一筆</button>
+
+  {{/* ─── 手機版底部分頁列，桌面隱藏：固定四個群組，子畫面在上方 #adv-subnav 切換（index.ts TAB_GROUP） ─── */}}
+  <nav class="adv-tabbar" id="adv-tabbar" aria-label="切換主題">
+    <button type="button" class="adv-group" data-group-target="explore"><span class="adv-group__icon" aria-hidden="true">🧭</span>探索</button>
+    <button type="button" class="adv-group" data-group-target="plan"><span class="adv-group__icon" aria-hidden="true">🗳️</span>計畫</button>
+    <button type="button" class="adv-group" data-group-target="memories"><span class="adv-group__icon" aria-hidden="true">📸</span>回憶</button>
+    <button type="button" class="adv-group adv-group--ledger" data-group-target="ledger"><span class="adv-group__icon" aria-hidden="true">💰</span>記帳</button>
   </nav>
 
 </section>

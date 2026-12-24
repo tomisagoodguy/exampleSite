@@ -22,7 +22,8 @@ const DAY_TO = 18;
 const DAYS_AHEAD = 7;
 const TTL_MS = 60 * 60 * 1000;
 
-interface DayWeather {
+/** 一天白天（9–18 點）的天氣摘要；今天推薦（index.ts renderToday）也用 */
+export interface DayWeather {
   rainChance: number;
   rainMm: number;
   tempMin: number | null;
@@ -108,7 +109,8 @@ function summarize(body: OpenMeteoHourly, date: string): DayWeather | null {
   };
 }
 
-async function requestWeather(targets: { date: string; at: LatLng }[], today: string): Promise<Map<string, DayWeather>> {
+/** 多個地點一次查 open-meteo 逐時天氣，回「日期 → 白天摘要」；查不到丟錯，呼叫端自己決定怎麼退 */
+export async function requestWeather(targets: { date: string; at: LatLng }[], today: string): Promise<Map<string, DayWeather>> {
   const params = new URLSearchParams({
     latitude: targets.map((t) => t.at.lat.toFixed(3)).join(','),
     longitude: targets.map((t) => t.at.lng.toFixed(3)).join(','),

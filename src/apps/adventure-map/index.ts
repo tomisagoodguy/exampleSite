@@ -18,6 +18,7 @@ import {
   renderRegionCard,
   AttrFilter,
   renderSections,
+  renderTodayPicks,
   setIslandExtras,
   renderGuides,
   GuideFilter,
@@ -91,6 +92,12 @@ import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
 import { shareLink, shareText, type ShareGuide } from '../../../supabase/functions/line-webhook/share-core';
 import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
 import type { RainPlanOptions } from './rainplan';
+import { placeSeasons, todayPicks } from './today';
+import { QUICK_NONE, type QuickFilter, type QuickKey } from './quickfilter';
+import type { PlaceMapHandle } from './placemap';
+import { isWet } from '../../../supabase/functions/line-webhook/weather-rules';
+import type { DayWeather } from './rainplan';
+import { TAB_GROUP, groupDefaultTab, isTabGroup, isTabId, resolveTabParam, type TabGroup, type TabId } from './tabs';
 import {
   fetchPlaces,
   fetchEvents,
@@ -225,7 +232,18 @@ function readAchBook(): AchievementView {
 
 
 /** 偏好偵探看誰的喜好（資料裡的身分名，畫面上叫寶寶）；線索多久重讀一次 */
+/** renderActiveTab 一次畫的一組；dirtyTabs 記哪幾組資料變了還沒重畫 */
+type RenderGroup = 'today' | 'plan' | 'guides' | 'achievements' | 'trips' | 'events' | 'ledger';
 const DETECTIVE_PERSON = '小黃';
+/** 手機版（底部群組列、✨ 推薦）的寬度，和 map.css 的 max-width: 899px 一致 */
+const MOBILE_QUERY = '(max-width: 899px)';
+const isMobileView = (): boolean => window.matchMedia(MOBILE_QUERY).matches;
+/** 今天推薦查天氣的點（士林站，跟 LINE 去哪玩的預設起點一樣） */
+const SHILIN = { lat: 25.0936, lng: 121.5262 };
+const TODAY_WEATHER_TIMEOUT_MS = 5000;
+/** 願望清單地圖分包等多久算載入失敗 */
+const PLACE_MAP_TIMEOUT_MS = 12000;
+const TODAY_WEATHER_TTL_MS = 60 * 60 * 1000;
 const TASTE_TTL_MS = 5 * 60 * 1000;
 
 type LedgerModule = typeof import('./ledger');
@@ -322,7 +340,7 @@ class DatingMapApp {
   /** 目前所在的分頁與需要補畫的分頁群組（⚡ 按需渲染：首屏只畫當前分頁，切分頁才補畫） */
   private activeTab: string = 'proposed';
   private tabBarReady = false;
-  private dirtyTabs = new Set<'plan' | 'guides' | 'achievements' | 'trips' | 'events' | 'ledger'>();
+  private dirtyTabs = new Set<RenderGroup>();
   private trips: Trip[] = [];
   private ledger: LedgerEntry[] = [];
   private ledgerBalances: LedgerBalance[] = [];
@@ -334,6 +352,14 @@ class DatingMapApp {
   private ledgerPanelPending = false;
   private currentCat: string = 'all';
   private currentAttr: AttrFilter = { region: 'all', rainOnly: false };
+  /** 願望清單快速篩選（📍 附近、💕 寶寶要去、🆕 新加入）；位置只留在這次開著的頁面 */
+  private ideaQuick: QuickFilter = QUICK_NONE;
+  private quickLocating = false;
+  /** 願望清單清單｜地圖；地圖分包載入後留著同一個地圖，之後重畫只換點 */
+  private ideaView: 'list' | 'map' = 'list';
+  private placeMap: PlaceMapHandle | null = null;
+  private placeMapLoading = false;
+  private placeMapLatest: PlaceEntry[] = [];
   private currentSearch: string = '';
   private searchTimer: number | null = null;
   private identity: Identity | null = null;
@@ -783,8 +809,9 @@ class DatingMapApp {
   }
 
   /**
-   * 分頁狀態（手機底部分頁列＋桌面主題切換共用）：寫在 #adv-app-root[data-active-tab]。
-   * 手機一次顯示一段清單；桌面的「規劃看板」是左邊願望清單＋右欄提案／行程，上方流程條可跳到各段；懶人包、成就、旅行各自獨立一頁。
+   * 分頁狀態（手機底部群組列＋子畫面切換列＋桌面主題切換共用）：子畫面寫在 #adv-app-root[data-active-tab]，
+   * 群組（tabs.ts TAB_GROUP）寫在 data-active-group。手機底部固定四個群組，群組內的子畫面在上方 #adv-subnav 切，
+   * 每個群組記得上次看的子畫面；桌面的「規劃看板」是左邊願望清單＋右欄提案／行程，懶人包、成就、旅行各自獨立一頁。
    */
   private setupTabBar() {
     if (this.tabBarReady) return;
@@ -795,26 +822,33 @@ class DatingMapApp {
     const root = document.getElementById('adv-app-root');
     const board = document.getElementById('adv-board');
     const deskbar = document.getElementById('adv-deskbar');
+    const subnav = document.getElementById('adv-subnav');
     const PLAN_TABS = ['proposed', 'itinerary', 'idea'];
     let lastPlanTab = 'proposed';
-    // 手機下層「🎒 玩」回到上次看的子分頁
-    let lastPlayTab = this.defaultTab();
+    // 每個群組上次看的子畫面（這次開著的頁面內）
+    const lastByGroup = new Map<TabGroup, TabId>();
+    const hasProposed = () => this.allPlaces.some((p) => p.status === 'proposed');
 
-    const setActive = (tab: string) => {
+    const setActive = (requested: string) => {
+      // ✨ 推薦只在手機；桌面（或轉成桌面寬）改看願望清單
+      const tab: TabId = requested === 'today' && !isMobileView() ? 'idea' : isTabId(requested) ? requested : 'proposed';
+      const group = TAB_GROUP[tab];
       this.activeTab = tab;
+      lastByGroup.set(group, tab);
       if (PLAN_TABS.includes(tab)) lastPlanTab = tab;
-      if (tab !== 'ledger') lastPlayTab = tab;
-      tabbar.querySelectorAll<HTMLElement>('.adv-mode').forEach((btn) => {
-        const active = (btn.dataset.modeTarget === 'ledger') === (tab === 'ledger');
-        btn.classList.toggle('adv-mode--active', active);
+      tabbar.querySelectorAll<HTMLElement>('[data-group-target]').forEach((btn) => {
+        const active = btn.dataset.groupTarget === group;
+        btn.classList.toggle('adv-group--active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      subnav?.querySelectorAll<HTMLElement>('[data-tab-target]').forEach((btn) => {
+        const active = btn.dataset.tabTarget === tab;
+        btn.classList.toggle('adv-subnav__btn--active', active);
         btn.setAttribute('aria-pressed', String(active));
       });
       const deskTab = PLAN_TABS.includes(tab) ? 'plan' : tab;
       document.querySelectorAll('.adv-section[data-tab]').forEach((el) => {
         el.classList.toggle('adv-section--active', (el as HTMLElement).dataset.tab === tab);
-      });
-      tabbar.querySelectorAll('.adv-tab').forEach((btn) => {
-        btn.classList.toggle('adv-tab--active', (btn as HTMLElement).dataset.tabTarget === tab);
       });
       deskbar?.querySelectorAll<HTMLElement>('.adv-deskbar__btn').forEach((btn) => {
         const active = btn.dataset.deskTarget === deskTab;
@@ -824,7 +858,10 @@ class DatingMapApp {
       document.querySelectorAll<HTMLElement>('[data-flow-step]').forEach((btn) => {
         btn.setAttribute('aria-current', String(btn.dataset.flowStep === tab));
       });
-      if (root) root.dataset.activeTab = tab;
+      if (root) {
+        root.dataset.activeTab = tab;
+        root.dataset.activeGroup = group;
+      }
       const topSearch = document.getElementById('adv-search-input') as HTMLInputElement | null;
       if (topSearch) {
         topSearch.placeholder =
@@ -847,12 +884,16 @@ class DatingMapApp {
       }
     };
 
-    tabbar.querySelectorAll('.adv-tab').forEach((btn) => {
-      btn.addEventListener('click', () => setActive((btn as HTMLElement).dataset.tabTarget || 'proposed'));
+    tabbar.querySelectorAll<HTMLElement>('[data-group-target]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const group = btn.dataset.groupTarget;
+        if (!isTabGroup(group)) return;
+        setActive(lastByGroup.get(group) ?? groupDefaultTab(group, hasProposed()));
+      });
     });
 
-    tabbar.querySelectorAll<HTMLElement>('.adv-mode').forEach((btn) => {
-      btn.addEventListener('click', () => setActive(btn.dataset.modeTarget === 'ledger' ? 'ledger' : lastPlayTab));
+    subnav?.querySelectorAll<HTMLElement>('[data-tab-target]').forEach((btn) => {
+      btn.addEventListener('click', () => setActive(btn.dataset.tabTarget || 'today'));
     });
 
     deskbar?.querySelectorAll<HTMLElement>('.adv-deskbar__btn').forEach((btn) => {
@@ -883,17 +924,26 @@ class DatingMapApp {
       if (target?.dataset.gotoTab) setActive(target.dataset.gotoTab);
     });
 
+    // 手機轉成桌面寬時推薦不顯示，改看願望清單
+    window.matchMedia(MOBILE_QUERY).addEventListener('change', () => {
+      if (this.activeTab === 'today' && !isMobileView()) setActive('idea');
+    });
+
     this.gotoTab = setActive;
 
-    // LINE 的「帳本」按鈕帶 ?tab=ledger 直接開公帳；「探索」卡片的「看雷達圖」帶 ?tab=explore 開成就分頁並展開等級卡
-    const tab = new URLSearchParams(location.search).get('tab');
-    if (tab === 'explore') this.exploreFocus = true;
-    setActive(tab === 'ledger' ? 'ledger' : tab === 'explore' ? 'achievements' : this.defaultTab());
+    // LINE 的「帳本」帶 ?tab=ledger、「看雷達圖」帶 ?tab=explore；其他舊分頁名稱照樣對到新的群組（tabs.ts resolveTabParam）
+    const linked = resolveTabParam(new URLSearchParams(location.search).get('tab'));
+    if (linked?.exploreFocus) this.exploreFocus = true;
+    setActive(linked ? linked.tab : this.defaultTab());
   }
 
-  /** 開場停在第一個有內容的分頁，不要讓第一眼看到空白的「提案中」 */
+  /**
+   * 開場分頁。手機：有提案就看提案，否則看 ✨ 推薦；
+   * 桌面：停在第一個有內容的分頁，不要讓第一眼看到空白的「提案中」
+   */
   private defaultTab(): string {
     const count = (status: PlaceEntry['status'][]) => this.allPlaces.filter((p) => status.includes(p.status)).length;
+    if (isMobileView()) return count(['proposed']) ? 'proposed' : 'today';
     if (count(['proposed'])) return 'proposed';
     if (count(['confirmed', 'done'])) return 'itinerary';
     if (count(['idea'])) return 'idea';
@@ -1000,7 +1050,8 @@ class DatingMapApp {
     return identity;
   }
 
-  private activeRenderGroup(): 'plan' | 'guides' | 'achievements' | 'trips' | 'events' | 'ledger' {
+  private activeRenderGroup(): RenderGroup {
+    if (this.activeTab === 'today') return 'today';
     if (this.activeTab === 'guides') return 'guides';
     if (this.activeTab === 'achievements') return 'achievements';
     if (this.activeTab === 'trips') return 'trips';
@@ -1038,6 +1089,7 @@ class DatingMapApp {
     renderFilterBar(this.allPlaces, filterPlaces(this.allPlaces, 'all', this.currentSearch, region, rainOnly), this.currentCat, (cat) => {
       this.currentCat = cat;
       this.renderAll();
+      this.closeFilterSheet();
     });
     renderAttrBar(
       filterPlaces(this.allPlaces, this.currentCat, this.currentSearch),
@@ -1045,6 +1097,7 @@ class DatingMapApp {
       (next) => {
         this.currentAttr = next;
         this.renderAll();
+        this.closeFilterSheet();
       }
     );
     renderRegionCard(this.allPlaces, region);
@@ -1054,13 +1107,18 @@ class DatingMapApp {
     this.renderFeastRemind();
 
     // ⚡ 標記全部分頁需要更新，但只立刻渲染使用者當下看得到的分頁（省下 70%+ 首屏 DOM 生成）
-    this.dirtyTabs = new Set(['plan', 'guides', 'achievements', 'trips', 'events', 'ledger']);
+    this.dirtyTabs = new Set<RenderGroup>(['today', 'plan', 'guides', 'achievements', 'trips', 'events', 'ledger']);
     this.renderActiveTab(filtered);
   }
 
   private renderActiveTab(preFiltered?: PlaceEntry[]) {
     const group = this.activeRenderGroup();
     this.dirtyTabs.delete(group);
+
+    if (group === 'today') {
+      this.renderToday();
+      return;
+    }
 
     if (group === 'plan') {
       const { region, rainOnly } = this.currentAttr;
@@ -1080,6 +1138,19 @@ class DatingMapApp {
         onReorder: (dayKey, orderedIds) => this.reorderDay(dayKey, orderedIds),
         onShare: (p) => this.sharePlace(p),
         onBulkReset: (places, scope) => this.bulkReset(places, scope),
+      }, {
+        filter: this.ideaQuick,
+        rainOnly: this.currentAttr.rainOnly,
+        locating: this.quickLocating,
+        onToggle: (key) => void this.toggleQuick(key),
+        advancedCount: this.advancedFilterCount(),
+        onAdvanced: (trigger) => this.toggleFilterSheet(trigger),
+        view: this.ideaView,
+        onView: (view) => {
+          this.ideaView = view;
+          this.renderAll();
+        },
+        renderMap: (mount, places) => this.renderPlaceMap(mount, places),
       });
       renderOfflineCard(loadOfflineSnapshot());
       this.renderRainPlan();
@@ -1939,6 +2010,60 @@ class DatingMapApp {
     });
   }
 
+  /** ✨ 今天推薦：today.ts 挑地點，天氣查士林今天白天（5 秒逾時、快取 1 小時），查完只重畫這一段 */
+  private renderToday() {
+    const mount = document.getElementById('adv-today-mount');
+    if (!mount) return;
+    const today = todayTaipei();
+    this.loadTodayWeather(today);
+    const w = this.todayWeather?.date === today ? this.todayWeather.day : null;
+    const wet = w ? isWet(w) : null;
+    renderTodayPicks(
+      mount,
+      {
+        picks: todayPicks(this.allPlaces, { today, inSeason: placeSeasons(this.guides), wet }),
+        weather: w ? { wet: wet === true, rainChance: w.rainChance } : null,
+        month: Number(today.slice(5, 7)),
+      },
+      {
+        onPropose: (p) => void this.goIdea(p),
+        onNope: (p) => void this.reactPlace(p, 'nope'),
+        onMonthGuides: () => {
+          this.resetGuideNavigation(Number(today.slice(5, 7)));
+          this.renderAll();
+          this.gotoTab('guides');
+        },
+      }
+    );
+  }
+
+  /** 今天的天氣（士林站）；查不到或逾時記 null，推薦就不篩室內 */
+  private todayWeather: { date: string; at: number; day: DayWeather | null } | null = null;
+  private todayWeatherLoading = false;
+
+  private loadTodayWeather(today: string) {
+    const fresh = this.todayWeather?.date === today && Date.now() - this.todayWeather.at < TODAY_WEATHER_TTL_MS;
+    if (fresh || this.todayWeatherLoading) return;
+    this.todayWeatherLoading = true;
+    this.rainPlanModule ??= import('./rainplan').catch(chunkFailed);
+    const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), TODAY_WEATHER_TIMEOUT_MS));
+    const request = this.rainPlanModule.then(async (mod) => {
+      if (!mod) return null;
+      const byDay = await mod.requestWeather([{ date: today, at: SHILIN }], today);
+      return byDay.get(today) ?? null;
+    });
+    void Promise.race([request, timeout])
+      .catch((err: unknown) => {
+        console.warn('今天推薦的天氣沒查到，先不篩室內', err);
+        return null;
+      })
+      .then((day) => {
+        this.todayWeatherLoading = false;
+        this.todayWeather = { date: today, at: Date.now(), day };
+        if (this.activeTab === 'today') this.renderToday();
+      });
+  }
+
   /** 懶人包分頁頂部的節慶＋天氣卡；天氣查完只重畫這張卡 */
   private renderOccasion() {
     renderOccasionCard({
@@ -2424,27 +2549,75 @@ class DatingMapApp {
   }
 
   /**
-   * 手機的「🎚️ 篩選」：分類／地區／雨天兩排 chip 平常收起來，按了才展開。
-   * 只切 #adv-app-root 的 class，桌面上按鈕不顯示、篩選照常攤開（map.css）
+   * 手機的「🎚️ 篩選」（搜尋框旁）與願望清單快速篩選列最後的「⚙️ 篩選」：分類／地區／雨天收在底部面板，按了才打開。
+   * 只切 #adv-app-root 的 class；桌面上面板是 display: contents，篩選照常攤開（map.css）
    */
+  private filterSheetReturn: HTMLElement | null = null;
+
   private setupFilterToggle() {
     const btn = document.getElementById('adv-filter-toggle');
-    const root = document.getElementById('adv-app-root');
-    if (!btn || !root) return;
-    btn.addEventListener('click', () => {
-      const open = root.classList.toggle('adv-filters-open');
-      btn.setAttribute('aria-expanded', String(open));
+    const sheet = document.getElementById('adv-filter-sheet');
+    if (btn) btn.addEventListener('click', () => this.toggleFilterSheet(btn));
+    document.getElementById('adv-filter-sheet-done')?.addEventListener('click', () => this.closeFilterSheet());
+    // 點面板外面的暗處也關
+    sheet?.addEventListener('click', (e) => {
+      if (e.target === sheet) this.closeFilterSheet();
     });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && document.getElementById('adv-app-root')?.classList.contains('adv-filters-open')) this.closeFilterSheet();
+    });
+  }
+
+  private toggleFilterSheet(trigger: HTMLElement) {
+    const root = document.getElementById('adv-app-root');
+    if (root?.classList.contains('adv-filters-open')) this.closeFilterSheet();
+    else this.openFilterSheet(trigger);
+  }
+
+  private openFilterSheet(trigger: HTMLElement) {
+    const root = document.getElementById('adv-app-root');
+    const panel = document.getElementById('adv-filter-sheet-panel');
+    if (!root) return;
+    root.classList.add('adv-filters-open');
+    document.getElementById('adv-filter-toggle')?.setAttribute('aria-expanded', 'true');
+    if (panel && isMobileView()) {
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      this.filterSheetReturn = trigger;
+      document.getElementById('adv-filter-sheet-done')?.focus();
+    }
+  }
+
+  /** 選了一個篩選、按完成、點外面或按 Esc 都關；焦點回到打開它的按鈕 */
+  private closeFilterSheet() {
+    const root = document.getElementById('adv-app-root');
+    if (!root?.classList.contains('adv-filters-open')) return;
+    root.classList.remove('adv-filters-open');
+    document.getElementById('adv-filter-toggle')?.setAttribute('aria-expanded', 'false');
+    const panel = document.getElementById('adv-filter-sheet-panel');
+    panel?.removeAttribute('role');
+    panel?.removeAttribute('aria-modal');
+    const back = this.filterSheetReturn;
+    this.filterSheetReturn = null;
+    // 快速篩選列會重畫，原本那顆「⚙️ 篩選」可能已換掉，改找新的那顆
+    const target = back?.isConnected ? back : back?.hasAttribute('data-quick-advanced') ? document.querySelector<HTMLElement>('[data-quick-advanced]') : null;
+    target?.focus();
+  }
+
+  /** 套用中的分類／地區／雨天篩選數 */
+  private advancedFilterCount(): number {
+    return (
+      (this.currentCat !== 'all' ? 1 : 0) +
+      (this.currentAttr.region !== 'all' ? 1 : 0) +
+      (this.currentAttr.rainOnly ? 1 : 0)
+    );
   }
 
   /** 收起來時也看得出清單被濾過：按鈕上顯示套用中的篩選數 */
   private updateFilterToggleCount() {
     const badge = document.getElementById('adv-filter-toggle-n');
     if (!badge) return;
-    const n =
-      (this.currentCat !== 'all' ? 1 : 0) +
-      (this.currentAttr.region !== 'all' ? 1 : 0) +
-      (this.currentAttr.rainOnly ? 1 : 0);
+    const n = this.advancedFilterCount();
     badge.textContent = String(n);
     badge.hidden = n === 0;
   }
@@ -2625,6 +2798,58 @@ class DatingMapApp {
       showToast(hit ? `提案送出啦！已定位到：${hit.matched}` : '提案送出啦！（找不到座標，地圖上暫時不會顯示）');
       await this.refresh();
     }
+  }
+
+  /** 快速篩選：☔ 直接切 currentAttr.rainOnly（跟屬性列同一個狀態）；📍 第一次開才向瀏覽器要定位，拿不到就維持關著 */
+  private async toggleQuick(key: QuickKey) {
+    if (key === 'rain') {
+      this.currentAttr = { ...this.currentAttr, rainOnly: !this.currentAttr.rainOnly };
+    } else if (key === 'near') {
+      if (this.ideaQuick.near) {
+        this.ideaQuick = { ...this.ideaQuick, near: null };
+      } else {
+        if (this.quickLocating) return;
+        this.quickLocating = true;
+        this.renderAll();
+        const pos = await readCurrentPosition();
+        this.quickLocating = false;
+        if (pos) this.ideaQuick = { ...this.ideaQuick, near: pos };
+        else showToast('沒拿到位置，先用其他篩選');
+      }
+    } else {
+      this.ideaQuick = { ...this.ideaQuick, [key]: !this.ideaQuick[key] };
+    }
+    this.renderAll();
+  }
+
+  /** 地圖分包第一次用到才載；載不到就提示並切回清單 */
+  private renderPlaceMap(mount: HTMLElement, places: PlaceEntry[]) {
+    this.placeMapLatest = places;
+    if (this.placeMap) {
+      this.placeMap.update(places);
+      return;
+    }
+    if (this.placeMapLoading) return;
+    this.placeMapLoading = true;
+    // 分包下載偶爾會卡住不回（預載同一支失敗時），等太久就當載入失敗，不讓畫面停在空白地圖
+    const timeout = new Promise<never>((_, reject) =>
+      window.setTimeout(() => reject(new Error('地圖分包載入逾時')), PLACE_MAP_TIMEOUT_MS)
+    );
+    void Promise.race([import('./placemap'), timeout])
+      .then((mod) => mod.openPlaceMap(mount, this.placeMapLatest, (p) => void this.goIdea(p)))
+      .then((handle) => {
+        this.placeMap = handle;
+        // 載入期間篩選又變了，用最新的再畫一次
+        handle.update(this.placeMapLatest);
+      })
+      .catch((err: unknown) => {
+        chunkFailed(err);
+        this.ideaView = 'list';
+        this.renderAll();
+      })
+      .finally(() => {
+        this.placeMapLoading = false;
+      });
   }
 
   private async goIdea(idea: PlaceEntry) {
