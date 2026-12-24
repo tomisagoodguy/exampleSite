@@ -1,7 +1,7 @@
 name: Threads 貼文
 
 # 三個排程錯開跑：旅遊每週三台北 23:00（趕在週四早上的每週去哪玩之前），美食每週一台北 23:00，
-# 活動每週四台北 18:37（追蹤的帳號週四傍晚前發完週末清單；GitHub 排程常晚好幾小時，要趕上週五 03:17 的每日收集）。
+# 活動每週四台北 18:37（追蹤的帳號週四傍晚前發完週末清單；GitHub 排程常晚好幾小時，要趕上週五 03:17 的每日收集；收集只在單數日跑，週五沒跑就是週六）。
 # 要先在 repo 的 Settings → Secrets and variables → Actions 加 DATING_MAP_PASSPHRASE（破關地圖密碼）；
 # 沒設的話這個 job 只印提示、不抓。手動跑：Actions → Threads 貼文 → Run workflow，可選旅遊、美食或活動。
 on:
