@@ -14,7 +14,7 @@ Create a complete Spectra change proposal — requirement to validated artifacts
 
 **Input**: Requirement description after `/spectra-propose` (e.g., `/spectra-propose add dark mode`). If absent, extract from conversation context or ask.
 
-**Prerequisites**: Requires `spectra` CLI. If unavailable, report and STOP.
+**Prerequisites**: the `spectra` CLI. When `spectra` is not found, check its install location: `%LOCALAPPDATA%\Spectra\spectra.exe` on Windows, `~/.local/bin/spectra` on macOS. When that file runs, use its full path in place of `spectra` for every remaining command, and tell the user once that `spectra` is not on this agent's PATH: fully quitting and reopening the agent (closing its window can leave it running) makes it read the current PATH. When neither runs, report the error and STOP.
 
 ## Write for the reader
 
@@ -33,11 +33,17 @@ Use the active conversation language for user-visible analysis, questions, label
 - Commands, paths, identifiers, and required handoff lines stay verbatim.
 - Emphasis, grouping, and pointing are carried by the words and the structure alone: a heading, a list, a table cell, bold text, or the sentence itself.
 
+**Map paths**
+
+Resolve map status `path` and `tickets[].path` from Spectra's main project root. In a linked worktree, follow its `.git` file to the worktree's Git directory, then resolve `commondir` relative to that directory. Use `core.worktree` if configured, resolving relative values from the common Git directory. Otherwise use the common Git directory's parent. Read only from that root. If root resolution fails, report the path problem and stop.
+
 **Steps**
 
 1. **Determine the requirement source**
 
    a. **Argument provided** → use it as the requirement description, then derive a kebab-case change name.
+
+   When the argument is a map id listed by `spectra map status --json`, the map is the source. Run `spectra map status "<map-id>" --json` and read its `tickets[].path` files from the main project root. With `complete` false, list the open and claimed tickets, the unknowns, and each `problems` entry with its file and message. Continue only after the user confirms. The destination is the requirement. The proposal's Why names the map directory from the status `path` with a trailing slash. The design cites each resolution it relies on by map id and ticket title in Context so each decision keeps one `spectra decisions` entry. Keep `## Decisions` for decisions made in propose.
 
    b. **Plan file available**:
    - If conversation context mentions `~/.claude/plans/<name>.md` and the file exists, ask whether to use the plan file or conversation context.
@@ -64,9 +70,21 @@ Use the active conversation language for user-visible analysis, questions, label
    - If spec impact is uncertain, default to `spec-driven`.
    - For `no-spec`, proposal says `Affected specs: none` and Do NOT create any delta spec.
 
-3. **Scan existing specs for relevance**
+3. **Scan existing specs and prior decisions**
 
-   Skip this for `no-spec`. Otherwise list `openspec/specs/*/spec.md`, compare spec IDs to the requirement, read short Purpose snippets for up to 3 candidates, and show related specs only as info.
+   In a linked worktree, resolve the main project root from the Git common directory. Use `core.worktree` when configured (relative to the common directory for relative values), otherwise use the common directory's parent. Resolve the spec directory using the main project's `.spectra.yaml` (`spec_dir` or legacy `dir`, defaulting to `openspec`).
+
+   Read `LANGUAGE.md` in that spec directory before writing artifacts and reuse its canonical terms. If absent, continue silently.
+
+   For `no-spec`, skip the spec scan. Otherwise list `specs/*/spec.md` under that spec directory, compare spec IDs to the requirement, read short Purpose snippets for up to 3 candidates, and show related specs only as info.
+
+   **Prior decisions**: run `spectra decisions "<term>" --json` once for each of the 2-5 search terms from the topic or requirement, in parallel.
+
+   **Entry state**: an entry with `superseded` true is no longer in force, and so is an entry named in another returned entry's `unresolvableSupersession` text; say that this reversal's reference failed to resolve. Judge a Non-Goals item (`kind` `nonGoal`) from its own text: a scope limit of its own change leaves later work open, and a reasoned rejection stays in force.
+
+   **Citing and reversing**: cite each relevant entry in force by its `change` and `heading`, with its recorded reason, as evidence in your recommendation or in the proposal or design you write. When the topic, the requirement, or your recommendation would reverse such an entry, name it and its reason and leave reopening to the user; recommend reopening only when its friction justifies that, and build on the reversal, including creating a change for it, only after the user agrees.
+
+   **Query failure**: when the command exits with an error or is unavailable, tell the user that prior decisions were not checked and continue with the remaining steps.
 
 4. **Create the change directory**
 
@@ -84,7 +102,7 @@ Use the active conversation language for user-visible analysis, questions, label
    spectra new change "<name>" --schema no-spec --agent claude
    ```
 
-   If the change exists, suggest continuing it.
+   If the create command fails because the name is taken, run `spectra status --change "<name>" --json`. When every `applyRequires` artifact is `done`, report the existing change; otherwise list the ones still missing and suggest `/spectra-ingest <name>` to finish them. STOP in both cases.
 
 5. **Write the proposal**
 
@@ -103,7 +121,7 @@ Use the active conversation language for user-visible analysis, questions, label
 
    **Artifact context cache**: request the first artifact without `--omit-context`. In that first full response, cache its `context` and `contextRef`; both fields absent is the empty-context state, and only one is inconsistent and must not be cached. For each later artifact add `--omit-context` and compare the returned `contextRef` against the cache — equal, including absent on both sides, means reuse the cached context. When `contextRef` changes, discard the cache and request the current artifact instructions again without `--omit-context`, then replace the cache from that response.
 
-   On validation failure, use the bounded validation policy below.
+   On validation failure, follow the Analyze-Fix Loop **Validation retry cap** rule.
 
 6. **Get artifact build order**
 
@@ -143,10 +161,10 @@ Use the active conversation language for user-visible analysis, questions, label
    Check artifacts for:
    - placeholders: TBD, TODO, FIXME, "implement later", "details to follow", vague instructions, empty template sections, weasel quantities.
    - consistency: capabilities, specs, design, tasks, and file paths agree.
-   - scope: more than 15 pending tasks, any >1 hour task, or unrelated subsystems.
+   - scope: more than 15 pending tasks, any >1 hour task, or unrelated subsystems; over these limits, propose splitting into several changes or smaller tasks, keeping the root-cause solution whole. If some of those changes depend on others, name each change that is part of a dependency, the one under review included, with a two-digit order prefix (`01-`, `02-`, and so on) that places it after the changes it depends on, starting at `01` for each split; a change outside every dependency keeps its plain kebab-case name. Example: `link-issues` waits for `add-issue-config` while `refresh-readme` stands alone, so the three are `01-add-issue-config`, `02-link-issues` and `refresh-readme`.
    - ambiguity: testable success/failure, boundary conditions, clear "the system".
    - quantitative claims: label every number (size, count, duration, percentage) measured or estimated. For an estimate, name the measurement that would confirm or refute it; record any decision depending on that unmeasured estimate.
-   - if unresolved ambiguity remains, fetch `spectra instructions --skill clarify` when available.
+   - if unresolved ambiguity remains, fetch `spectra instructions --skill clarify --agent claude` when available.
    - The CLI analyzer catches many of the misses above, but the handoff review below must be completed inline.
 
    **Durable Handoff Review** (run BEFORE the CLI analyzer)
@@ -169,7 +187,7 @@ Use the active conversation language for user-visible analysis, questions, label
       - Critical remains: report **not ready** with locations, reasons and next actions; continue only artifact handling and validation.
       - Warnings only: list remaining warnings without claiming resolution; continue to validation.
       - No Critical/Warning: report consistency and continue to validation.
-   4. Every validation retry (including artifact creation) requires a concrete correction; at most 2 corrections per failing gate. Stop on repeated diagnostics without progress. A failed validation remains **not ready** until corrected artifacts pass.
+   4. **Validation retry cap**. Every validation retry, including artifact creation, requires a concrete correction. Allow at most 2 corrections per failing gate. Stop on repeated diagnostics without progress. A failed validation remains **not ready** until corrected artifacts pass.
    5. Saving or parking preserves this not-ready result. Only offer apply when Critical is zero and validation passed; otherwise end with blockers and next actions.
 10. **Validation**
 
@@ -177,9 +195,13 @@ Use the active conversation language for user-visible analysis, questions, label
     spectra validate "<name>"
     ```
 
-    On failure, follow the bounded validation policy above and report the actual result.
+    On failure, follow the Analyze-Fix Loop **Validation retry cap** rule and report the actual result.
 
-11. **Park the change and end the workflow**
+11. **Write review translations**
+
+    When the artifact `locale` is not English and the change has delta specs, fetch `spectra instructions --skill review-translation --agent claude` and follow it. Translation outcomes leave readiness unchanged; park in the next step either way.
+
+12. **Park the change and end the workflow**
 
     Show change name/location, artifacts created, and validation result. Then execute:
 
@@ -191,10 +213,11 @@ Use the active conversation language for user-visible analysis, questions, label
 
 **Artifact Creation Guidelines**
 
-- **Design source capture (visual design changes only)**: cache primary `.dc.html` into `.spectra/design-cache/<change-name>/`, include a `## Design Source` section with source, cache path, and exact px / hex / radius / spacing / icon names. Omit when no visual source exists.
+- **Design source capture (visual design changes only)**: cache primary `.dc.html` and any required shared component files into `.spectra/design-cache/<change-name>/`, include a `## Design Source` section with source, cache path, and exact px / hex / radius / spacing / icon names. Omit when no visual source exists.
+- **Agreed reversal**: when the user agrees to reverse an entry from `spectra decisions`, record the reversal as a decision in design.md, creating design.md when this change would otherwise skip it. Directly under that decision's heading, write `**Supersedes**: <change> / <heading>`, copying both values verbatim from the entry's JSON `change` and `heading`.
 - Follow `spectra instructions` for artifact type.
 - Read dependencies before creating artifacts.
-- Use `template` as structure; never copy `context`, `rules`, or `project_context` blocks.
+- Use `template` as structure; never copy `context` or `rules` blocks.
 - Express ordering with `[after: <task-number>]` declarations on tasks that depend on earlier work, and leave independent tasks unmarked. Write a declaration whenever two tasks cannot run at the same time, whether the reason is ordering or an overlap in the files they touch. Hand-written `[P]` markers are no longer produced; the parallel value is derived from the dependency graph.
 - Tasks must fit one uncompacted context window; otherwise split vertically into independently verifiable behavior across layers, rather than one task per layer.
 - Use expand → migrate → contract: add the new form alongside the old, migrate with each batch its own task, then remove the old form after all migrations. The codebase builds and its tests pass at the end of every stage and every batch.

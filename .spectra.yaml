@@ -34,3 +34,6 @@ claude_effort:
 # AI tools to generate instruction files for
 tools:
   - claude
+
+# CLI command written into generated tool files (spectra, spxa)
+cli_command: spectra
