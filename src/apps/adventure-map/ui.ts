@@ -1479,6 +1479,10 @@ export interface GuideTimelineOptions {
   onPick: (id: number) => void;
 }
 
+/** 「這個月先去」一次列幾條；展開到幾條依月份記，換月份回到第一批 */
+const MONTH_PICKS_STEP = 6;
+let monthPicksShown: { month: GuideMonth; count: number } = { month: 'all', count: MONTH_PICKS_STEP };
+
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
 let guidePlaceById = new Map<number, PlaceEntry>();
 
@@ -1761,13 +1765,15 @@ function renderGuideFilterBar(
   ].join('');
 
   const picks = timeline.month !== 'all' && !guideSavedOnly ? timeline.picks : [];
+  if (monthPicksShown.month !== timeline.month) monthPicksShown = { month: timeline.month, count: MONTH_PICKS_STEP };
+  const picksLeft = picks.length - monthPicksShown.count;
   const picksBlock = picks.length
     ? `<section class="adv-month-picks" aria-label="${timeline.month}月先去這幾條">
       <h3 class="adv-month-picks__title">🌟 這個月先去</h3>
       <div class="adv-month-picks__list">${picks
         .map((p, i) => {
           const title = p.guides.length > 1 ? `${p.guides[0].title.replace(/^Day\s*\d+\s*[：:]\s*/i, '')}` : p.guides[0].title;
-          return `<button type="button" class="adv-month-pick" data-month-pick="${p.id}">
+          return `<button type="button" class="adv-month-pick" data-month-pick="${p.id}"${i >= monthPicksShown.count ? ' hidden' : ''}>
             <span class="adv-month-pick__rank" aria-hidden="true">${i + 1}</span>
             <span class="adv-month-pick__body">
               <span class="adv-month-pick__tier">${esc(p.label)}</span>
@@ -1777,6 +1783,7 @@ function renderGuideFilterBar(
           </button>`;
         })
         .join('')}</div>
+      ${picksLeft > 0 ? `<button type="button" class="adv-guide-season adv-month-picks__more" data-month-picks-more>再看 ${Math.min(MONTH_PICKS_STEP, picksLeft)} 條</button>` : ''}
     </section>`
     : '';
 
@@ -1806,6 +1813,17 @@ function renderGuideFilterBar(
   bar.querySelectorAll<HTMLButtonElement>('[data-month-pick]').forEach((button) => {
     const id = Number(button.dataset.monthPick);
     if (Number.isInteger(id)) button.addEventListener('click', () => timeline.onPick(id));
+  });
+  bar.querySelector<HTMLButtonElement>('[data-month-picks-more]')?.addEventListener('click', (event) => {
+    const more = event.currentTarget as HTMLButtonElement;
+    const cards = [...bar.querySelectorAll<HTMLButtonElement>('[data-month-pick]')];
+    const firstNew = cards[monthPicksShown.count];
+    monthPicksShown.count += MONTH_PICKS_STEP;
+    cards.forEach((card, i) => (card.hidden = i >= monthPicksShown.count));
+    const left = cards.length - monthPicksShown.count;
+    if (left > 0) more.textContent = `再看 ${Math.min(MONTH_PICKS_STEP, left)} 條`;
+    else more.remove();
+    firstNew?.focus({ preventScroll: true });
   });
 
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));

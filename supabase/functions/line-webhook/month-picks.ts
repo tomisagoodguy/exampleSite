@@ -1,7 +1,7 @@
 /**
- * 🌟 這個月先去：依月份從懶人包挑最多 3 條首選（純邏輯，網頁懶人包分頁與 LINE「本月首選」共用）。
+ * 🌟 這個月先去：依月份從懶人包挑首選（預設 3 條，網頁用 max 多要幾批；純邏輯，網頁懶人包分頁與 LINE「本月首選」共用）。
  * 分組沿用 month-rules.ts（節慶 > 當季 > 全年皆宜），同組依 ranking.ts candidateScore 由高到低；
- * 結果是確定的（不加權隨機），同一天網頁和 LINE 看到同樣 3 條。
+ * 結果是確定的（不加權隨機），同一天網頁的前 3 條就是 LINE 的 3 條。
  */
 import { guideMonthSections, monthRange, type SectionKind } from './month-rules.ts';
 import {
@@ -20,6 +20,7 @@ import { guideHasNope, isFired } from './reactions.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideFeatures, pairGuideTaste } from './taste.ts';
 
+/** 一批幾條，也是沒給 max 時的條數（LINE 卡片） */
 export const MONTH_PICK_MAX = 3;
 /** 同一組（同一個節慶、當季、全年皆宜）最多幾條，避免 12 月 3 條全是聖誕 */
 export const MONTH_PICK_PER_SECTION = 2;
@@ -47,6 +48,8 @@ export interface MonthPickInput {
   /** 台北今天 YYYY-MM-DD */
   today: string;
   ctx?: RankingContext;
+  /** 最多幾條，預設 3；多要的一批一批往後挑，前 3 條不會因此改變 */
+  max?: number;
 }
 
 const TIER_ORDER: Record<SectionKind, number> = { occasion: 0, season: 1, 'all-year': 2 };
@@ -89,9 +92,9 @@ function reasonsOf(row: GuideRow, days: number, ctx?: RankingContext): string[] 
   ];
 }
 
-/** 最多 3 條首選；👎、沒座標、全去過（節慶路線去年那輪去的不算）的不列 */
+/** 最多 max 條首選；👎、沒座標、全去過（節慶路線去年那輪去的不算）的不列 */
 export function monthPicks(input: MonthPickInput): MonthPick[] {
-  const { month, today, ctx } = input;
+  const { month, today, ctx, max = MONTH_PICK_MAX } = input;
   const sections = guideMonthSections(input.guides, input.occasions, month, today);
   const ranked: MonthPick[] = [];
   for (const section of sections) {
@@ -128,6 +131,18 @@ export function monthPicks(input: MonthPickInput): MonthPick[] {
   ranked.sort((a, b) => TIER_ORDER[a.tier] - TIER_ORDER[b.tier] || b.score - a.score || a.id - b.id);
 
   const picks: MonthPick[] = [];
+  let rest = ranked;
+  while (picks.length < max && rest.length) {
+    const batch = pickBatch(rest);
+    picks.push(...batch);
+    rest = rest.filter((p) => !batch.includes(p));
+  }
+  return picks.slice(0, max);
+}
+
+/** 從排好的名單挑一批（最多 3 條）：同一組最多 2 條，不夠再放寬；維持原本的排序 */
+function pickBatch(ranked: MonthPick[]): MonthPick[] {
+  const picks: MonthPick[] = [];
   const skipped: MonthPick[] = [];
   const perSection = new Map<string, number>();
   for (const p of ranked) {
@@ -140,10 +155,6 @@ export function monthPicks(input: MonthPickInput): MonthPick[] {
     perSection.set(p.sectionKey, n + 1);
     picks.push(p);
   }
-  for (const p of skipped) {
-    if (picks.length >= MONTH_PICK_MAX) break;
-    picks.push(p);
-  }
-  // 補進來的放回原本的排序位置
+  picks.push(...skipped.slice(0, MONTH_PICK_MAX - picks.length));
   return picks.sort((a, b) => ranked.indexOf(a) - ranked.indexOf(b));
 }

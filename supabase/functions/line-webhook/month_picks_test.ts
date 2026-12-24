@@ -102,6 +102,14 @@ Deno.test('只有同一組時放寬上限', () => {
   assert.deepEqual(ids(picks), [1, 2, 3]);
 });
 
+Deno.test('max 多要幾條：前 3 條不變、不重複，每批同一組最多 2 條', () => {
+  const xmasGuides = [1, 2, 3, 4, 5].map((id) => guide(id, { occasions: ['xmas'] }));
+  const input = { guides: [...xmasGuides, guide(6), guide(7)], occasions: [xmas], month: 12, today: TODAY };
+  assert.deepEqual(ids(monthPicks(input)), [1, 2, 6]);
+  assert.deepEqual(ids(monthPicks({ ...input, max: 6 })), [1, 2, 6, 3, 4, 7]);
+  assert.deepEqual(ids(monthPicks({ ...input, max: 18 })), [1, 2, 6, 3, 4, 7, 5]);
+});
+
 Deno.test('有站被 👎 的不列', () => {
   const picks = monthPicks({
     guides: [guide(1, {}, [place(10, { status: 'proposed', reactions: { 小黃: 'nope' } })]), guide(2)],

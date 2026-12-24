@@ -143,6 +143,9 @@ export function rankingContext(bundle: TasteBundle | null, thrifty: boolean, dat
   };
 }
 
+/** 網頁最多挑幾條首選（先列 6 條、按鈕展開），LINE 是前 3 條 */
+const WEB_MONTH_PICK_MAX = 18;
+
 /**
  * 🌟 這個月先去：跟 LINE「本月首選」同一支 monthPicks。guides 要是讀進來的順序（sort_order），
  * 拿索引當 sort_order，多日旅行才找得到第一天。省錢月只算本月（預算是這個月的）
@@ -160,6 +163,7 @@ export function webMonthPicks(
     month: opts.month,
     today: opts.today,
     ctx: rankingContext(opts.bundle, opts.thrifty && thisMonth, date),
+    max: WEB_MONTH_PICK_MAX,
   });
 }
 

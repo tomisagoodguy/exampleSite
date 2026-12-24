@@ -2018,7 +2018,7 @@ body.adv-tripmap-open {
   color: var(--adv-ink);
 }
 
-/* 🌟 這個月先去（month-picks.ts）：月份摘要下方 3 張小卡，手機直排、桌面三欄 */
+/* 🌟 這個月先去（month-picks.ts）：月份摘要下方先列 6 張小卡、按鈕再展開，手機直排、桌面三欄 */
 .adv-month-picks {
   display: grid;
   gap: 6px;
@@ -2050,6 +2050,15 @@ body.adv-tripmap-open {
   border-radius: 14px;
   box-shadow: 3px 3px 0 var(--adv-drop);
   cursor: pointer;
+}
+
+.adv-month-pick[hidden] {
+  display: none;
+}
+
+.adv-month-picks__more {
+  justify-self: center;
+  min-height: 44px;
 }
 
 .adv-month-pick:hover,

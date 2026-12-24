@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Guide month picks select up to three routes worth doing first in a chosen month, so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
+Guide month picks select the routes worth doing first in a chosen month (three on LINE, up to 18 on the web), so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ The month range, the month-to-season mapping, and the grouping of guides into oc
 ---
 ### Requirement: Month pick selection
 
-For a selected month M and today's date in Asia/Taipei, the system SHALL return at most 3 picks. A pick unit SHALL be a single guide, or all guides sharing one `trip_key` treated as one unit. Each unit SHALL receive the tier of the section it belongs to under the shared month rules: occasion, then season, then all-year. Units with no section for month M SHALL NOT be picked. Units SHALL be ordered by tier first, then by `candidateScore` with kind `far` descending, then by the unit's representative guide id ascending, where the representative is the guide with the smallest `sort_order` in the unit. The result SHALL be deterministic for the same inputs.
+For a selected month M and today's date in Asia/Taipei, the system SHALL return at most `max` picks, where `max` defaults to 3. Picks beyond 3 SHALL be chosen in successive batches of 3 from the remaining units, so a larger `max` never changes the first 3 picks. A pick unit SHALL be a single guide, or all guides sharing one `trip_key` treated as one unit. Each unit SHALL receive the tier of the section it belongs to under the shared month rules: occasion, then season, then all-year. Units with no section for month M SHALL NOT be picked. Units SHALL be ordered by tier first, then by `candidateScore` with kind `far` descending, then by the unit's representative guide id ascending, where the representative is the guide with the smallest `sort_order` in the unit. The result SHALL be deterministic for the same inputs.
 
 #### Scenario: Occasion routes come before seasonal and all-year routes
 
@@ -46,7 +46,7 @@ For a selected month M and today's date in Asia/Taipei, the system SHALL return 
 ---
 ### Requirement: Section diversity cap
 
-While filling the picks in order, the selection SHALL take at most 2 units from the same section (one occasion row, the season section, or the all-year section). If fewer than 3 picks remain after every unit is examined, skipped units SHALL fill the remaining slots in their original order.
+While filling each batch of 3 in order, the selection SHALL take at most 2 units from the same section (one occasion row, the season section, or the all-year section). If fewer than 3 picks are in the batch after every unit is examined, skipped units SHALL fill the remaining slots in their original order.
 
 #### Scenario: One occasion does not take every slot
 
@@ -96,12 +96,12 @@ The ranking context SHALL use a representative date: today when M is the current
 ---
 ### Requirement: Web month picks block
 
-When the guide tab has a month from 1 to 12 selected, the search box is empty, and 「📌 我的收藏」 is off, the guide tab SHALL show a 「🌟 這個月先去」 block below the month summary listing each pick's tier label, title, and reasons. Picks SHALL be computed from all guides before the guide filters, so changing season, scene, duration, or other guide filters SHALL NOT change them. Selecting a pick SHALL clear the guide filters, scroll to that guide, and expand it. When there are no picks, or 「全年」 is selected, the block SHALL NOT render.
+When the guide tab has a month from 1 to 12 selected, the search box is empty, and 「📌 我的收藏」 is off, the guide tab SHALL show a 「🌟 這個月先去」 block below the month summary listing each pick's tier label, title, and reasons. The block SHALL show the first 6 picks and a button that reveals 6 more at a time, up to 18; changing the month SHALL return to the first 6. Picks SHALL be computed from all guides before the guide filters, so changing season, scene, duration, or other guide filters SHALL NOT change them. Selecting a pick SHALL clear the guide filters, scroll to that guide, and expand it. When there are no picks, or 「全年」 is selected, the block SHALL NOT render.
 
 #### Scenario: Block shows for a month
 
 - **WHEN** the user opens the guide tab in December with no search text
-- **THEN** a 「🌟 這個月先去」 block with up to 3 picks appears below the month summary
+- **THEN** a 「🌟 這個月先去」 block with up to 6 picks appears below the month summary, with a button for more when more picks exist
 
 #### Scenario: Block hidden for all-year view
 
@@ -116,12 +116,12 @@ When the guide tab has a month from 1 to 12 selected, the search box is empty, a
 ---
 ### Requirement: LINE month picks command
 
-The LINE bot SHALL treat the whole-message texts `這個月去哪`, `這個月去哪玩`, `本月首選`, `每月首選` as a month picks request for the current Asia/Taipei month, and `N月去哪` or `N月去哪玩` with N from 1 to 12 as a request for month N. The text `這個月` SHALL remain the ledger monthly report. The reply SHALL be one carousel with one bubble per pick showing tier label, title, summary, reasons, and the existing 「📖 詳細」 button, plus quick replies for the previous and next month. When there are no picks the reply SHALL be a text message saying that month has no suitable route yet, with the same quick replies. The command SHALL NOT query weather or Google Places and SHALL NOT push messages. The feature menu in `menu.ts` SHALL include this command.
+The LINE bot SHALL treat the whole-message texts `這個月去哪`, `這個月去哪玩`, `本月首選`, `每月首選` as a month picks request for the current Asia/Taipei month, and `N月去哪` or `N月去哪玩` with N from 1 to 12 as a request for month N. The text `這個月` SHALL remain the ledger monthly report. The reply SHALL be one carousel of at most 3 picks with one bubble per pick showing tier label, title, summary, reasons, and the existing 「📖 詳細」 button, plus quick replies for the previous and next month. When there are no picks the reply SHALL be a text message saying that month has no suitable route yet, with the same quick replies. The command SHALL NOT query weather or Google Places and SHALL NOT push messages. The feature menu in `menu.ts` SHALL include this command.
 
 #### Scenario: Current month command
 
 - **WHEN** a user sends `本月首選` on 2026-12-24
-- **THEN** the bot replies with December picks identical to the web block for December on that date
+- **THEN** the bot replies with December picks identical to the first 3 picks of the web block for December on that date
 
 #### Scenario: Specific month command
 
