@@ -745,10 +745,6 @@ html {
 /* --------------------------
    Featured Slider Styles
    -------------------------- */
-.featured-post-slider {
-  position: relative;
-}
-
 .featured-post-thumb {
   flex: 0 0 300px;
   /* Fixed width for image container */
@@ -775,24 +771,6 @@ html {
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
   margin: 5px;
   /* Add margin to avoid shadow cutoff */
-}
-
-/* Slick Dots Customization */
-.featured-post-slider .slick-dots {
-  bottom: 0px;
-  right: 20px;
-  text-align: right;
-  width: auto;
-}
-
-.featured-post-slider .slick-dots li button:before {
-  font-size: 10px;
-  opacity: 0.5;
-}
-
-.featured-post-slider .slick-dots li.slick-active button:before {
-  opacity: 1;
-  color: var(--pb-blue);
 }
 
 /* Dark Mode Support for Slider */
@@ -1919,274 +1897,104 @@ pre:hover .copy-button,
 
 
 /* --------------------------
-   Fix Slick Slider Overflow & Layout
+   首頁輪播（home-slider-init.html）：CSS scroll-snap 原生橫向滑動，取代 slick（2026-12-24）
+   每頁張數沿用原本 slick 的 responsive 設定（以視窗寬度為準）
    -------------------------- */
-.real-estate-slider,
-.automation-slider,
-.lifestyle-slider {
-  max-width: 100%;
+.hc {
   position: relative;
-  /* Add padding to the sides to reserve space for arrows so they don't block content */
-  padding: 0 70px;
-  margin-bottom: 30px;
+  max-width: 100%;
 }
 
-/* 首頁輪播快捲到才初始化（home-slider-init.html）：初始化前先排成跟輪播一樣的一列，
-   避免整串卡片直排、初始化時版面跳動。每列張數對齊 slick 的 responsive 設定（以視窗寬度為準） */
-.real-estate-slider:not(.slick-initialized),
-.automation-slider:not(.slick-initialized),
-.lifestyle-slider:not(.slick-initialized),
-.category-slider:not(.slick-initialized) {
+.hc__track {
   display: flex;
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 
-.real-estate-slider:not(.slick-initialized) > *,
-.automation-slider:not(.slick-initialized) > *,
-.lifestyle-slider:not(.slick-initialized) > * {
-  flex: 0 0 33.333%;
-  max-width: 33.333%;
+.hc__track::-webkit-scrollbar {
+  display: none;
 }
 
-.category-slider:not(.slick-initialized) > * {
-  flex: 0 0 16.666%;
-  max-width: 16.666%;
-}
-
-@media (max-width: 1199.98px) {
-  .category-slider:not(.slick-initialized) > * { flex-basis: 20%; max-width: 20%; }
-}
-
-@media (max-width: 991.98px) {
-  .real-estate-slider:not(.slick-initialized) > *,
-  .automation-slider:not(.slick-initialized) > *,
-  .lifestyle-slider:not(.slick-initialized) > * { flex-basis: 50%; max-width: 50%; }
-  .category-slider:not(.slick-initialized) > * { flex-basis: 25%; max-width: 25%; }
-}
-
-@media (max-width: 767.98px) {
-  .real-estate-slider:not(.slick-initialized) > *,
-  .automation-slider:not(.slick-initialized) > *,
-  .lifestyle-slider:not(.slick-initialized) > * { flex-basis: 100%; max-width: 100%; }
-  .category-slider:not(.slick-initialized) > * { flex-basis: 33.333%; max-width: 33.333%; }
-}
-
-@media (max-width: 479.98px) {
-  .category-slider:not(.slick-initialized) > * { flex-basis: 50%; max-width: 50%; }
-}
-
-/* --- Equal Height Cards (Flexbox Magic) - SCOPED --- */
-.real-estate-slider .slick-track,
-.automation-slider .slick-track,
-.lifestyle-slider .slick-track {
-  display: flex !important;
-}
-
-.real-estate-slider .slick-slide,
-.automation-slider .slick-slide,
-.lifestyle-slider .slick-slide {
-  height: auto !important;
-  /* Let flexbox determine height */
-  display: flex !important;
-  justify-content: center;
-}
-
-/* The wrapper div inside the slide */
-.real-estate-slider .slick-slide>div,
-.automation-slider .slick-slide>div,
-.lifestyle-slider .slick-slide>div {
-  width: 100%;
+.hc__item {
+  flex: 0 0 var(--hc-w, 100%);
+  max-width: var(--hc-w, 100%);
+  scroll-snap-align: start;
   display: flex;
   flex-direction: column;
-  flex: 1;
-  /* Fill the slide */
 }
 
-/* The card itself matches the height */
-.real-estate-slider .slick-slide>div>.card,
-.automation-slider .slick-slide>div>.card,
-.lifestyle-slider .slick-slide>div>.card {
-  flex: 1;
-  display: flex !important;
-  flex-direction: column;
-  height: 100%;
-  /* Ensure it fills the height */
-}
-
-.real-estate-slider .slick-slide>div>.card .card-body,
-.automation-slider .slick-slide>div>.card .card-body,
-.lifestyle-slider .slick-slide>div>.card .card-body {
-  flex: 1;
-  display: flex !important;
-  flex-direction: column;
-}
-
-/* --- Improved Arrow Styling & Positioning --- */
-/* 提高 specificity（scoped 到三個 slider）以覆蓋主題 style.min.css 的綠底綠箭頭 */
-.real-estate-slider .slick-arrow,
-.automation-slider .slick-arrow,
-.lifestyle-slider .slick-arrow {
-  width: 44px;
-  /* 符合 44px 觸控標準 */
-  height: 44px;
-  z-index: 20;
+.hc__btn {
+  position: absolute;
   top: 50%;
+  z-index: 20;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   transform: translateY(-50%);
-  background: var(--pb-card) !important;
-  border: 1px solid #e5e7eb !important;
-  border-radius: 50% !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12) !important;
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  border-radius: 50%;
+  border: var(--pb-border);
+  background: var(--pb-card);
+  box-shadow: 0 3px 0 var(--pb-drop);
+  color: var(--pb-ink);
+  font: 700 18px/1 Arial, sans-serif;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
-/* Position them in the padded area we created */
-.real-estate-slider .slick-prev,
-.automation-slider .slick-prev,
-.lifestyle-slider .slick-prev {
-  left: 14px !important;
-}
-
-.real-estate-slider .slick-next,
-.automation-slider .slick-next,
-.lifestyle-slider .slick-next {
-  right: 14px !important;
-}
-
-/* 箭頭 glyph：綠色畫在白圈上，不再與背景同色而隱形 */
-.real-estate-slider .slick-arrow:before,
-.automation-slider .slick-arrow:before,
-.lifestyle-slider .slick-arrow:before {
-  font-family: Arial, sans-serif;
-  font-weight: 700;
-  font-size: 18px;
-  line-height: 1;
-  color: #6B9080 !important;
-  opacity: 1 !important;
-}
-
-.real-estate-slider .slick-prev:before,
-.automation-slider .slick-prev:before,
-.lifestyle-slider .slick-prev:before {
-  content: "\2190";
-  /* ← */
-}
-
-.real-estate-slider .slick-next:before,
-.automation-slider .slick-next:before,
-.lifestyle-slider .slick-next:before {
-  content: "\2192";
-  /* → */
-}
-
-/* Hover：反白（綠底白箭頭），維持品牌色 */
-.real-estate-slider .slick-arrow:hover,
-.automation-slider .slick-arrow:hover,
-.lifestyle-slider .slick-arrow:hover {
-  background: #6B9080 !important;
-  border-color: #6B9080 !important;
+.hc__btn:hover:not(:disabled),
+.hc__btn:focus-visible {
+  background: var(--pb-bamboo);
+  color: var(--pb-on-flat);
   transform: translateY(-50%) scale(1.08);
 }
 
-.real-estate-slider .slick-arrow:hover:before,
-.automation-slider .slick-arrow:hover:before,
-.lifestyle-slider .slick-arrow:hover:before {
-  color: #ffffff !important;
-}
-
-/* 停用狀態（infinite:false 時最前/最後）：降低存在感 */
-.real-estate-slider .slick-arrow.slick-disabled,
-.automation-slider .slick-arrow.slick-disabled,
-.lifestyle-slider .slick-arrow.slick-disabled {
+.hc__btn:disabled {
   opacity: 0.35;
   cursor: default;
 }
 
-/* 深色模式 */
-body.dark-mode .real-estate-slider .slick-arrow,
-body.dark-mode .automation-slider .slick-arrow,
-body.dark-mode .lifestyle-slider .slick-arrow {
-  background: #2c2825 !important;
-  border-color: #3d3833 !important;
+/* 全部放得下、不用滑時藏起箭頭 */
+.hc--static .hc__btn {
+  display: none;
 }
 
-/* --- 分類列（Topic Explorer）箭頭，沿用同一套白圈綠箭頭 --- */
-.category-slider .slick-arrow {
-  width: 36px;
-  height: 36px;
-  z-index: 20;
-  top: 50%;
-  transform: translateY(-50%);
-  background: var(--pb-card) !important;
-  border: 1px solid #e5e7eb !important;
-  border-radius: 50% !important;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12) !important;
-  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+/* 三個文章分區：左右留位置給箭頭，卡片等高 */
+.hc--posts {
+  --hc-w: 33.333%;
+  padding: 0 70px;
+  margin-bottom: 30px;
 }
 
-.category-slider .slick-prev {
-  left: -6px !important;
-}
+.hc--posts .hc__btn--prev { left: 14px; }
+.hc--posts .hc__btn--next { right: 14px; }
 
-.category-slider .slick-next {
-  right: -6px !important;
-}
-
-.category-slider .slick-arrow:before {
-  font-family: Arial, sans-serif;
-  font-weight: 700;
-  font-size: 16px;
-  line-height: 1;
-  color: #6B9080 !important;
-  opacity: 1 !important;
-}
-
-.category-slider .slick-prev:before {
-  content: "\2190";
-}
-
-.category-slider .slick-next:before {
-  content: "\2192";
-}
-
-.category-slider .slick-arrow:hover {
-  background: #6B9080 !important;
-  border-color: #6B9080 !important;
-  transform: translateY(-50%) scale(1.08);
-}
-
-.category-slider .slick-arrow:hover:before {
-  color: #ffffff !important;
-}
-
-body.dark-mode .category-slider .slick-arrow {
-  background: #2c2825 !important;
-  border-color: #3d3833 !important;
-}
-
-/* Ensure the track doesn't calculate wild widths */
-.slick-list {
+/* 沿用 slick 時 .slick-list 的 -10px，卡片寬度才跟原本一樣 */
+.hc--posts .hc__track {
   margin: 0 -10px;
-  /* Counteract padding if needed */
 }
 
-/* Fix for slick track width calculation issues */
-.slick-slider {
-  width: 100%;
-  box-sizing: border-box;
+.hc--posts .hc__item > .card {
+  flex: 1;
+  margin-bottom: 0;
+  display: flex !important;
+  flex-direction: column;
 }
 
-/* Prevent body horizontal scroll */
-body {
-  overflow-x: hidden;
-}
-
-/* --- Compact Card Styling for Slider --- */
-.slick-slide .card-body {
+.hc--posts .card-body {
+  flex: 1;
+  display: flex !important;
+  flex-direction: column;
   padding: 1rem !important;
-  /* Reduce padding from default */
 }
 
-.slick-slide .h5 {
+.hc--posts .h5 {
   margin-top: 0.5rem !important;
   margin-bottom: 0.5rem !important;
   font-size: 0.95rem;
@@ -2195,25 +2003,69 @@ body {
 }
 
 /* 連結預設被主題設成 1.5rem(24px)，強制繼承 h4 字級，否則標題溢出 3 行 */
-.slick-slide .card-title a {
+.hc--posts .card-title a {
   font-size: inherit !important;
   line-height: inherit !important;
 }
 
-.slick-slide .post-meta {
+.hc--posts .post-meta {
   margin-bottom: 0.5rem !important;
   font-size: 0.85rem;
 }
 
-.slick-slide .card-text {
+.hc--posts .card-text {
   margin-bottom: 0.5rem !important;
   font-size: 0.95rem;
   line-height: 1.5;
 }
 
-.slick-slide .btn-sm {
-  padding: 0.25rem 0.5rem;
-  font-size: 0.8rem;
+/* 主題探索：一次一張、到底回到開頭，箭頭小一點壓在卡片邊上 */
+.category-slider {
+  --hc-w: 16.666%;
+  margin: 0 -10px 30px !important;
+}
+
+.category-slider .hc__btn {
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+}
+
+.category-slider .hc__btn--prev { left: -6px; }
+.category-slider .hc__btn--next { right: -6px; }
+
+/* 精選文章：一次一篇；只有一篇時箭頭自動藏起來 */
+.featured-posts .hc__btn--prev { left: -6px; }
+.featured-posts .hc__btn--next { right: -6px; }
+
+@media (max-width: 1199.98px) {
+  .category-slider { --hc-w: 20%; }
+}
+
+@media (max-width: 991.98px) {
+  .hc--posts { --hc-w: 50%; }
+  .category-slider { --hc-w: 25%; }
+}
+
+@media (max-width: 767.98px) {
+  .hc--posts { --hc-w: 100%; }
+  .category-slider { --hc-w: 33.333%; }
+}
+
+@media (max-width: 479.98px) {
+  .category-slider { --hc-w: 50%; }
+}
+
+/* 首頁下半部（側欄＋三個文章分區）捲到附近才排版：首頁第一次排整頁在手機模擬要 0.3 秒，
+   這塊占一大半。auto 會記住實際高度，intrinsic size 只是第一次的估計值 */
+.home-below-fold {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2600px;
+}
+
+/* Prevent body horizontal scroll */
+body {
+  overflow-x: hidden;
 }
 
 /* --- Tighten Homepage Layout --- */
@@ -2226,12 +2078,6 @@ body {
 section.section.pb-0 {
   padding-top: 40px !important;
   /* Was ~80-100px */
-}
-
-/* Reduce gap between category slider and next content */
-.category-slider {
-  margin-bottom: 30px !important;
-  /* Tighten up */
 }
 
 /* Reduce space below "Topic Explorer" title */
@@ -3429,62 +3275,6 @@ body.dark-mode .sub-links .nav-link {
   max-height: 500px;
 }
 
-/* ----------------------------------------------------------- */
-/* Fix for Slick Slider Dots showing strange .1.2.3 numbers    */
-/* ----------------------------------------------------------- */
-.slick-dots li button {
-  font-size: 0 !important;
-  line-height: 0 !important;
-  color: transparent !important;
-  display: block;
-  width: 20px;
-  height: 20px;
-  padding: 5px;
-  cursor: pointer;
-  border: 0;
-  outline: none;
-  background: transparent;
-}
-
-.slick-dots li button:focus,
-.slick-dots li button:hover {
-  outline: none;
-}
-
-.slick-dots li button:before {
-  font-family: 'slick';
-  font-size: 12px !important;
-  line-height: 20px;
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 20px;
-  height: 20px;
-  content: '';
-  text-align: center;
-  opacity: 0.25;
-  color: black;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-.slick-dots li.slick-active button:before {
-  opacity: 0.75;
-  color: var(--primary-color, black);
-}
-
-/* Dark mode support */
-body.dark-mode .slick-dots li button:before {
-  color: white;
-  opacity: 0.5;
-}
-
-body.dark-mode .slick-dots li.slick-active button:before {
-  color: white;
-  opacity: 1;
-}
-
-
 /* --- Modern Link Dashboard & Sticky Sidebar --- */
 .links-dashboard {
   --sidebar-w: 260px;
@@ -4333,29 +4123,13 @@ body.scrolled .navigation .navbar {
 .real-estate-slider .card:hover { box-shadow: 5px 5px 0 var(--pb-yellow) !important; }
 
 /* 分類卡：輪流換底色 */
-.category-slider .slick-slide:nth-child(4n+1) .category-card { background: var(--pb-coral-l) !important; }
-.category-slider .slick-slide:nth-child(4n+2) .category-card { background: var(--pb-yellow-l) !important; }
-.category-slider .slick-slide:nth-child(4n+3) .category-card { background: var(--pb-water-l) !important; }
-.category-slider .slick-slide:nth-child(4n+4) .category-card { background: var(--pb-bamboo-l) !important; }
+.category-slider .hc__item:nth-child(4n+1) .category-card { background: var(--pb-coral-l) !important; }
+.category-slider .hc__item:nth-child(4n+2) .category-card { background: var(--pb-yellow-l) !important; }
+.category-slider .hc__item:nth-child(4n+3) .category-card { background: var(--pb-water-l) !important; }
+.category-slider .hc__item:nth-child(4n+4) .category-card { background: var(--pb-bamboo-l) !important; }
 
 .category-name {
   color: var(--pb-ink) !important;
-}
-
-/* 輪播左右箭頭 */
-.slick-slider .slick-arrow {
-  background: var(--pb-card) !important;
-  border: var(--pb-border) !important;
-  box-shadow: 0 3px 0 var(--pb-drop) !important;
-}
-
-.slick-slider .slick-arrow::before {
-  color: var(--pb-ink) !important;
-  opacity: 1 !important;
-}
-
-.slick-dots li button::before {
-  color: var(--pb-coral) !important;
 }
 
 /* ─── 徽章、標籤 ─── */

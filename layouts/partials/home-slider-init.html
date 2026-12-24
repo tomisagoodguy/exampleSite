@@ -1,108 +1,83 @@
+{{/* 首頁輪播（精選、主題探索、三個文章分區）：CSS scroll-snap 原生橫向滑動，這裡只管箭頭與自動播放。
+     原本用 jQuery slick，初始化時卡主執行緒 0.3–0.6 秒（Lighthouse TBT），2026-12-24 換掉。
+     標記：外層 [data-hc]（加 data-hc-loop 表示到底再按回到開頭、data-hc-step="item" 表示一次一張，預設一次一頁），
+     內層 [data-hc-track]，箭頭 [data-hc-prev] / [data-hc-next]；版面在 custom.css 的「首頁輪播」 */}}
 <script>
   document.addEventListener('DOMContentLoaded', function () {
-    if (typeof window.jQuery !== 'function' || !window.jQuery.fn || !window.jQuery.fn.slick) return;
-    const $ = window.jQuery;
-    const postSliderSettings = {
-      dots: true,
-      infinite: false,
-      speed: 300,
-      slidesToShow: 3,
-      slidesToScroll: 3,
-      arrows: true,
-      autoplay: true,
-      autoplaySpeed: 5000,
-      responsive: [
-        {
-          breakpoint: 992,
-          settings: {
-            slidesToShow: 2,
-            slidesToScroll: 2
-          }
-        },
-        {
-          breakpoint: 768,
-          settings: {
-            slidesToShow: 1,
-            slidesToScroll: 1
-          }
+    var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var AUTOPLAY_MS = 5000;
+
+    document.querySelectorAll('[data-hc]').forEach(function (root) {
+      var track = root.querySelector('[data-hc-track]');
+      var prev = root.querySelector('[data-hc-prev]');
+      var next = root.querySelector('[data-hc-next]');
+      if (!track) return;
+      var loop = root.hasAttribute('data-hc-loop');
+      var byItem = root.getAttribute('data-hc-step') === 'item';
+      var behavior = reduceMotion ? 'auto' : 'smooth';
+
+      var atStart = function () { return track.scrollLeft <= 2; };
+      var atEnd = function () { return track.scrollLeft + track.clientWidth >= track.scrollWidth - 2; };
+      var step = function () {
+        if (!byItem) return track.clientWidth;
+        var first = track.firstElementChild;
+        return first ? first.getBoundingClientRect().width : track.clientWidth;
+      };
+      var go = function (dir, wrap) {
+        if (dir > 0 && atEnd()) {
+          if (wrap) track.scrollTo({ left: 0, behavior: behavior });
+          return;
         }
-      ]
-    };
-
-    const categorySettings = {
-      dots: false,
-      infinite: true,
-      speed: 300,
-      slidesToShow: 6,
-      slidesToScroll: 1,
-      arrows: true,
-      autoplay: true,
-      autoplaySpeed: 5000,
-      responsive: [
-        {
-          breakpoint: 1200,
-          settings: {
-            slidesToShow: 5,
-            slidesToScroll: 1
-          }
-        },
-        {
-          breakpoint: 992,
-          settings: {
-            slidesToShow: 4,
-            slidesToScroll: 1
-          }
-        },
-        {
-          breakpoint: 768,
-          settings: {
-            slidesToShow: 3,
-            slidesToScroll: 1
-          }
-        },
-        {
-          breakpoint: 480,
-          settings: {
-            slidesToShow: 2,
-            slidesToScroll: 1
-          }
+        if (dir < 0 && atStart()) {
+          if (wrap) track.scrollTo({ left: track.scrollWidth, behavior: behavior });
+          return;
         }
-      ]
-    };
+        track.scrollBy({ left: dir * step(), behavior: behavior });
+      };
 
-    // 四個輪播一起初始化會在載入時卡住主執行緒約 0.5 秒（Lighthouse TBT）：
-    // 改成快捲到才初始化，每個輪播各自一個 task；初始化前的排版由 custom.css 撐住
-    const targets = [
-      ['.category-slider', categorySettings],
-      ['.real-estate-slider', postSliderSettings],
-      ['.automation-slider', postSliderSettings],
-      ['.lifestyle-slider', postSliderSettings]
-    ];
-    const init = function (el, settings) {
-      if (!el.classList.contains('slick-initialized')) $(el).slick(settings);
-    };
+      var sync = function () {
+        var scrollable = track.scrollWidth > track.clientWidth + 2;
+        root.classList.toggle('hc--static', !scrollable);
+        if (prev) prev.disabled = !scrollable || (!loop && atStart());
+        if (next) next.disabled = !scrollable || (!loop && atEnd());
+      };
+      var queued = false;
+      track.addEventListener('scroll', function () {
+        if (queued) return;
+        queued = true;
+        requestAnimationFrame(function () { queued = false; sync(); });
+      }, { passive: true });
+      // 不在 DOMContentLoaded 當下讀 scrollWidth：那會逼瀏覽器當場排整頁（實測手機模擬卡 200ms+）；
+      // ResizeObserver 在瀏覽器自己排版後才呼叫，順便處理視窗縮放
+      if ('ResizeObserver' in window) new ResizeObserver(sync).observe(track);
+      else requestAnimationFrame(sync);
 
-    if (!('IntersectionObserver' in window)) {
-      targets.forEach(function (t) {
-        document.querySelectorAll(t[0]).forEach(function (el) { init(el, t[1]); });
+      // 自動播放：看得到、沒被碰過、沒開「減少動態」才播；使用者自己滑過或按過箭頭就不再自動跑
+      var touched = false, hovering = false, visible = false, timer = 0;
+      var stop = function () { clearInterval(timer); timer = 0; };
+      var start = function () {
+        if (timer || touched || hovering || !visible || reduceMotion || document.hidden) return;
+        timer = setInterval(function () { go(1, true); }, AUTOPLAY_MS);
+      };
+      var userTook = function () { touched = true; stop(); };
+
+      if (prev) prev.addEventListener('click', function () { userTook(); go(-1, loop); });
+      if (next) next.addEventListener('click', function () { userTook(); go(1, loop); });
+      ['pointerdown', 'wheel', 'keydown'].forEach(function (type) {
+        track.addEventListener(type, userTook, { passive: true });
       });
-      return;
-    }
+      root.addEventListener('pointerenter', function () { hovering = true; stop(); });
+      root.addEventListener('pointerleave', function () { hovering = false; start(); });
+      root.addEventListener('focusin', function () { hovering = true; stop(); });
+      root.addEventListener('focusout', function () { hovering = false; start(); });
+      document.addEventListener('visibilitychange', function () { document.hidden ? stop() : start(); });
 
-    const settingsOf = new Map();
-    const io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        if (!entry.isIntersecting) return;
-        io.unobserve(entry.target);
-        setTimeout(function () { init(entry.target, settingsOf.get(entry.target)); }, 0);
-      });
-    }, { rootMargin: '300px 0px' });
-
-    targets.forEach(function (t) {
-      document.querySelectorAll(t[0]).forEach(function (el) {
-        settingsOf.set(el, t[1]);
-        io.observe(el);
-      });
+      if ('IntersectionObserver' in window) {
+        new IntersectionObserver(function (entries) {
+          visible = entries[0].isIntersecting;
+          visible ? start() : stop();
+        }, { threshold: 0.5 }).observe(root);
+      }
     });
   });
 </script>

@@ -50,9 +50,6 @@ copyright = "| copyright © 2025 定康筆記 | Tom's Note All Rights Reserved |
 
 # CSS Plugins（bootstrap.min.css 與 custom.css 已於 head.html 合併壓縮為單一 bundle）
 [[params.plugins.css]]
-URL = "plugins/slick/slick.css"
-homeOnly = true
-[[params.plugins.css]]
 URL = "plugins/themify-icons/themify-icons.css"
 async = true
 [[params.plugins.css]]
@@ -60,11 +57,8 @@ URL = "plugins/venobox/venobox.css"
 async = true
 
 
-# JS Plugins（jquery 與 bootstrap 已於 footer.html 與主腳本合併成單一指紋 bundle）
-[[params.plugins.js]]
-URL = "plugins/slick/slick.min.js"
-defer = true
-homeOnly = true
+# JS Plugins（jquery 與 bootstrap 已於 footer.html 與主腳本合併成單一指紋 bundle；
+# 首頁輪播 2026-12-24 起改用原生 scroll-snap，不再載 slick）
 [[params.plugins.js]]
 URL = "plugins/venobox/venobox.min.js"
 defer = true

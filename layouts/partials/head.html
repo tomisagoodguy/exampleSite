@@ -60,23 +60,13 @@
       href="https://fonts.googleapis.com/css2?family=Huninn&family=Inter:wght@400;600&family=Noto+Serif+TC:wght@400;700&family=Outfit:wght@500;700&display=swap"
       rel="stylesheet"{{ if $isAdvMap }} media="(min-width: 900px)"{{ end }}>
   </noscript>
-  {{ if and .IsHome (not $isAdvMap) }}
-  <!-- Slick Theme CSS（主樣式已由本機 plugins/slick/slick.css 提供，僅首頁非阻塞載入 theme） -->
-  <link rel="stylesheet" type="text/css"
-    href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css"
-    media="print" onload="this.media='all'" />
-  <noscript>
-    <link rel="stylesheet" type="text/css"
-      href="https://cdnjs.cloudflare.com/ajax/libs/slick-carousel/1.8.1/slick-theme.min.css" />
-  </noscript>
-  {{ end }}
   {{ if .Site.Params.googleAnalytics }}
   <link rel="preconnect" href="https://www.googletagmanager.com">
   <link rel="preconnect" href="https://www.google-analytics.com">
   {{ end }}
 
   {{ "<!-- plugins -->" | safeHTML }}
-  {{ $advSkip := slice "plugins/slick/slick.css" "plugins/themify-icons/themify-icons.css" "plugins/venobox/venobox.css" }}
+  {{ $advSkip := slice "plugins/themify-icons/themify-icons.css" "plugins/venobox/venobox.css" }}
   {{ range .Site.Params.plugins.css }}
   {{ $skipHomeOnly := and .homeOnly (not $.IsHome) }}
   {{ if not (or $skipHomeOnly (and $isAdvMap (in $advSkip .URL))) }}

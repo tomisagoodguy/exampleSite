@@ -5,9 +5,11 @@
         <h2 class="section-title text-primary mb-0">主題探索 (Topic Explorer)</h2>
       </div>
       <div class="col-12">
-        <div class="category-slider">
+        <div class="hc category-slider" data-hc data-hc-loop data-hc-step="item">
+          <button type="button" class="hc__btn hc__btn--prev" data-hc-prev aria-label="上一個主題">←</button>
+          <div class="hc__track" data-hc-track>
           {{ range .Site.Taxonomies.categories.ByCount }}
-          <div class="p-2">
+          <div class="hc__item p-2">
             <a href="{{ .Page.Permalink }}" class="category-card" style="padding: 1.5rem 1rem;">
               <div class="category-name" style="font-size: 1.1rem;">
                 {{ .Page.Title }}
@@ -16,6 +18,8 @@
             </a>
           </div>
           {{ end }}
+          </div>
+          <button type="button" class="hc__btn hc__btn--next" data-hc-next aria-label="下一個主題">→</button>
         </div>
       </div>
     </div>

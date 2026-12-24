@@ -1,0 +1,39 @@
+{{/* 覆寫主題的精選文章：原本是 slick 直向輪播，改用首頁共用的原生輪播（home-slider-init.html）。
+     class 不能叫 featured-post-slider：主題 script.ts 看到它會呼叫 .slick()，slick 已移除會丟錯 */}}
+{{ $featured_posts := where .Site.RegularPages "Params.featured" true }}
+{{ if gt (len $featured_posts) 0 }}
+<section class="section-sm pb-0">
+  <div class="container">
+    <div class="row">
+      <div class="col-12">
+        <div class="hc featured-posts" data-hc data-hc-loop>
+          <button type="button" class="hc__btn hc__btn--prev" data-hc-prev aria-label="上一篇精選">←</button>
+          <div class="hc__track" data-hc-track>
+          {{ range $featured_posts }}
+          <div class="hc__item pb-4">
+            <div class="d-flex align-items-center card-style">
+              {{ if .Params.image }}
+              <div class="featured-post-thumb mr-3">
+                <img class="img-fluid rounded" src="{{ .Params.image | absURL }}" alt="{{ .Title }}" decoding="async">
+              </div>
+              {{ end }}
+              <div class="featured-post-content">
+                <ul class="list-inline mb-2">
+                  <li class="list-inline-item text-primary"><i class="ti-calendar mr-2"></i>{{ .PublishDate.Format "02 Jan, 2006" }}</li>
+                  <li class="list-inline-item text-primary"><i class="ti-time mr-2"></i>{{ .ReadingTime }} min read</li>
+                </ul>
+                <h3><a href="{{ .Permalink }}" class="text-dark">{{ .Title }}</a></h3>
+                <p>{{ .Summary | truncate 100 }}</p>
+                <a href="{{ .Permalink }}" class="btn btn-outline-primary btn-sm">Read More</a>
+              </div>
+            </div>
+          </div>
+          {{ end }}
+          </div>
+          <button type="button" class="hc__btn hc__btn--next" data-hc-next aria-label="下一篇精選">→</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{{ end }}

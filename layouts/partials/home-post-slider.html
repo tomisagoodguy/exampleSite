@@ -39,9 +39,11 @@
   </div>
 </div>
 <div class="col-12">
-  <div class="{{ $sliderClass }} reveal-on-scroll">
+  <div class="hc hc--posts {{ $sliderClass }} reveal-on-scroll" data-hc>
+    <button type="button" class="hc__btn hc__btn--prev" data-hc-prev aria-label="上一頁">←</button>
+    <div class="hc__track" data-hc-track>
     {{ range $posts }}
-    <div class="px-2 mb-4">
+    <div class="hc__item px-2 mb-4">
       <article class="card h-100 search-result-card">
         {{ if .Params.Image }}
         <div class="card-img-wrapper">
@@ -74,5 +76,7 @@
       </article>
     </div>
     {{ end }}
+    </div>
+    <button type="button" class="hc__btn hc__btn--next" data-hc-next aria-label="下一頁">→</button>
   </div>
 </div>
