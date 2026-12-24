@@ -13,4 +13,4 @@
 ## 3. 驗證與文件
 
 - [x] 3.1 用 Playwright（CLAUDE.md「不知道密碼也能測 UI」的假資料做法，`rpc/dating_map_log_vitals` 也攔下記錄 body）驗證「Collect load metrics after unlock」與「Send metrics once when the page is hidden」：解鎖後觸發 hidden 收到一次請求、body 含 `FCP`、`TTFB`、`LCP`、`adv_fresh_render` 且 `page_id` 相同；再 hidden 一次只送新的指標；停在密碼框或開離線版時沒有 vitals 分包請求也沒有 RPC 請求；vitals 分包在第一次畫面之後才被請求 [after: 2.4]
-- [ ] 3.2 在 `.claude/rules/adventure-map-data.md` 的「破關地圖載入速度」段落補一行：速度紀錄存在 `dating_map_vitals`、看 `dating_map_vitals_weekly`、SQL 檔位置、表不接 Realtime；部署後請使用者用手機開一次破關地圖，再查 `select * from dating_map_vitals_weekly` 確認有那週的列 [after: 1.2, 3.1]
+- [x] 3.2 在 `.claude/rules/adventure-map-data.md` 的「破關地圖載入速度」段落補一行：速度紀錄存在 `dating_map_vitals`、看 `dating_map_vitals_weekly`、SQL 檔位置、表不接 Realtime；部署後請使用者用手機開一次破關地圖，再查 `select * from dating_map_vitals_weekly` 確認有那週的列 [after: 1.2, 3.1]
