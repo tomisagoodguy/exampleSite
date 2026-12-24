@@ -142,7 +142,7 @@
   {{ end }}
 
 
-  <!-- Google tag (gtag.js)：延至頁面載入空閒時下載，避免搶佔首屏頻寬與主執行緒 -->
+  <!-- Google tag (gtag.js)：第一次互動或載入後 4 秒才下載，避免搶佔首屏頻寬與主執行緒 -->
   <script>
     window.dataLayer = window.dataLayer || [];
     function gtag() { dataLayer.push(arguments); }
@@ -158,13 +158,16 @@
         s.src = 'https://www.googletagmanager.com/gtag/js?id=G-ZZ3XT9EZKH';
         document.head.appendChild(s);
       }
-      window.addEventListener('load', function () {
-        if ('requestIdleCallback' in window) {
-          requestIdleCallback(loadGtag, { timeout: 2000 });
-        } else {
-          setTimeout(loadGtag, 1200);
-        }
-      }, { once: true });
+      // gtag.js 解析執行在手機要卡 0.15 秒：等使用者第一次捲動／點擊／按鍵，或載入後 4 秒才載，
+      // 不跟首屏搶主執行緒。dataLayer 先排好，載入後照樣送出這頁的 page_view
+      function idleLoad() {
+        if ('requestIdleCallback' in window) requestIdleCallback(loadGtag, { timeout: 2000 });
+        else setTimeout(loadGtag, 0);
+      }
+      ['scroll', 'pointerdown', 'keydown', 'touchstart'].forEach(function (type) {
+        window.addEventListener(type, idleLoad, { once: true, passive: true });
+      });
+      window.addEventListener('load', function () { setTimeout(idleLoad, 4000); }, { once: true });
     })();
   </script>
 
