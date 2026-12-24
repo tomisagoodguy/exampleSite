@@ -47,7 +47,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | **Theme: liva-hugo** | — | 基礎佈局主題，覆寫於 `layouts/` |
 | **TypeScript** | — | 互動功能腳本，原始碼在 `src/` |
 | **Vite** | `^8` | TypeScript 打包，設定於 `vite.config.ts` |
-| **Yarn** | — | 套件管理（**禁止使用 npm install**） |
+| **Yarn** | — | 套件管理 |
 | **Supabase** | `@supabase/supabase-js` | 破關地圖的即時資料後端（地點、分類皆存於此，非靜態檔） |
 | **Netlify** | Hugo `0.87.0` | 主部署平台 |
 | **GitHub Pages** | Hugo `0.127.0` | push 到 main 由 GitHub Actions 自動 build 並部署至 `tomisagoodguy.github.io` |
@@ -164,12 +164,6 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | --- | --- |
 | `data/gallery.yml` | 圖庫資料 |
 | `data/links.yml` | 相關連結頁資料 |
-
-> 破關地圖地點**不在**這裡，已改存 Supabase（見上方資料流說明）。
-
-### src/ 模組說明
-
-各模組一行說明在 `.claude/rules/src-modules.md`（碰 `src/` 自動載入）；要查程式直接用 CodeGraph。
 
 ---
 
