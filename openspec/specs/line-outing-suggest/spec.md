@@ -23,6 +23,7 @@ For one-day outing suggestions (kinds any, in, near, far, act, calm, for tomorro
 - **WHEN** `dating_map_line_get_location` returns an error
 - **THEN** the system uses Shilin station as the origin and still replies with a suggestion
 
+---
 ### Requirement: Fall back to Shilin when nothing is near the live location
 
 When the origin is the user's recent location and no eligible guide has a farthest stop under 50 km from it, the system SHALL recompute candidates from Shilin station and the reply SHALL state that nothing was found within 50 km of the current location.
@@ -32,14 +33,15 @@ When the origin is the user's recent location and no eligible guide has a farthe
 - **WHEN** a user's recent location is in Kaohsiung, every guide is in northern Taiwan, and the user sends `去哪玩`
 - **THEN** the suggestion is chosen using Shilin as origin and the card notice says no guide is within 50 km of the current location so distances are counted from Shilin
 
+---
 ### Requirement: Distance slightly lowers sampling order
 
-When ordering candidates for weather lookup, the system SHALL subtract a distance penalty equal to 0.3 × (distance km ÷ 50) from each candidate's order value, in addition to the existing random value (0–1), like, wish-list, occasion and done adjustments. The penalty SHALL NOT apply when the request kind is `far`. Weather scoring and its tie tiers SHALL remain the primary ranking.
+When ordering candidates for weather lookup, the system SHALL subtract a distance penalty equal to 0.3 × (distance km ÷ 50) from each candidate's preference score, together with the like, wish-list, occasion, done and recent terms; sampling is weighted random as defined in outing-suggest-variety. The penalty SHALL NOT apply when the request kind is `far`. Weather scoring and its tie tiers SHALL remain the primary ranking.
 
 #### Scenario: Two equal candidates at different distances
 
-- **WHEN** two candidates have the same random value, neither is liked, wished, festive or visited, one is 5 km away and the other 45 km away
-- **THEN** the 5 km candidate has the higher order value
+- **WHEN** two candidates are neither liked, wished, festive, visited nor recently suggested, one is 5 km away and the other 45 km away
+- **THEN** the 5 km candidate has the higher preference score
 
 ##### Example: penalty values
 
@@ -52,13 +54,14 @@ When ordering candidates for weather lookup, the system SHALL subtract a distanc
 #### Scenario: Far kind ignores distance
 
 - **WHEN** the request kind is `far`
-- **THEN** no distance penalty is applied to the order value
+- **THEN** no distance penalty is applied to the preference score
 
-#### Scenario: Wish list still dominates
+#### Scenario: Wish list still outweighs distance
 
 - **WHEN** a 45 km candidate contains a wish-list stop and a 5 km candidate does not
-- **THEN** the 45 km candidate has the higher order value because the wish boost (1) exceeds the largest distance penalty (0.3)
+- **THEN** the 45 km candidate has the higher preference score because the wish boost (1) exceeds the largest distance penalty (0.3)
 
+---
 ### Requirement: Card shows distance from the actual origin
 
 The suggestion card SHALL label the distance with the origin used: `離目前位置約 N 公里` when the recent LINE location was used, and `離士林約 N 公里` when Shilin was used.
@@ -73,6 +76,7 @@ The suggestion card SHALL label the distance with the origin used: `離目前位
 - **WHEN** the suggestion was computed from Shilin
 - **THEN** the card shows `離士林約 N 公里` as before
 
+---
 ### Requirement: Weekly push and multi-day trips keep Shilin origin
 
 The weekly push (`planFor`) and multi-day trip suggestions (`suggestMulti`) SHALL continue to measure distance from Shilin station and SHALL NOT read the LINE saved location.

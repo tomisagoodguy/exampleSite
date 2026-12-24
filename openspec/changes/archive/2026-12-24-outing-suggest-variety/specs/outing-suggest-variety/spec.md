@@ -1,8 +1,12 @@
+## Purpose
+
+Keeps LINE「去哪玩」suggestions varied by sampling candidates at random in proportion to their preference score and lowering guides suggested in the last week.
+
 ## ADDED Requirements
 
 ### Requirement: Weighted random sampling
 
-The LINE「去哪玩」candidate order and the multi-day trip order SHALL be a weighted random order: each candidate gets a preference score (the sum of the like, wish-list, occasion, taste, thrifty, done, distance and recent terms), a weight `w = e^score`, and an order key `u^(1/w)` with `u` uniform in (0, 1]; candidates are sampled in descending key order. A candidate's chance of being ordered first SHALL be proportional to its weight. No single boost SHALL guarantee first place.
+The LINE「去哪玩」candidate order and the multi-day trip order SHALL be a weighted random order: each candidate gets a preference score (the sum of the like, wish-list, saved, occasion, taste, thrifty, reaction, done, distance and recent terms), a weight `w = e^score`, and an order key `u^(1/w)` with `u` uniform in (0, 1]; candidates are sampled in descending key order. A candidate's chance of being ordered first SHALL be proportional to its weight. No single boost SHALL guarantee first place.
 
 #### Scenario: Festive route is favoured but not fixed
 

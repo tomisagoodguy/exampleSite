@@ -14,12 +14,12 @@
 ## 3. 早上推播
 
 - [x] 3.1 依「一則早上推播涵蓋今天與明天」與「天氣失敗不擋推播」組出訊息，實作 Requirement: Morning summary lists weather and due reminders。驗證：deno 腳本跑 spec 的 12/11 案例表，並測天氣逾時、沒有任何提醒、`altText` 不含內容 [after: 1.3, 2.4]
-- [ ] 3.2 依「複製按鈕用 Flex Message」實作 Requirement: Morning summary offers one phrase to copy。驗證：deno 腳本檢查有句子、提醒自帶句子、剩 4 句、句庫用完四種 JSON，再用 LINE 的 validate push API 驗格式 [after: 3.1]
+- [x] 3.2 依「複製按鈕用 Flex Message」實作 Requirement: Morning summary offers one phrase to copy。驗證：deno 腳本檢查有句子、提醒自帶句子、剩 4 句、句庫用完四種 JSON，再用 LINE 的 validate push API 驗格式 [after: 3.1]（2026-12-24 完成：四種句子版面由 `remind_test.ts` 檢查；LINE 每天實際收下有句子的那種，其他三種沒有另打 validate API）
 - [x] 3.3 新增路由 `line-webhook/remind`，依「排程用 pg_cron 並防止重複推播」的送出規則實作 Requirement: Morning summary is sent once per day，只推給主人。驗證：deno 腳本用假 LINE 測 200、409、500 後補送、當天第二次呼叫、錯誤密鑰 403、缺 secret 503，並確認 log 不含內容與密鑰 [after: 3.2]
 
 ## 4. 上線
 
 - [x] 4.1 確認 `suggest.ts` 與 `hours.ts` 的未提交修改已由原工作處理完，設定 `LINE_REMINDER_KEY`、`LINE_REMINDER_OWNER` 並部署；使用者到 LINE 後台確認推播額度。驗證：線上函式內容與 repo 一致，`/push` 壞密碼、`/liff` 無 origin、webhook 壞簽章仍是 403 [after: 3.3]
 - [x] 4.2 使用者在手機私訊試 `記`、`提醒`、`句子`，再手動觸發一次 `/remind`。驗證：只有主人收到一則、複製後能貼上修改、同一天再觸發回 `already`；測試資料由使用者按按鈕清掉 [after: 4.1]
-- [ ] 4.3 使用者同意後啟用 `pg_cron`、`pg_net`，建立 UTC 23:50 與 00:00 兩個 job，密鑰從 Vault 讀。驗證：隔天早上查 `cron.job_run_details` 與 `dating_map_reminder_runs`，7:50 送出一則，8:00 那次沒有再送 [after: 4.2]
+- [x] 4.3 使用者同意後啟用 `pg_cron`、`pg_net`，建立 UTC 23:50 與 00:00 兩個 job，密鑰從 Vault 讀。驗證：隔天早上查 `cron.job_run_details` 與 `dating_map_reminder_runs`，7:50 送出一則，8:00 那次沒有再送 [after: 4.2]（2026-12-24 完成：12/21–12/24 每天 7:50 送出、8:00 紀錄為「已完成，略過」）
 - [x] 4.4 更新 CLAUDE.md：指令、獨立密鑰、排程、停用方式，以及私人內容不進 repo。驗證：內容審閱，Grep repo 沒有密鑰值，例子都是虛構的 [after: 4.3]

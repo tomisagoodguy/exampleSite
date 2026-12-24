@@ -11,7 +11,7 @@
 ## 3. 網頁
 
 - [x] 3.1 `supabase.ts` 加 `recordEventSignal`、`EventEntry.source` 放寬，`index.ts`「➕ 收進願望」記 `want`，對應 Requirement: 活動反應紀錄。
-- [ ] 3.2 `yarn build` 更新 `static/` 打包檔（開發環境沒有 pwsh 與套件，留給本機）。
+- [x] 3.2 `yarn build` 更新 `static/` 打包檔（開發環境沒有 pwsh 與套件，留給本機）。（2026-12-24 完成：打包檔已隨後續版本更新，正式站與 repo 雜湊一致）
 
 ## 4. 文件
 

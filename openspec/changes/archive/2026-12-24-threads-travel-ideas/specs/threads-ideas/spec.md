@@ -1,6 +1,6 @@
 ## Purpose
 
-Collects public Threads posts about short trips around Taipei into the adventure-map Supabase project, so the weekly outing schedule can use them as article ideas without reaching Threads itself.
+Collects public Threads posts about short trips around Taipei into the adventure-map Supabase project, so the daily guide-collection schedule can use them as article ideas without reaching Threads itself.
 
 ## ADDED Requirements
 
@@ -47,9 +47,9 @@ The adventure-map project SHALL store posts in `dating_map_threads_posts`, reada
 - **WHEN** the RPC is called with a wrong passphrase
 - **THEN** it raises「密碼錯誤」and stores nothing
 
-### Requirement: Ideas for the weekly schedule
+### Requirement: Ideas for the daily guide collection
 
-The view `dating_map_threads_ideas` SHALL list posts published within 45 days whose url is not in `dating_map_guide_articles`, most liked first, with the author's tried and accepted counts from `dating_map_guide_source_stats` (domain `threads.com`). The weekly outing schedule SHALL read at most 15 rows from it, try at most 3 posts per run as part of its article budget, treat `text` plus `thread_text` as the full article, verify every stop against a second source before writing a guide, and record each tried post in `dating_map_guide_articles` with domain `threads.com` and the username as author.
+The view `dating_map_threads_ideas` SHALL list posts published within 45 days whose url is not in `dating_map_guide_articles`, most liked first, with the author's tried and accepted counts from `dating_map_guide_source_stats` (domain `threads.com`). The daily guide-collection schedule (`scripts/routines/guide-collect.md` section 4.0b) SHALL read at most 40 rows from it, excluding posts found by the food and event queries, try at most 3 posts per run as part of its article budget, treat `text` plus `thread_text` as the full article, verify every stop against a second source before writing a guide, and record each tried post in `dating_map_guide_articles` with domain `threads.com` and the username as author.
 
 #### Scenario: Tried post leaves the list
 
@@ -59,4 +59,4 @@ The view `dating_map_threads_ideas` SHALL list posts published within 45 days wh
 #### Scenario: No Threads data
 
 - **WHEN** the view is missing or returns no rows
-- **THEN** the schedule finds articles the usual way and its email says Threads ideas had no data
+- **THEN** the schedule finds articles the usual way

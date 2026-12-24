@@ -3,7 +3,7 @@
  *
  * 執行：npx -y tsx scripts/check-outing-variety.ts
  * 全部通過印「✓ N 項通過」並 exit 0；任一項不符印出差異並 exit 1。
- * 規格在 openspec/changes/outing-suggest-variety，改規格時一起改這裡。
+ * 規格在 openspec/specs/outing-suggest-variety，改規格時一起改這裡。
  * 隨機用固定種子的亂數產生器，結果每次一樣。
  */
 import {

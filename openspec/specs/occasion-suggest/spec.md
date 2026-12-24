@@ -23,17 +23,17 @@ The LINE suggestion (`去哪玩` and its variants, card buttons, and the weekly 
 ---
 ### Requirement: Occasion boost in ranking
 
-A candidate whose occasion is active on a target date SHALL receive an occasion boost of 1.5 in the sampling order, added to the existing liked, wish-list and done-share terms, so that it is sampled before untagged guides of similar standing. The weather score and the outdoor-in-rain exclusion SHALL still apply to boosted candidates.
+A candidate whose occasion is active on a target date SHALL receive an occasion boost of 1.5 in its preference score, added to the existing liked, wish-list and done-share terms, so that it is sampled more often than untagged guides of similar standing (weight e^1.5 ≈ 4.5 times). The boost SHALL NOT guarantee first place; sampling is weighted random as defined in outing-suggest-variety. The weather score and the outdoor-in-rain exclusion SHALL still apply to boosted candidates.
 
 #### Scenario: Boost beats wish list
 
-- **WHEN** the sample is ordered with random values fixed at 0, candidate A is active for `xmas` and candidate B has a wish-list stop
-- **THEN** A is ordered before B
+- **WHEN** candidate A is active for `xmas` and candidate B has a wish-list stop
+- **THEN** A's preference score is higher than B's
 
-##### Example: order values
+##### Example: preference scores
 
-| Candidate | liked | wish | occasion active | doneShare | Order value |
-| --------- | ----- | ---- | --------------- | --------- | ----------- |
+| Candidate | liked | wish | occasion active | doneShare | Score |
+| --------- | ----- | ---- | --------------- | --------- | ----- |
 | A | no | no | yes | 0 | 1.5 |
 | B | no | yes | no | 0 | 1.0 |
 | C | yes | no | no | 0 | 0.15 |

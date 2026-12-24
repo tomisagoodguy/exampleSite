@@ -20,7 +20,7 @@ paths:
 **🎪 最近雙北活動**（`line-webhook/events.ts`、`src/apps/adventure-map/events.ts`，規格在 `openspec/specs/line-events/`、`openspec/specs/events-browse/`）：雙北／北北基近期展覽快閃（`exhibition`）、文創市集（`market`）、花季限定（`season`）、演出講座（`music`）統一存於 `adventure-map` 的 `dating_map_events`（RLS 驗密碼，批次寫入走 `dating_map_upsert_events`，手動編輯刪除走 `dating_map_save_event`／`dating_map_delete_event`，SQL 在 `supabase/sql/dating_map_events.sql`）。
 - **混合資料來源**：
   - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動。來源沒附座標的活動，同步時先用 ArcGIS 以地址、再以場地名補（`fillMissingCoords`：分數 ≥ 90 且落在北北基框內才採用，每次最多 30 筆；已有座標的不重查，`upsert` 以 `coalesce` 保留舊座標），回應的 `geocoded` 是這次補到幾筆。每次 `dating_map_upsert_events` 都會刪掉**所有來源**（含 `manual`、`curated`）結束超過 7 天的活動；網頁本來就只讀還沒結束的。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge，不抓）
-  - 多來源（2026-12-13 起，規格在 `openspec/changes/events-multi-source-taste/`，抓取在 `line-webhook/event-sources.ts`）：同一個 `/events-sync` 平行抓三個來源，每個來源各自 `dating_map_upsert_events(source, items, today, p_prune)`：
+  - 多來源（2026-12-13 起，規格在 `openspec/specs/line-events/`，抓取在 `line-webhook/event-sources.ts`）：同一個 `/events-sync` 平行抓三個來源，每個來源各自 `dating_map_upsert_events(source, items, today, p_prune)`：
     - `iculture` 文化部：`category=6,5,17,7,15,1,2,3,8,19`（2 戲劇、3 舞蹈、8 電影、19 研習課程為新增），每類有上限，短期類只收 21 天內
     - `tourism` 觀光署觀光資訊資料庫「活動」V2.0（`media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Event-json.zip`，每日更新，用 `npm:fflate` 解壓），只收北北基、60 天內、最多 60 筆
     - `ntpc` 新北市文化局藝文活動 CSV（`data.ntpc.gov.tw/api/datasets/781b822e-…/csv/file`），只收「活動、表演與節慶」類、45 天內
@@ -37,7 +37,7 @@ paths:
   - 排序：原本的快結束／免費／精選分數再加口味分（最多 +80）與「有人想去」（+40），按過沒興趣的不出現；有反應資料後第一頁最後一格固定放一張沒推過的類型（🧭 換換口味），避免只推同一類。卡片上會標 💖 誰想去／✨ 你們最近常選「…」
 - **LINE 指令與卡片**：打 `最近活動`／`有什麼活動`／`活動`／`週末活動`／`展覽`／`看展`／`快閃店`／`市集`／`週末市集`／`花季`／`音樂祭`／`演出`／`講座`／`室內活動`／`免費活動`，或從 Quick Reply／LIFF「🗺️ 去哪玩」分頁觸發，回覆最多 5 張繪本風 Flex Carousel（含倒數結束徽章、詳情、地圖與直接連動既有「🍴 找吃的」），底部附 Quick Reply 切換分類／這週末／室內／免費／分頁
 
-**📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/changes/line-reminder-helper/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。
+**📌 LINE 個人提醒**（`line-webhook/remind.ts`，規格在 `openspec/specs/line-reminders/`）：只給 secret `LINE_REMINDER_OWNER` 指定的人，而且只在他與 bot 的私訊有效；群組與其他人照原本流程走。
 
 - 指令：`記 12/15 還書`、`記 明天 還書｜記得帶書`（`｜` 後面是當天優先用的句子）、`記 每年 3/1 繳年費`、`提醒`（列出並按按鈕完成，完成＝刪除資料列）、`句子 <內容>`（存進句庫）、`句子`（剩幾句可用）。`記` 後面要有空白，不會跟 `記帳` 衝突
 - 每天 7:50 推播一則，內容有天氣、今天與明天的事、過期 7 天內沒做的、7 天後的年度日子，加一句話和「複製」按鈕；**只傳給主人，不會自動傳給別人**。句子用過 30 天內不重複，一天用一句，所以句庫至少要 30 句

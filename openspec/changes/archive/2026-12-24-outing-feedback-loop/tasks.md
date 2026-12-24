@@ -16,10 +16,10 @@
 - [x] 2.5 Preference-aware ranking＋「喜好加權小於願望清單加權」：`suggest` 讀 `dating_map_taste`，`candidateOrder` 加 `TASTE_BOOST`（0.5）× guideTaste，讀取失敗當 0；先確認 change `line-outing-live-origin` 已完成或合併。驗證：以 spec「Liked kind ranks earlier」的數值呼叫 `candidateOrder` 的分數差為 0.3（在 Deno 以一次性腳本計算），`npx tsc` 無錯誤 [after: 1.4]
 - [x] 2.6 Cheap route preference＋「省錢路線用站點分類與花費文字判斷」：`suggest` 讀 `dating_map_budget_status`，省錢月份對便宜路線加 `THRIFTY_BOOST`（0.8），`Plan.badges` 加「💸 這個月省一點」，讀取失敗當非省錢；驗證：暫時把設定表預算改成 1 元後 LINE「去哪玩」，便宜路線卡片出現標籤，改回 20000 後消失 [after: 1.5, 2.5]
 - [x] 2.8 週一詢問補問（使用者追加：用量用完後要自動補上）：`dating_map_outing_log` 加 `asked_at`，新增 RPC `dating_map_outing_feedback_asked`，`dating_map_outing_feedback_due` 跳過已問過的；`/feedback-ask` 推播成功才標記並寫 `dating_map_job_runs`；pg_cron 改 `0 2 * * 1-4`。驗證：SQL 在交易內以假資料重現週一四種情況、標記後週二只剩沒推出去的人、錯誤密碼被拒，最後回滾；`deno check index.ts` 通過 [after: 2.3]
-- [ ] 2.7 部署 line-webhook 到 `zvomerdcsxvuymnpuvxk`（同時套用 2.8 的 SQL 與 pg_cron），並以 2.2、2.4、2.6 的 LINE 實測確認線上版本行為 [after: 2.2, 2.4, 2.6, 2.8]
+- [x] 2.7 部署 line-webhook 到 `zvomerdcsxvuymnpuvxk`（同時套用 2.8 的 SQL 與 pg_cron），並以 2.2、2.4、2.6 的 LINE 實測確認線上版本行為 [after: 2.2, 2.4, 2.6, 2.8]（2026-12-24 完成：線上 v90；12/21 週一回饋已送給兩人，推薦紀錄有回饋與換一個的資料）
 
 ## 3. 網頁與雲端排程
 
 - [x] 3.1 Monthly budget setting＋「總預算搬進設定表，前端保留備援」：`supabase.ts` 讀 `dating_map_settings`，`ledger.ts` 預算框用讀到的 `ledger_monthly_budget`，讀不到沿用 `data.ts` `LEDGER_MONTHLY_BUDGET`；驗證：`yarn build` 成功，Playwright 攔截設定表回 `[{"key":"ledger_monthly_budget","value":25000}]` 時回顧顯示 25,000、回錯誤時顯示 20,000 [after: 1.5]
-- [ ] 3.2 Weekly schedule reads preferences 與 Weekly schedule respects budget：更新每週去哪玩排程（`trig_01CEc1RgEu8uwQJhb42YuiB8`）prompt，第 2 節先讀 `dating_map_taste` 與 `dating_map_budget_status`，省錢月份至少一條便宜路線並在 LINE 文字提到，信裡寫出用了哪些喜好 key；並把兩者加進允許 SELECT 的清單。驗證：以 RemoteTrigger get 讀回 prompt 確認新段落存在 [after: 1.4, 1.5]
+- [x] 3.2 Weekly schedule reads preferences 與 Weekly schedule respects budget：更新每週去哪玩排程（`trig_01CEc1RgEu8uwQJhb42YuiB8`）prompt，第 2 節先讀 `dating_map_taste` 與 `dating_map_budget_status`，省錢月份至少一條便宜路線並在 LINE 文字提到，信裡寫出用了哪些喜好 key；並把兩者加進允許 SELECT 的清單。驗證：以 RemoteTrigger get 讀回 prompt 確認新段落存在 [after: 1.4, 1.5]（2026-12-24 完成：改放 `scripts/routines/weekly-outing.md` 第 2、5、6 節）
 - [x] 3.3 更新 `CLAUDE.md` 破關地圖段落：推薦紀錄、週一回饋、喜好分數、總預算設定表與省錢模式的位置與規則；驗證：內容審閱，與本 change 的 design 一致 [after: 2.7, 3.1, 3.2]

@@ -48,3 +48,16 @@
 #### Scenario: 沒有反應資料
 - **WHEN** 還沒有任何活動反應
 - **THEN** 排序與原本相同，只以既有分類口味作輕微加權
+
+## MODIFIED Requirements
+
+### Requirement: 雙北／北北基 Open Data 自動同步
+系統 SHALL 以每日 `pg_cron` 排程 `line-events-sync`（UTC 20:00，台北 04:00）呼叫 `line-webhook/events-sync`，同步台北市、新北市、基隆市近期實體活動，並把結果寫進 `dating_map_job_runs`。來源與去重規則見「多來源同步與跨來源去重」。
+
+#### Scenario: 每日排程同步成功
+- **WHEN** `pg_cron` 攜帶正確 `x-reminder-key` 呼叫 `POST /events-sync`
+- **THEN** 函式只收北北基且 `end_date >= today` 的活動、歸類至 `exhibition`/`market`/`season`/`music` 並寫入 `dating_map_events`，執行紀錄列出各來源筆數
+
+#### Scenario: 未授權呼叫同步端點
+- **WHEN** 請求未帶有效 `x-reminder-key` 或 `x-dating-map-pass`
+- **THEN** 回傳 HTTP 403 且不執行任何資料庫寫入
