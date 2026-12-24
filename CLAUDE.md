@@ -99,7 +99,7 @@ repo 已建 CodeGraph 索引（`.codegraph/`，背景 daemon 在改檔約 1 秒�
 
 - 查詢放符號名最準（如 `renderLedgerPanel loadLedgerModule`）；問流程就把頭尾的符號一起放進去
 - 回傳的原始碼就是磁碟上的現況，可以直接拿來 Edit，不用再 Read 一次
-- **它不索引的照舊用 Grep / Read**：`layouts/*.html`、`content/`、`.claude/rules/*.md`、`hugo.toml`、CSS、`openspec/`，以及 Supabase 上的 SQL 函式與資料（用 Supabase MCP 查）
+- **它不索引的照舊用 Grep / Read**：`layouts/*.html`、`content/`、`.claude/rules/*.md`、`config.toml`、CSS、`openspec/`，以及 Supabase 上的 SQL 函式與資料（用 Supabase MCP 查）
 
 ### 發布至 GitHub Pages
 
@@ -122,7 +122,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 > - 部署 `line-webhook`（尤其沒有 Supabase CLI、要用 MCP 部署時）先讀 `.claude/rules/adventure-map-line-core.md` 的「部署 line-webhook」；搬家留下的清理紀錄在 `adventure-map-data.md`
 
 1. `layouts/adventure-map/list.html` — 在 `<head>` 注入 `window.DATING_MAP_SUPABASE_URL` / `window.DATING_MAP_SUPABASE_KEY`（anon/publishable key，設計上可公開，非機密）
-2. `src/apps/adventure-map/supabase.ts` — 建立 Supabase client，提供 `fetchPlaces` / `proposePlace` / `updatePlace` / `deletePlace` / `toggleLike` / `fetchCategories` / `upsertCategory` / `deleteCategory`，並用 `subscribeToPlaces` / `subscribeToCategories` 做即時同步（Realtime）
+2. `src/apps/adventure-map/supabase.ts` — 建立 Supabase client，提供 `fetchPlaces` / `proposePlace` / `updatePlace` / `deletePlace` / `toggleLike` / `fetchCategories` / `upsertCategory` / `deleteCategory`，並用 `subscribeToChanges` 做即時同步（Realtime）
 3. `src/apps/adventure-map/index.ts` — 組合資料存取與 `ui.ts` 的面板渲染
 
 **進站要密碼（讀取也鎖）**：`dating_map_*` 六張表的 SELECT policy 都是 `(select dating_map_request_authorized())`，只認 header `x-dating-map-pass`（與寫入 RPC 同一組密碼，`dating_map_check_passphrase` 比對）。前端 `index.ts` `unlock()` 先驗密碼、`setReadPassphrase` 後由 `supabase.ts` 的自訂 `fetch` 每次帶上；沒帶 header 的查詢回 `[]` 而不是錯誤。用 curl／SQL 以外的方式驗資料時記得加這個 header。Realtime 收不到被鎖的表，改訂閱只記表名與時間的 `dating_map_sync`（statement trigger `dating_map_touch_sync` 寫入），收到後再重新讀取；新增要即時同步的表要補 trigger。
