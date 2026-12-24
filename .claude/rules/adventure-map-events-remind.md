@@ -17,7 +17,7 @@ paths:
 
 > **paths-scoped**：只在碰到上面這些檔案時載入。內容自 `adventure-map-line-schedules.md` 依主題拆出（2026-12-24），原文沒有改寫。
 
-**🎪 最近雙北活動**（`line-webhook/events.ts`、`src/apps/adventure-map/events.ts`，規格在 `openspec/changes/line-events-radar/`、`openspec/specs/events-browse/`）：雙北／北北基近期展覽快閃（`exhibition`）、文創市集（`market`）、花季限定（`season`）、演出講座（`music`）統一存於 `adventure-map` 的 `dating_map_events`（RLS 驗密碼，批次寫入走 `dating_map_upsert_events`，手動編輯刪除走 `dating_map_save_event`／`dating_map_delete_event`，SQL 在 `supabase/sql/dating_map_events.sql`）。
+**🎪 最近雙北活動**（`line-webhook/events.ts`、`src/apps/adventure-map/events.ts`，規格在 `openspec/specs/line-events/`、`openspec/specs/events-browse/`）：雙北／北北基近期展覽快閃（`exhibition`）、文創市集（`market`）、花季限定（`season`）、演出講座（`music`）統一存於 `adventure-map` 的 `dating_map_events`（RLS 驗密碼，批次寫入走 `dating_map_upsert_events`，手動編輯刪除走 `dating_map_save_event`／`dating_map_delete_event`，SQL 在 `supabase/sql/dating_map_events.sql`）。
 - **混合資料來源**：
   - 官方 Open Data：adventure-map 的 `pg_cron` 排程 `line-events-sync` 每天 04:00（UTC 20:00）呼叫 `line-webhook/events-sync`（驗 `x-reminder-key` 或 `x-dating-map-pass`），同步文化部 iCulture（`cloud.culture.tw` `category=6,5,17,7,15,1`）雙北／北北基實體活動。來源沒附座標的活動，同步時先用 ArcGIS 以地址、再以場地名補（`fillMissingCoords`：分數 ≥ 90 且落在北北基框內才採用，每次最多 30 筆；已有座標的不重查，`upsert` 以 `coalesce` 保留舊座標），回應的 `geocoded` 是這次補到幾筆。每次 `dating_map_upsert_events` 都會刪掉**所有來源**（含 `manual`、`curated`）結束超過 7 天的活動；網頁本來就只讀還沒結束的。（註：臺北旅遊網 `travel.taipei/open-api` 有 Cloudflare challenge，不抓）
   - 多來源（2026-12-13 起，規格在 `openspec/changes/events-multi-source-taste/`，抓取在 `line-webhook/event-sources.ts`）：同一個 `/events-sync` 平行抓三個來源，每個來源各自 `dating_map_upsert_events(source, items, today, p_prune)`：

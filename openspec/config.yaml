@@ -7,11 +7,14 @@ context: |
   主題 themes/liva-hugo/ 不可改，一律在 layouts/ 覆寫
   樣式：日系繪本風，顏色一律用 token（主站 --pb-*、破關地圖 --adv-*），白天／夜晚兩套
   TypeScript 禁止 any；camelCase 函式／變數、kebab-case CSS class
-  沒有測試框架：驗證靠 yarn build、tsc（指令見 CLAUDE.md）、Playwright 實跑
+  測試：LINE bot 與網頁共用邏輯有 deno 測試（supabase/functions/line-webhook/*_test.ts、supabase/tests/line-webhook/，指令見 .claude/rules/adventure-map-line-core.md），Python 腳本有 unittest（scripts/test_*.py）；網頁 UI 沒有自動化測試，靠 yarn build、tsc（指令見 CLAUDE.md）、Playwright 實跑
   資料庫變更以 Supabase migration／RPC 進行，含 DROP 的 SQL 存成檔案由使用者手動執行
   Conventional commits，訊息用繁體中文
 
 rules:
+  design:
+    - 每個決策都寫否決了哪些替代方案、各自為什麼否決；真的沒有其他做法就寫明原因
   tasks:
+    - 改到 LINE bot 或共用邏輯的 task 要先寫會失敗的 deno 測試，再改程式
     - 每個 task 結尾附驗證方式（yarn build、tsc、Playwright 截圖或 SQL 查詢）
     - 動到 UI 的 task 要同時確認 390px 手機寬與桌面 ≥900px、白天與夜晚主題

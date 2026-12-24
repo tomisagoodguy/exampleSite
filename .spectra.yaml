@@ -9,7 +9,8 @@ spec_dir: openspec
 locale: tw
 
 # Workflow toggles
-# 專案沒有測試框架（驗證靠 yarn build、tsc、Playwright），不開 tdd
+# 只有 LINE 共用邏輯（deno）與 Python 腳本有測試，網頁 UI 靠 yarn build、tsc、Playwright，所以不全面開 tdd；
+# LINE 共用邏輯先寫測試的規則在 openspec/config.yaml
 # tdd: true
 audit: true
 parallel_tasks: true
