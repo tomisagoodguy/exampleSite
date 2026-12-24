@@ -28,6 +28,7 @@ paths:
 
 - **不要把主程式改回直接當入口，分包也不能 import 入口裡的模組**：`list.html` 用 `js/adventure-map.bundle.js?v=…` 載入口，分包若從入口拿共用模組會用不帶 `?v=` 的網址，瀏覽器當成另一個模組，整個 App 初始化兩次、產生第二份狀態（曾讓「地圖選」一打開就被關掉）。分包需要的資料由呼叫端當參數傳進去，只用 `import type`。`vite.config.ts` 的 `codeSplitting.groups` 把 Vite 的 preload-helper 拆出來也是同一個原因。改完 build 後用 `grep -l 'adventure-map.bundle.js' static/assets/*.js` 確認沒有分包引用入口（應該沒有輸出）
 - `index.ts` 只能用 `import type` 引用 `ledger` / `tripmap`；要呼叫裡面的函式走 `loadLedgerModule()` 或 `await import('./tripmap')`，靜態 import 會把它們拉回首屏
+- **部署會補回最近 30 天被換掉的舊分包**（`scripts/keep-old-chunks.sh`，2026-12-24）：手機的 `sw.js` 先開上次存的舊頁面，舊頁面會抓舊 hash 的分包；以前部署就刪光，公帳跳「載入失敗，請檢查網路」。有人回報這句時，先 `curl` 舊分包看是不是 404，不要只查網路或 Supabase
 - `localDate` / `currentMonth` 搬到 `dates.ts`（`ledger.ts` 仍轉出），主程式用這兩個不必先載公帳
 
 ## Vite 打包輸出路徑（`yarn build` 後的結果）
