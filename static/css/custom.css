@@ -2023,6 +2023,17 @@ pre:hover .copy-button,
   margin: 0 2px !important;
 }
 
+/* 標籤長時按鈕放不下會被卡片裁掉，改成換到下一行靠右 */
+.hc--posts .card-body > .mt-auto {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hc--posts .card-body > .mt-auto .btn-read-more {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .hc--posts .card-text {
   margin-bottom: 0.5rem !important;
   font-size: 0.95rem;
