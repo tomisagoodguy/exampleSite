@@ -97,7 +97,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     <div class="adv-card adv-card--proposed" style="--cat-color:${t?.color||`#999`}" data-place="${e.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${e.id}" title="更多操作" aria-label="更多操作">⋯</button>
       <div class="adv-card-top-row">
-        <div class="adv-card-tag" style="background:${t?.color||`#999`}">${t?.label||e.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${t?.color||`#999`}">${t?.label||e.category}</div>
         ${e.proposed_by?`<span class="adv-card-by">🙋 ${K(e.proposed_by)} 提案</span>`:``}
       </div>
       <div class="adv-card-name">${e.name}</div>
@@ -128,7 +128,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       <button class="adv-card-more" data-action="toggle-actions" data-id="${e.id}" title="更多操作">⋯</button>
       <div class="adv-card-top-row">
         ${n>1?`<span class="adv-stop-badge" title="第 ${t} 站">${t}</span>`:``}
-        <div class="adv-card-tag" style="background:${r?.color||`#999`}">${r?.label||e.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${r?.color||`#999`}">${r?.label||e.category}</div>
       </div>
       <div class="adv-card-name">${e.name}${i?` 🏁`:``}</div>
       ${H(e)?`<div class="adv-card-meta">${H(e)}</div>`:``}
@@ -499,7 +499,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     `,i.querySelector(`#adv-next-trip-close`)?.addEventListener(`click`,r);return}let[a,...o]=[...t].sort((e,t)=>(e.visit_date||`9999-99-99`).localeCompare(t.visit_date||`9999-99-99`)),s=f[a.category];i.innerHTML=`
     <h3>📅 最近行程</h3>
     <div class="adv-next-trip-hero">
-      <div class="adv-card-tag" style="background:${s?.color||`#999`}">${s?.label||a.category}</div>
+      <div class="adv-card-tag" style="--cat-color:${s?.color||`#999`}">${s?.label||a.category}</div>
       <div class="adv-next-trip-name">${a.name}</div>
       <div class="adv-next-trip-date">${a.visit_date?xn(a.visit_date):`📌 還沒排日期`}</div>
       ${H(a)?`<div class="adv-card-meta">${H(a)}</div>`:``}
@@ -681,7 +681,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       </div>
     `);r.querySelector(`#adv-sch-cancel`)?.addEventListener(`click`,()=>{i(),n(null)}),r.querySelector(`#adv-sch-skip`)?.addEventListener(`click`,()=>{i(),n(``)}),r.querySelector(`#adv-sch-submit`)?.addEventListener(`click`,()=>{let e=r.querySelector(`#adv-sch-date`)?.value||``;i(),n(e)})})}function Ri(e){let t=[...e];for(let e=t.length-1;e>0;e--){let n=Math.floor(Math.random()*(e+1));[t[e],t[n]]=[t[n],t[e]]}return t}function zi(e,t){let n=f[e.category];return`
     <button class="adv-pk-card" style="--cat-color:${n?.color||`#999`}" data-idx="${t}">
-      <div class="adv-card-tag" style="background:${n?.color||`#999`}">${n?.label||e.category}</div>
+      <div class="adv-card-tag" style="--cat-color:${n?.color||`#999`}">${n?.label||e.category}</div>
       <div class="adv-pk-card-name">${e.name}</div>
       ${H(e)?`<div class="adv-card-meta">${H(e)}</div>`:``}
       ${e.note?`<p class="adv-card-note">${e.note}</p>`:``}

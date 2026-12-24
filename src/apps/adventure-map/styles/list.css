@@ -20,8 +20,9 @@
   border-radius: 999px;
   font-size: 0.74rem;
   line-height: 1.5;
-  color: #fff;
-  text-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
+  /* 分類色有深有淺，白字多半對比不足：底色淡化後一律墨字，自訂的顏色也看得清楚 */
+  background: color-mix(in srgb, var(--cat-color, var(--adv-line)) 45%, #fff);
+  color: var(--adv-on-flat);
   margin-bottom: 4px;
 }
 
@@ -6721,7 +6722,7 @@ body.adv-offline-open {
   padding: 0 8px;
   border-radius: 999px;
   background: var(--adv-lantern);
-  color: #3E3A39;
+  color: color-mix(in srgb, var(--adv-on-flat) 80%, #000);
   font-weight: 800;
 }
 

@@ -328,7 +328,7 @@ function proposedCard(place: PlaceEntry): string {
     <div class="adv-card adv-card--proposed" style="--cat-color:${config?.color || '#999'}" data-place="${place.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${place.id}" title="更多操作" aria-label="更多操作">⋯</button>
       <div class="adv-card-top-row">
-        <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
         ${place.proposed_by ? `<span class="adv-card-by">🙋 ${esc(place.proposed_by)} 提案</span>` : ''}
       </div>
       <div class="adv-card-name">${place.name}</div>
@@ -374,7 +374,7 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       <button class="adv-card-more" data-action="toggle-actions" data-id="${place.id}" title="更多操作">⋯</button>
       <div class="adv-card-top-row">
         ${dayTotal > 1 ? `<span class="adv-stop-badge" title="第 ${position} 站">${position}</span>` : ''}
-        <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
       </div>
       <div class="adv-card-name">${place.name}${isDone ? ' 🏁' : ''}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
@@ -2700,7 +2700,7 @@ export function openNextTripModal(allPlaces: PlaceEntry[]): void {
   body.innerHTML = `
     <h3>📅 最近行程</h3>
     <div class="adv-next-trip-hero">
-      <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || next.category}</div>
+      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || next.category}</div>
       <div class="adv-next-trip-name">${next.name}</div>
       <div class="adv-next-trip-date">${next.visit_date ? dayLabel(next.visit_date) : '📌 還沒排日期'}</div>
       ${metaLine(next) ? `<div class="adv-card-meta">${metaLine(next)}</div>` : ''}
@@ -3457,7 +3457,7 @@ function pkCardHTML(place: PlaceEntry, idx: number): string {
   const config = CATEGORY_CONFIG[place.category];
   return `
     <button class="adv-pk-card" style="--cat-color:${config?.color || '#999'}" data-idx="${idx}">
-      <div class="adv-card-tag" style="background:${config?.color || '#999'}">${config?.label || place.category}</div>
+      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
       <div class="adv-pk-card-name">${place.name}</div>
       ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
       ${place.note ? `<p class="adv-card-note">${place.note}</p>` : ''}
