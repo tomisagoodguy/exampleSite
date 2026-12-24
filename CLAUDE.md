@@ -191,7 +191,6 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 | ❌ 禁止 | ✅ 正確 |
 | --- | --- |
-| 修改 `themes/liva-hugo/` | 在 `layouts/` 建立同名檔案覆寫 |
 | 把圖片放 `static/` 再用相對路徑引用 | 圖片與 `index.md` 放同一資料夾 |
 | 移除 `list.html` 裡 bundle 網址的 `?v={{ $assetVersion }}` | 保留：GitHub Pages 對 CSS/JS 設 `max-age=600` 且 bundle 檔名固定，拿掉後部署完瀏覽器會吃舊版 |
 
@@ -204,13 +203,3 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 - **資料庫函式裡的 `DELETE`／`UPDATE` 一定要有 `WHERE`**（整表清空寫 `where true`）：從 REST（網頁、LINE、腳本）進來的連線有開 `safeupdate`，沒條件會報 `DELETE requires a WHERE clause`；用 SQL Editor／MCP 測不出來，要實際打一次 RPC
 - **SQL 寫入新資料列不要指定 `id`**：`id` 是 `GENERATED ALWAYS` identity；曾因手動指定 id 匯入導致序列落後 200 號、前端提案撞 PK。若又不同步，用 `select setval(pg_get_serial_sequence('<表>','id'), (select max(id) from <表>))` 校正
 - **匯入地點不要用舊分類 key**：`outdoor`、`indoor`、`night_market`、`park`、`temple`、`oldshop`、`shopping`、`hiking`、`daytrip`、`indoor_sport` 已廢除，寫入後篩選列會直接顯示英文 key。匯入後用 `select category, count(*) from dating_map_places group by 1` 確認只剩上表的合法值
-
----
-
-## 旅行規劃（旅遊 skill 怎麼選、新旅行一條龍）
-
-**使用者說「要去 OO」「排 OO 的旅行」、要查景點或排行程時，先 Read `.claude/rules/travel-skills.md`**：哪個旅遊 skill 用在哪裡、哪些已移除不要裝回、新旅行從查現有資料到寫介紹頁的七個步驟。這類對話多半不碰 repo 檔案，規則檔不會自動載入，要主動讀。
-
-## 架構圖（archify skill）
-
-**使用者說「用 archify 畫…」、要畫架構／流程圖或看耦合前，先 Read `.claude/rules/archify.md`**：什麼時候用、本機安裝指令、輸出位置、網路與不要做的事。
