@@ -144,11 +144,12 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 | 規則檔 | 什麼時候載入／該讀 | 內容 |
 | --- | --- | --- |
-| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
+| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料；補座標、大批匯入地點前 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
 | `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、吃大餐、吃飯站、Threads 抓取、全部功能選單、活動、個人提醒、健檢／回憶／快訊 |
 | `adventure-map-achievements-trips.md` | 改成就、點亮台灣、旅行卡片與介紹頁 | 成就兩張表與解鎖規則、點亮台灣、探索雷達、旅行介紹頁、行程地圖 |
 | `adventure-map-ledger.md` | 改公帳、記一筆、對帳 | 公帳欄位、核對、預算、外幣、寶寶的飲料、個人卡、銀行對帳單 |
 | `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |
+| `adventure-map-ui.md` | 改破關地圖分頁、版面，或用 Playwright 測 UI 前 | 分頁狀態與桌面／手機版面、成就分頁三段、願望清單收合、測 UI 的篩選列陷阱、不知道密碼也能測 UI |
 | `styles.md` | 改 CSS、layouts | 全站與破關地圖的日系繪本風、夜晚 token |
 | `content-writing.md` | 寫文章、Obsidian 筆記 | 潤稿、文章結構、圖片、表格、Obsidian |
 
@@ -232,21 +233,13 @@ src/
 
 ### 破關地圖常見錯誤
 
+> 分頁與版面、Playwright 測 UI 的細節在 `.claude/rules/adventure-map-ui.md`；補座標、大批匯入在 `.claude/rules/adventure-map-data.md` 的「補座標與大批匯入」。下面只留直接下 SQL 時也必須記得的幾條。
+
 - **地點已超過 1000 筆，讀 `dating_map_places` 一定要分頁**（PostgREST 單次上限 1000，超過不報錯，直接漏掉最新的）：曾讓 134 筆新地點在網頁上看不到。`fetchPlaces`、`trip-near.js` 都已分頁，新寫的查詢照做
-- **大量匯入資料後要用真實數量看 UI**：願望清單曾因 `.adv-row-list { overflow: hidden }` 蓋掉 `.adv-card-list` 的捲動，300+ 筆時桌面版被裁掉；資料寫入成功 ≠ 畫面可用
-- **用 Playwright 測 UI 前先看篩選列**：「☔ 雨天可去」、地區、分類篩選若被開著，行程／清單可能被濾成空的（例如唯一一筆定案地點非室內就消失），別誤判成功能壞掉
-- **分頁狀態在 `#adv-app-root[data-active-tab]`**（`index.ts` `setupTabBar`，手機底部 `#adv-tabbar` 與桌面 `#adv-deskbar` 共用）：桌面「規劃看板」＝左邊寬的願望清單＋右欄 `.adv-plan-col`（提案在上、行程在下，sticky、整欄一起捲；願望清單跟整頁捲，**畫面上只留右欄一個內捲**），上方流程條 `#adv-flow`（願望 → 提案 → 行程，點了把那段捲進來；數量只顯示在這裡，桌面版區塊標題的數量藏起來）。桌面 Hero 壓成一列、分頁按鈕與搜尋框同一列（`.adv-topbar`）；提案卡只露出按讚＋定案，其他操作收在右上「⋯」（與行程卡共用 `adv-more-actions-<id>`）；手機分頁列前三個也依這個順序。懶人包、成就、旅行、公帳各自獨立一頁。前三頁只吃搜尋，不吃分類／地區／雨天篩選，CSS 會在這三頁藏起 `#adv-filter-mount` / `#adv-attr-mount` / `#adv-region-mount`；公帳連搜尋框和「新增提案」都藏起來。手機底部列分兩層：下層 `.adv-mode`「🎒 玩／💰 記帳」兩顆大按鈕（玩回到上次的子分頁），上層在玩時是六個子分頁 `.adv-tab`、在公帳時換成「＋ 記一筆」（`#adv-tabbar-ledger-new`）；桌面主題列也用 `.adv-deskbar__sep` 把記帳隔開。玩的子分頁再加要先確認 390px 寬放得下（`.adv-tab` 已 `white-space: nowrap`）。手機往下捲時底部列會收起、往上捲或捲到底再出現（`index.ts` `setupTabbarAutoHide` 切 `html.adv-bar-hidden`，樣式在 `map.css`，FAB 與回到頂部跟著往下移）。行程卡同一天 2 站以上時「⋯」裡有 ⬆️⬇️ 移動站序（拖曳在手機觸控上不一定能用），移完那張卡的操作列保持展開。手機與桌面字級相同（原本手機較小），搜尋框與頁面上的輸入框、下拉選單在觸控裝置至少 16px，避免 iPhone 點下去整頁放大。新增分頁時要決定它屬於哪一組、吃不吃這些篩選，並同步 `map.css`；開場分頁由 `defaultTab()` 選第一個有內容的
-- **成就分頁三段**：儀表板（稱號、進度、已完成／今年／最近解鎖、徽章）→ 🏆 成就牆（已解鎖，依解鎖日新到舊，一筆一列橫放：桌面左標題右內容、手機上下排，描述、地點、心得與取消解鎖直接顯示，不用點開）→ 🎯 挑戰中（只列未解鎖）。已解鎖的**不會**出現在挑戰中清單
-- **願望清單區域預設收合**（`<details>`，展開後才產生地點列；組內 12 筆以內自動全開）、**挑戰中全部列出**（依連結地點狀態 confirmed > proposed > idea 再依難度排序）；成就分類篩選就是徽章本身（再點一次回全部），沒有另外的 chip 列。用 Playwright 數卡片時要先展開區域
 - **驗證正式站要繞過快取**：HTML 本身也快取 10 分鐘；用 `curl` 看 `Age` / `X-Cache` 標頭，瀏覽器測試前先清快取（Ctrl + Shift + R）
-- **補座標**：用**店名**查 → Google Maps MCP `maps_search_places`（Places 可用，小店命中率高）；已有**門牌地址** → ArcGIS `findAddressCandidates`（`Addr_type=PointAddress` 很準）。Google Maps MCP 的 Geocoding 未啟用；ArcGIS／Nominatim 拿店名查多半查不到或落點錯，結果都要用台北／台中經緯度框與行政區核對
-- **大批景點補座標（全台、上百筆）**：Google Maps MCP 連續大量查詢會把配額用盡（回 `API quota exceeded`），後續改 ArcGIS（`countryCode=TWN`、`langCode=zh`，景點／山／瀑布命中率高）→ 查不到再用 Nominatim（`countrycodes=tw`，每秒 1 次）。**要用 Python `urllib` 呼叫**，Git Bash 的 `curl --data-urlencode` 會把中文編碼成 cp950 而查無結果。同名景點很多（火炎山、北回歸線標誌、金剛大道、白沙灣），每筆都要核對縣市／鄉鎮。**ArcGIS 分數 100 也會錯**：曾把傳藝中心定位到高雄、莒光樓到高雄同名地、Xpark 偏 4 公里；`Addr_type=Locality`（只命中鄉鎮）的結果一律改用 Google Places 重查
-- **大批匯入前先跑檢查**：把待匯入地點整理成 JSON 陣列（每筆必填 `source`，說不出來源＝推測），`uv run scripts/check-places.py places.json --reverse --db --out ok.json`。BLOCK（無來源、舊分類、指定 id、座標出界、`Locality`、area 格式／臺字、region 與 area 不符、反查縣市不符）就修正後重跑，只把 `ok.json` 用 SQL 寫入；WARN 是疑似重複或缺 area／region，人看過再決定。腳本只檢查不寫入，欄位格式寫在檔頭 docstring
 - **資料庫函式裡的 `DELETE`／`UPDATE` 一定要有 `WHERE`**（整表清空寫 `where true`）：從 REST（網頁、LINE、腳本）進來的連線有開 `safeupdate`，沒條件會報 `DELETE requires a WHERE clause`；用 SQL Editor／MCP 測不出來，要實際打一次 RPC
 - **SQL 寫入新資料列不要指定 `id`**：`id` 是 `GENERATED ALWAYS` identity；曾因手動指定 id 匯入導致序列落後 200 號、前端提案撞 PK。若又不同步，用 `select setval(pg_get_serial_sequence('<表>','id'), (select max(id) from <表>))` 校正
 - **匯入地點不要用舊分類 key**：`outdoor`、`indoor`、`night_market`、`park`、`temple`、`oldshop`、`shopping`、`hiking`、`daytrip`、`indoor_sport` 已廢除，寫入後篩選列會直接顯示英文 key。匯入後用 `select category, count(*) from dating_map_places group by 1` 確認只剩上表的合法值
-- **Google Maps 短網址**：`maps.app.goo.gl` 轉址後的 `q=` 參數帶完整地址（如「永康街6巷5號」），取出地址查門牌比直接解析座標可靠
-- **不知道密碼也能測 UI**：Playwright 用 `add_init_script` 預設 localStorage `dating_map_passphrase`（順便設 `dating_map_identity`、`adv-intro-dismissed`），再 `page.route('**/rest/v1/**')` 回假資料（`rpc/dating_map_check_passphrase` 回 `true`，各表回 JSON 陣列），`**/realtime/**` 直接 abort；用 `uv run --with playwright python -I` 跑獨立腳本。桌面寬切公帳點 `[data-desk-target="ledger"]`，`[data-mode-target]` 是手機底部列，桌面上隱藏、點不到
 
 ---
 
