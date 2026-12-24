@@ -102,6 +102,14 @@ npx tsc --noEmit --strict --target es2020 --module esnext --moduleResolution bun
 
 > 在 **PowerShell** 執行時 `--lib` 要加引號：`--lib "es2020,dom,dom.iterable"`，否則逗號會被拆成陣列，報 TS6046。
 
+### 查程式碼（CodeGraph）
+
+repo 已建 CodeGraph 索引（`.codegraph/`，背景 daemon 在改檔約 1 秒後更新）。**查或改 `src/`、`supabase/functions/`、`scripts/` 的程式前，先用 `codegraph_explore`**（MCP 工具，延遲載入時用 ToolSearch 依名稱載入；沒有 MCP 時跑 `codegraph explore "<符號或問題>"`）：一次拿到帶行號的原始碼、呼叫者與影響範圍，不必 Grep → Read → 再找呼叫者。`index.ts`、`ui.ts`、`supabase.ts` 都上千行，用它省最多。
+
+- 查詢放符號名最準（如 `renderLedgerPanel loadLedgerModule`）；問流程就把頭尾的符號一起放進去
+- 回傳的原始碼就是磁碟上的現況，可以直接拿來 Edit，不用再 Read 一次
+- **它不索引的照舊用 Grep / Read**：`layouts/*.html`、`content/`、`.claude/rules/*.md`、`hugo.toml`、CSS、`openspec/`，以及 Supabase 上的 SQL 函式與資料（用 Supabase MCP 查）
+
 ### 發布至 GitHub Pages
 
 push 到 `main` 即由 GitHub Actions（`.github/workflows/deploy.yml`）自動以 Hugo 0.127.0 build 並部署到 `tomisagoodguy.github.io`，**無需手動操作**。
