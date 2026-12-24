@@ -152,6 +152,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | `adventure-map-ui.md` | 改破關地圖分頁、版面，或用 Playwright 測 UI 前 | 分頁狀態與桌面／手機版面、成就分頁三段、願望清單收合、測 UI 的篩選列陷阱、不知道密碼也能測 UI |
 | `travel-skills.md` | 使用者要排旅行、查景點（多半不碰檔案，要主動讀） | 旅遊 skill 怎麼選、已移除的 skill、新旅行一條龍七步驟 |
 | `archify.md` | 要畫架構圖、流程圖（多半不碰檔案，要主動讀） | archify 什麼時候用、安裝、輸出位置、網路、不要做的事 |
+| `spectra.md` | 跑 `spectra` 指令、改 `openspec/` | 專案 context、`.spectra.yaml` 設定、CLI 陷阱 |
 | `styles.md` | 改 CSS、layouts | 全站與破關地圖的日系繪本風、夜晚 token |
 | `content-writing.md` | 寫文章、Obsidian 筆記 | 潤稿、文章結構、圖片、表格、Obsidian |
 
@@ -215,13 +216,7 @@ src/
 
 - **新功能、跨多個模組或動到資料表／RPC 的改動走 Spectra**（`/spectra-propose` → `/spectra-apply` → `/spectra-archive`，見頂部 Spectra Instructions）；修小 bug、調樣式、匯入資料、寫文章直接做
 - `openspec/` 目錄名沿用，但指令一律用 `/spectra-*`；`openspec-*` skill 與 `/opsx:*` 是舊流程遺留
-- 專案 context 在 `openspec/config.yaml`，`spectra init --force` 會把它清回範本，重跑後要補回
-- 專案沒有測試框架，`.spectra.yaml` 不開 `tdd`；也不開 `worktree`（junction 共用 `node_modules`，拆 worktree 曾連主目錄的一起刪）
-- CLI 陷阱（實測於 scrivener-flow）：
-  - 沒有 `spectra sync`；`spectra archive <name>`（不加 `--skip-specs`）就會把 delta specs 併入 `openspec/specs/`
-  - `spectra task done <change> <id>` 的 `<id>` 是數字流水號，不是 `tasks.md` 的 `1.1`；先用 `spectra instructions apply --change <name> --json` 查
-  - 長 artifact 不要用 heredoc 餵 `--stdin`（會被靜默截斷但仍顯示驗證通過），先 Write 成檔再 `< <file>`，寫完數 `#### Scenario` 核對
-  - `spectra analyze` 逐字比對：`tasks.md` 每條要引用 spec 的 `Requirement: <名稱>` 與 design 決策標題原文，否則報 Warning
+- 跑 `spectra` 指令或改 `openspec/` 前先 Read `.claude/rules/spectra.md`：專案 context 設定、不開 tdd／worktree 的原因、CLI 陷阱
 
 ---
 
