@@ -33,7 +33,6 @@ photos-inbox/**/處理失敗.txt
 # Hugo js.Build 自動產生
 assets/jsconfig.json
 .spectra/
-openspec/.vector-search.db*
 
 # Supabase CLI 暫存（部署時產生）
 supabase/.temp/
@@ -54,3 +53,4 @@ __pycache__/
 # CodeGraph 本機語意索引資料庫（不進版控）
 .codegraph/
 openspec/changes/*/audit/out/
+logs/

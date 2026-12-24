@@ -221,6 +221,26 @@ from (values
 ) as v(key, label, emoji, kind, s, e, lead)
 on conflict (key, start_date) do nothing;
 
+-- 2026-12-24 擴充：雙北活動與時令（日期為往年檔期估計，官方公告後再用 SQL 調整）
+insert into public.dating_map_occasions (key, label, emoji, kind, start_date, end_date, lead_days)
+select v.key, v.label, v.emoji, v.kind, make_date(y, v.sm, v.sd), make_date(y + v.yr_add, v.em, v.ed), v.lead
+from (values
+  ('strawberry', '草莓季', '🍓', 'bloom', 12, 15, 4, 15, 1, 7, 2026),
+  ('bookfair', '台北國際書展', '📚', 'festival', 2, 1, 2, 8, 0, 14, 2027),
+  ('springtea', '春茶季', '🍵', 'bloom', 4, 1, 5, 15, 0, 7, 2027),
+  ('beach', '海水浴場', '🏖️', 'bloom', 6, 1, 9, 15, 0, 7, 2027),
+  ('bamboo', '綠竹筍季', '🎋', 'bloom', 6, 1, 8, 31, 0, 7, 2027),
+  ('taipeifilm', '台北電影節', '🎬', 'festival', 6, 25, 7, 12, 0, 14, 2027),
+  ('oceanmusic', '貢寮海洋音樂祭', '🎸', 'festival', 7, 25, 8, 10, 0, 14, 2027),
+  ('wanlicrab', '萬里蟹季', '🦀', 'bloom', 9, 1, 11, 30, 0, 7, 2027),
+  ('kite', '石門風箏節', '🪁', 'festival', 9, 20, 10, 10, 0, 14, 2027),
+  ('yingge', '鶯歌陶瓷嘉年華', '🏺', 'festival', 10, 10, 11, 10, 0, 14, 2027),
+  ('marathon', '台北馬拉松', '🏃', 'festival', 12, 12, 12, 21, 0, 21, 2026)
+) as v(key, label, emoji, kind, sm, sd, em, ed, yr_add, lead, first_year)
+cross join generate_series(2026, 2030) as y
+where y >= v.first_year
+on conflict (key, start_date) do nothing;
+
 -- 懶人包的適合節慶（每個元素是 dating_map_occasions.key）
 alter table public.dating_map_guides
   add column if not exists occasions text[] not null default '{}';
