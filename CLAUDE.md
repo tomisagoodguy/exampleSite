@@ -119,7 +119,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 > **CRITICAL：破關地圖有自己的 Supabase 專案 `adventure-map`（`ugjqncbaaeghujjpkvnv`）**，2026-11-29 從 `my-case-tracker`（`zvomerdcsxvuymnpuvxk`）搬出：舊專案與 scrivener-flow 的 ETF 程式共用，容量用到 491／500 MB、IO 被耗盡，破關地圖整個停擺。SQL、RPC、資料一律對新專案下。
 > - **例外：LINE 記帳 webhook `line-webhook` 仍部署在舊專案**（LINE 的 webhook 網址與 secrets 都在那，搬了要到 LINE 後台重設），程式裡寫死 `DB_URL` 直連新專案，不用自動提供的 `SUPABASE_URL`。部署這支函式時 `project_id` 要用 `zvomerdcsxvuymnpuvxk`；`static/adventure-map/line-ledger/` 的 `API_URL` 也保持舊專案網址
-> - 部署 `line-webhook`（尤其沒有 Supabase CLI、要用 MCP 部署時）先讀 `.claude/rules/adventure-map-line-schedules.md` 的「部署 line-webhook」；搬家留下的清理紀錄在 `adventure-map-data.md`
+> - 部署 `line-webhook`（尤其沒有 Supabase CLI、要用 MCP 部署時）先讀 `.claude/rules/adventure-map-line-core.md` 的「部署 line-webhook」；搬家留下的清理紀錄在 `adventure-map-data.md`
 
 1. `layouts/adventure-map/list.html` — 在 `<head>` 注入 `window.DATING_MAP_SUPABASE_URL` / `window.DATING_MAP_SUPABASE_KEY`（anon/publishable key，設計上可公開，非機密）
 2. `src/apps/adventure-map/supabase.ts` — 建立 Supabase client，提供 `fetchPlaces` / `proposePlace` / `updatePlace` / `deletePlace` / `toggleLike` / `fetchCategories` / `upsertCategory` / `deleteCategory`，並用 `subscribeToPlaces` / `subscribeToCategories` 做即時同步（Realtime）
@@ -134,7 +134,12 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | 規則檔 | 什麼時候載入／該讀 | 內容 |
 | --- | --- | --- |
 | `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料；補座標、大批匯入地點前 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
-| `adventure-map-line-schedules.md` | 改 LINE bot、雲端排程、推播；部署 line-webhook 前 | 每週去哪玩排程、補跑、每日推播、雨天 B 計畫、出發前檢查、投票、離線行程、偏好偵探、找吃的、美食名單、吃大餐、吃飯站、Threads 抓取、全部功能選單、活動、個人提醒、健檢／回憶／快訊 |
+| `adventure-map-schedules.md` | 改雲端排程 prompt、`scripts/routines/`、Threads 抓取；呼叫 `line-webhook/push` 前（排程多半不碰檔案，要主動讀） | 每週去哪玩、補跑、每日收集懶人包、全台收藏、來源記憶、Threads 點子／活動／美食、推播 API、目前狀態 |
+| `adventure-map-outing.md` | 改去哪玩推薦、推播、喜好 | 推薦紀錄、週一回饋、喜好分數與學習、省錢模式、每日推播、你們都想去、偏好偵探、換一個、一起想做清單、營業時間 |
+| `adventure-map-trip-day.md` | 改雨天、出發前、旅途中功能 | 雨天 B 計畫、出發前一晚檢查、投票、行程同步、離線看行程、旅途中首頁 |
+| `adventure-map-food.md` | 改找吃的、美食名單、吃大餐 | 找吃的、美食名單與合併規則、吃大餐、專家說好吃的、中間點、選擇困難終結者、吃飯站 |
+| `adventure-map-line-core.md` | 改 LINE 共用模組、圖文選單；跑 deno 測試、部署 line-webhook 前 | 網頁與 LINE 同步的共用模組、LINE 五個新功能、全部功能選單、圖文選單、deno 測試、部署 line-webhook |
+| `adventure-map-events-remind.md` | 改活動、個人提醒、健檢 | 活動資料來源與喜好、活動分頁、LINE 個人提醒、行程健檢／回憶／旅遊快訊、誠實提醒 |
 | `adventure-map-achievements-trips.md` | 改成就、點亮台灣、旅行卡片與介紹頁 | 成就兩張表與解鎖規則、點亮台灣、探索雷達、旅行介紹頁、行程地圖 |
 | `adventure-map-ledger.md` | 改公帳、記一筆、對帳 | 公帳欄位、核對、預算、外幣、寶寶的飲料、個人卡、銀行對帳單 |
 | `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |

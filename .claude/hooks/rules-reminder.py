@@ -16,7 +16,12 @@ RULES: list[tuple[str, str, str]] = [
     (r"hugo\s*server|hugo\.exe|yarn build|playwright|localhost|本機預覽|本地預覽", "local-dev-build.md", "hugo server 陷阱、換 port、分包檢查"),
     (r"playwright|測\s*UI|截圖|畫面", "adventure-map-ui.md", "分頁與版面、測 UI 的篩選列陷阱、不知道密碼也能測"),
     (r"補座標|座標|匯入.{0,6}地點|大批匯入|批次匯入", "adventure-map-data.md", "補座標與大批匯入（檔尾那段）"),
-    (r"line-webhook|部署.{0,6}(webhook|LINE)|推播|排程", "adventure-map-line-schedules.md", "LINE bot、排程、部署 line-webhook"),
+    (r"排程|routine|threads|每週去哪玩|每日收集", "adventure-map-schedules.md", "雲端排程、Threads 抓取、推播 API"),
+    (r"去哪玩|推播|喜好|口味|偏好偵探|換一個|想做清單", "adventure-map-outing.md", "去哪玩推薦、推播、喜好"),
+    (r"雨天|B ?計畫|前一晚|投票|離線|旅途中", "adventure-map-trip-day.md", "雨天 B 計畫、出發前檢查、離線行程"),
+    (r"找吃的|美食|米其林|必比登|吃大餐|吃飯站", "adventure-map-food.md", "找吃的、美食名單、吃大餐、吃飯站"),
+    (r"line-webhook|部署.{0,6}(webhook|LINE)|LINE ?bot|圖文選單|deno", "adventure-map-line-core.md", "LINE 共用模組、測試、部署 line-webhook"),
+    (r"活動|個人提醒|健檢|旅遊快訊", "adventure-map-events-remind.md", "活動、個人提醒、健檢／回憶／快訊"),
 ]
 
 
