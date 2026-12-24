@@ -16,5 +16,5 @@
 ## 3. 網頁與雲端排程
 
 - [x] 3.1 Freshness flag display：`PlaceEntry` 加欄位，`fetchPlaces` 讀出，願望清單與行程卡片顯示三種標記與「仍在營業」按鈕（呼叫 `dating_map_set_stale` 清除），顏色用 `--adv-*` token；驗證：`yarn build` 成功、bundle 不引用入口，Playwright 以假資料（一筆 `closed`）在桌面與 390px 寬看到標記，按鈕後標記消失 [after: 1.1]
-- [ ] 3.2 Job run reporting（雲端部分）與 Weekly schedule skips flagged places：個人卡與銀行對帳單的排程 prompt 結尾加 INSERT `dating_map_job_runs`（job 名稱照 Job expectations）；每週去哪玩改由 `/push` 帶 `job` 代寫（2026-12-24 已完成），另加「不推 `stale_reason` 不為 null 的地點」並把新表加入允許清單；驗證：RemoteTrigger get 讀回三份 prompt 確認段落存在 [after: 1.2]
+- [ ] 3.2 Job run reporting（雲端部分）與 Weekly schedule skips flagged places：個人卡與銀行對帳單的排程 prompt 結尾加 INSERT `dating_map_job_runs`（job 名稱照 Job expectations，2026-12-24 已完成）；每週去哪玩改由 `/push` 帶 `job` 代寫（2026-12-24 已完成），另加「不推 `stale_reason` 不為 null 的地點」並把新表加入允許清單；驗證：RemoteTrigger get 讀回三份 prompt 確認段落存在 [after: 1.2]
 - [ ] 3.3 更新 `CLAUDE.md`：歇業標記、每週檢查、排程紀錄與健康檢查（含停用指令）；驗證：內容審閱 [after: 1.4, 2.5, 3.1, 3.2]
