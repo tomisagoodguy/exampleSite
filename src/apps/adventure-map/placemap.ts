@@ -80,7 +80,13 @@ export async function openPlaceMap(
   });
   map.addLayer(cluster);
 
-  const update = (next: PlaceEntry[]) => {
+  // 地點組合（id 清單）變了才重新對焦；只是資料重新整理（例如在地圖上按提案）就保留使用者目前的視角
+  let fittedKey: string | null = null;
+  // 手機上切到提案／行程時這段是 display:none，0×0 的容器算不出縮放：先記著，等看得到再畫
+  let pending: PlaceEntry[] | null = null;
+  const visible = () => mount.offsetWidth > 0 && mount.offsetHeight > 0;
+
+  const draw = (next: PlaceEntry[]) => {
     map.invalidateSize();
     cluster.clearLayers();
     const markers = next.flatMap((p) => {
@@ -90,9 +96,26 @@ export async function openPlaceMap(
       return [m];
     });
     cluster.addLayers(markers);
+    const key = next.map((p) => p.id).join(',');
+    if (key === fittedKey) return;
+    fittedKey = key;
     if (markers.length) map.fitBounds(cluster.getBounds(), { padding: [24, 24], maxZoom: 14 });
     else map.setView(TAIWAN, 7);
   };
+
+  const update = (next: PlaceEntry[]) => {
+    if (visible()) {
+      pending = null;
+      draw(next);
+    } else {
+      pending = next;
+    }
+  };
+
+  new ResizeObserver(() => {
+    if (pending && visible()) update(pending);
+  }).observe(mount);
+
   update(places);
   return { update };
 }

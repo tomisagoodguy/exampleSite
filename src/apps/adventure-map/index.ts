@@ -245,6 +245,8 @@ const TODAY_WEATHER_TIMEOUT_MS = 5000;
 /** 願望清單地圖分包等多久算載入失敗 */
 const PLACE_MAP_TIMEOUT_MS = 12000;
 const TODAY_WEATHER_TTL_MS = 60 * 60 * 1000;
+/** 查不到（逾時、失敗）只記 5 分鐘，之後進推薦頁再試 */
+const TODAY_WEATHER_MISS_TTL_MS = 5 * 60 * 1000;
 const TASTE_TTL_MS = 5 * 60 * 1000;
 
 type LedgerModule = typeof import('./ledger');
@@ -2044,7 +2046,9 @@ class DatingMapApp {
   private todayWeatherLoading = false;
 
   private loadTodayWeather(today: string) {
-    const fresh = this.todayWeather?.date === today && Date.now() - this.todayWeather.at < TODAY_WEATHER_TTL_MS;
+    const cached = this.todayWeather;
+    const ttl = cached?.day ? TODAY_WEATHER_TTL_MS : TODAY_WEATHER_MISS_TTL_MS;
+    const fresh = cached?.date === today && Date.now() - cached.at < ttl;
     if (fresh || this.todayWeatherLoading) return;
     this.todayWeatherLoading = true;
     // 推薦頁天氣查不到不跳錯誤：分包載不到也只寫 console，不記住失敗，之後按雨天備案會再載一次並照常提示
@@ -2060,6 +2064,14 @@ class DatingMapApp {
       const byDay = await mod.requestWeather([{ date: today, at: SHILIN }], today);
       return byDay.get(today) ?? null;
     });
+    // 逾時後才回來的成功結果照樣寫進去並重畫推薦（☔ 橫幅、只推室內）
+    void request
+      .then((day) => {
+        if (!day || this.todayWeather?.date !== today || this.todayWeather.day) return;
+        this.todayWeather = { date: today, at: Date.now(), day };
+        if (this.activeTab === 'today') this.renderToday();
+      })
+      .catch(() => undefined); // 失敗由下面 race 的 catch 寫 console，這裡不重複記
     void Promise.race([request, timeout])
       .catch((err: unknown) => {
         console.warn('今天推薦的天氣沒查到，先不篩室內', err);
