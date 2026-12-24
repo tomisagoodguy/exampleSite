@@ -256,6 +256,49 @@ function restFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 
 const rest = new PostgrestClient(`${baseUrl}/rest/v1`, { fetch: restFetch, schema: 'public' });
 
+/** 📈 一筆速度紀錄（dating_map_log_vitals 的 p_rows 元素） */
+export interface VitalRow {
+  page_id: string;
+  metric: string;
+  value: number;
+  rating: string | null;
+  device: 'mobile' | 'desktop';
+  conn: string | null;
+  version: string | null;
+  note: string | null;
+}
+
+/**
+ * 離開頁面時送速度紀錄：要用 fetch keepalive（頁面關掉也送得出去），不能走 PostgrestClient。
+ * 送不出去只記 console.warn、不重試，回傳有沒有送成。
+ */
+export async function sendVitals(rows: VitalRow[]): Promise<boolean> {
+  if (!rows.length || !readPassphrase) return false;
+  const headers: Record<string, string> = {
+    apikey: key,
+    Authorization: `Bearer ${key}`,
+    'Content-Type': 'application/json',
+  };
+  const who = getStoredIdentity();
+  if (who) headers['x-dating-map-who'] = base64Utf8(who);
+  try {
+    const res = await fetch(`${baseUrl}/rest/v1/rpc/dating_map_log_vitals`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ p_passphrase: readPassphrase, p_rows: rows }),
+      keepalive: true,
+    });
+    if (!res.ok) {
+      console.warn('速度紀錄沒送成', res.status);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('速度紀錄沒送成', err);
+    return false;
+  }
+}
+
 /** 即時同步：設定同 supabase-js（params 帶 apikey、沒登入時 token 就是公開金鑰） */
 const realtime = new RealtimeClient(`${baseUrl.replace(/^http/, 'ws')}/realtime/v1`, {
   params: { apikey: key },

@@ -66,6 +66,7 @@ import type { TripStop } from './tripmap';
 import type { LedgerState } from './ledger';
 import type { LightInput } from './lightup';
 import { currentMonth, localDate } from './dates';
+import { markCachedRender, markFreshRender, readRenderMarks } from './vitals-marks';
 import { setupPhotoViewer, folderPhotos } from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
@@ -193,6 +194,7 @@ import {
   stampCounty,
   unstampCounty,
   IDENTITIES,
+  sendVitals,
 } from './supabase';
 
 /** 成就分頁上次看的冊子或相簿，只記在各自的裝置上 */
@@ -388,6 +390,7 @@ class DatingMapApp {
         hasCachedRender = true;
         this.setupTabBar();
         this.renderAll();
+        markCachedRender();
       }
 
       beginDataCacheWrite();
@@ -438,6 +441,14 @@ class DatingMapApp {
     if (!(places.ok && places.unchanged)) {
       this.renderAll();
       void this.ledgerLoad.then(() => this.renderAll());
+    }
+    // 📈 速度紀錄：網路資料畫好（或確定沒變）的時間點；讀取失敗不標
+    // 解鎖成功、第一次畫面畫好才載入收集分包；密碼框與離線版前面已經 return，不會走到這裡
+    if (places.ok) {
+      markFreshRender(places.unchanged === true);
+      void import('./vitals')
+        .then((m) => m.startVitals({ send: sendVitals, readMarks: readRenderMarks }))
+        .catch((err) => console.warn('速度紀錄沒載入', err));
     }
     this.saveOffline();
     this.setupFab();
