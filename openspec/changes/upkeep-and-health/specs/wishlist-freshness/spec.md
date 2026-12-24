@@ -9,7 +9,7 @@ Flags wish-list places that are likely closed or whose exhibition period has end
 Every Wednesday at 03:00 Asia/Taipei the system SHALL check places with status `idea`, `proposed` or `confirmed`:
 
 - Ended: for every such place, when the note contains a date written as `YYYY/M/D` or `YYYY-MM-DD` right after「到」「至」「~」「～」or「–」, the last such date is before today, the place SHALL be flagged `ended`.
-- Closed: up to 15 places with category `food`, `cafe`, `shop`, `diy`, `museum` or `stay`, coordinates present, and `stale_checked_at` null or older than 90 days, oldest check first, SHALL be looked up on Google Places with the same name-and-distance match used for opening hours. `CLOSED_PERMANENTLY` SHALL flag `closed`, `CLOSED_TEMPORARILY` SHALL flag `paused`; an operational match SHALL clear an existing `closed` or `paused` flag. Every looked-up place SHALL get `stale_checked_at` set, matched or not.
+- Closed: up to 15 places with category `food`, `cafe`, `shop`, `diy`, `museum` or `stay`, coordinates present, and `stale_checked_at` null or older than 90 days, places used as guide stops first and then oldest check first, SHALL be looked up on Google Places with the same name-and-distance match used for opening hours. `CLOSED_PERMANENTLY` SHALL flag `closed`, `CLOSED_TEMPORARILY` SHALL flag `paused`; an operational match SHALL clear an existing `closed` or `paused` flag. Every looked-up place SHALL get `stale_checked_at` set, matched or not.
 
 Each Google lookup SHALL count against the existing monthly maps quota; when the quota or the daily Google limit is reached the run SHALL stop looking up and keep the results so far.
 
@@ -53,7 +53,7 @@ A wish-list or plan card of a flagged place SHALL show「⚠️ 可能已歇業�
 
 ### Requirement: Weekly schedule skips flagged places
 
-The weekly recommendation schedule prompt SHALL NOT recommend a wish-list place with a non-null `stale_reason`, and SHALL treat a guide with a flagged stop as needing an extra opening check before recommending it.
+The weekly recommendation schedule prompt SHALL NOT recommend a wish-list place with a non-null `stale_reason`, and SHALL treat a guide with a flagged stop as needing an extra opening check before recommending it: the flagged stop counts as open only when an official source says so, otherwise the guide SHALL NOT be recommended.
 
 #### Scenario: Flagged place skipped
 

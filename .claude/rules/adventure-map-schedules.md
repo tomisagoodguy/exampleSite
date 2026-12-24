@@ -34,6 +34,16 @@ paths:
 - 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
 - LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…","picks":[{"guide":48,"date":"YYYY-MM-DD","why":"80 字內，可省略"}],"includeEvents":true,"dryRun":true}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字，目前只傳阿康。`picks`（1–5 個，沒有就整欄省略）在文字後面接可左右滑的卡片；`includeEvents: true` 會另附一則本週末精選與即將結束的活動 Carousel；`dryRun` 不送出，只請 LINE 驗格式並回報哪幾站沒開與附帶活動；`job`（可省略，目前只收 `weekly-outing`，名單在 `upkeep.ts` `PUSH_JOBS`）正式送出後由 webhook 代寫 `dating_map_job_runs`，卡片失敗或 LINE 沒送到記 `ok=false`、改純文字送到記 `ok=true`，每週去哪玩每次都要帶，漏帶會被健康檢查報「沒跑」。**LINE 那則自己就要讀得完整**，不叫人去看 Gmail 或網頁：站序、營業時間、地圖在卡片，交通與花費在「📖 詳細」，文字只寫結論、天氣、非懶人包的推薦與新地點
 
+## 排程紀錄與健康檢查
+
+> change `upkeep-and-health`，SQL 在 `supabase/sql/dating_map_upkeep.sql`，邏輯 `line-webhook/upkeep.ts`。
+
+- **執行紀錄** `dating_map_job_runs`（`job`、`ran_at`、`ok`、`detail`）：每支排程跑完寫一筆，失敗也要寫。webhook 用 `reportJobRun`；每週去哪玩由 `/push` 帶 `job` 代寫；個人卡月報、銀行對帳單在 prompt 結尾自己 INSERT。`detail` 會出現在 LINE 通知裡，不要寫金額、帳號、密碼
+- **要監看哪些** `dating_map_job_expectations`（`job`、`label`、`max_age_hours`、`enabled`、`since`）：目前名單直接查表。**新增排程時先確定它會寫紀錄，再加這張表**；順序反了就會誤報「沒跑」（2026-12-21 每週去哪玩就是這樣）
+- **每日檢查**：`pg_cron` `line-health-check`（`30 1 * * *`，台北 09:30）呼叫 `line-webhook/health-check` → RPC `dating_map_job_health`：最新一筆 `ok=false` 是 failed；超過 `max_age_hours` 沒有紀錄是 missing（`since` 起算也要超過才算）。有異常就推 LINE 給主人，同一個異常 72 小時內只通知一次（`dating_map_job_alerts`）
+- **收到「逾時未執行」時**：先用 `RemoteTrigger` `list_runs` 或看 `cron.job_run_details` 確認是真的沒跑，還是跑了沒寫紀錄
+- **停用**：只停一支的監看 `update dating_map_job_expectations set enabled = false where job = '<job>';`；整個停掉 `select cron.unschedule('line-health-check');`
+
 ## 目前狀態
 
 > 自 CLAUDE.md「Active Status」原文搬來（2026-12-24），沒有改寫。

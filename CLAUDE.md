@@ -133,8 +133,8 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 | 規則檔 | 什麼時候載入／該讀 | 內容 |
 | --- | --- | --- |
-| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料；補座標、大批匯入地點前 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、載入速度（進站讀資料、`dating_map_bootstrap`） |
-| `adventure-map-schedules.md` | 改雲端排程 prompt、`scripts/routines/`、Threads 抓取；呼叫 `line-webhook/push` 前（排程多半不碰檔案，要主動讀） | 每週去哪玩、補跑、每日收集懶人包、全台收藏、來源記憶、Threads 點子／活動／美食、推播 API、目前狀態 |
+| `adventure-map-data.md` | 改破關地圖前端、Supabase、地點與懶人包資料；補座標、大批匯入地點前 | 地點分類與屬性、懶人包兩張表、節慶時令、景點故事、傳給朋友、長假規劃器、一鍵退回、自動補座標、歇業標記與每週檢查、載入速度（進站讀資料、`dating_map_bootstrap`） |
+| `adventure-map-schedules.md` | 改雲端排程 prompt、`scripts/routines/`、Threads 抓取；新增或停用任何排程、收到「⚠️ 排程異常」通知、呼叫 `line-webhook/push` 前（排程多半不碰檔案，要主動讀） | 每週去哪玩、補跑、每日收集懶人包、全台收藏、來源記憶、Threads 點子／活動／美食、推播 API、排程紀錄與健康檢查（含停用指令）、目前狀態 |
 | `adventure-map-outing.md` | 改去哪玩推薦、推播、喜好 | 推薦紀錄、週一回饋、喜好分數與學習、省錢模式、每日推播、你們都想去、偏好偵探、換一個、一起想做清單、營業時間 |
 | `adventure-map-trip-day.md` | 改雨天、出發前、旅途中功能 | 雨天 B 計畫、出發前一晚檢查、投票、行程同步、離線看行程、旅途中首頁 |
 | `adventure-map-food.md` | 改找吃的、美食名單、吃大餐 | 找吃的、美食名單與合併規則、吃大餐、專家說好吃的、中間點、選擇困難終結者、吃飯站 |
