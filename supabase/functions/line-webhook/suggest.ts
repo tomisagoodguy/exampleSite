@@ -580,22 +580,34 @@ async function fetchWeather(sample: Candidate[], dates: string[]): Promise<DayWe
 const GUIDE_SELECT =
   'id,title,summary,duration,region,seasons,scenes,trip_key,sort_order,occasions,stops:dating_map_guide_stops(seq,label,time_text,transit,tip,must_try,cost,place:dating_map_places(id,name,category,lat,lng,is_indoor,liked_by,reactions,status,area,visit_date,updated_at))';
 
+/** Postgres 的 statement timeout；匿名連線上限只有 3 秒 */
+const STATEMENT_TIMEOUT = '57014';
+
+/** ids 是只讀指定的幾條（照樣套 mode 的長度篩選）；量小，逾時時再試一次 */
 export async function fetchGuides(
   db: SupabaseClient,
-  opts: { id?: number; mode?: 'day' | 'multi' | 'all' } = {}
+  opts: { id?: number; ids?: number[]; mode?: 'day' | 'multi' | 'all' } = {}
 ): Promise<GuideRow[]> {
   const mode = opts.id != null ? 'all' : (opts.mode ?? 'day');
-  let query = db.from('dating_map_guides').select(GUIDE_SELECT);
-  if (opts.id != null) {
-    query = query.eq('id', opts.id);
-  } else if (mode === 'day') {
-    query = query.in('duration', ['half', 'day']);
-  } else if (mode === 'multi') {
-    query = query.or('duration.eq.multi,trip_key.not.is.null');
+  const read = () => {
+    let query = db.from('dating_map_guides').select(GUIDE_SELECT);
+    if (opts.id != null) {
+      query = query.eq('id', opts.id);
+    } else if (mode === 'day') {
+      query = query.in('duration', ['half', 'day']);
+    } else if (mode === 'multi') {
+      query = query.or('duration.eq.multi,trip_key.not.is.null');
+    }
+    if (opts.ids) query = query.in('id', [...new Set(opts.ids)]);
+    return query.order('sort_order', { ascending: true, nullsFirst: false }).order('id');
+  };
+  let { data, error } = await read();
+  if (opts.ids && error?.code === STATEMENT_TIMEOUT) {
+    console.error('[line-webhook] 讀懶人包逾時，再試一次');
+    ({ data, error } = await read());
   }
-  const { data, error } = await query.order('sort_order', { ascending: true, nullsFirst: false }).order('id');
   if (error) throw error;
-  if (!data?.length && opts.id == null && mode === 'day') throw new Error('讀不到懶人包，請確認 DATING_MAP_PASSPHRASE');
+  if (!data?.length && opts.id == null && !opts.ids && mode === 'day') throw new Error('讀不到懶人包，請確認 DATING_MAP_PASSPHRASE');
   return ((data ?? []) as unknown as GuideRow[]).map((g) => ({ ...g, stops: [...g.stops].sort((a, b) => a.seq - b.seq) }));
 }
 
@@ -1030,7 +1042,7 @@ export async function suggestMulti(
 
 /** 每週推播用：指定哪條、哪天，照樣查天氣與營業時間；找不到那條懶人包時丟錯 */
 export async function planFor(db: SupabaseClient, wanted: { guide: number; date: string }[], now: Date = new Date()): Promise<Plan[]> {
-  const guides = await fetchGuides(db, { mode: 'day' });
+  const guides = await fetchGuides(db, { mode: 'day', ids: wanted.map((w) => w.guide) });
   const candidates = wanted.map(({ guide }) => {
     const row = guides.find((g) => g.id === guide);
     const candidate = row && toCandidate(row);

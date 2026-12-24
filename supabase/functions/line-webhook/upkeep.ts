@@ -104,6 +104,18 @@ export async function reportJobRun(
   }
 }
 
+/** 靠 /push 送出、由 /push 代寫執行紀錄的雲端排程（排程本身不寫資料庫） */
+const PUSH_JOBS: readonly unknown[] = ['weekly-outing'];
+
+export const isPushJob = (v: unknown): v is string => PUSH_JOBS.includes(v);
+
+/** 推播結果換成執行紀錄；卡片做不出來改送純文字也算有跑 */
+export function pushJobRun(results: { ok: boolean; status: number }[], cardCount: number): { ok: boolean; detail: string } {
+  const failed = results.find((r) => !r.ok);
+  if (failed) return { ok: false, detail: `LINE 推播失敗：${failed.status ? `HTTP ${failed.status}` : '連線錯誤'}` };
+  return { ok: true, detail: `已推播，${cardCount ? `卡片 ${cardCount} 張` : '純文字'}` };
+}
+
 /** 分頁讀出全部未完成地點（idea / proposed / confirmed），避免 PostgREST 1000 筆上限漏資料 */
 async function fetchCandidatePlaces(db: SupabaseClient): Promise<PlaceFreshnessRow[]> {
   const rows: PlaceFreshnessRow[] = [];

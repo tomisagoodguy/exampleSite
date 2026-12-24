@@ -131,13 +131,14 @@ select id, title, start_date, end_date, venue from dating_map_events where sourc
 卡片（picks）：每個懶人包推薦一個物件 `{"guide":懶人包 id,"date":"YYYY-MM-DD","why":"為什麼適合這週"}`，最推薦的排第一，最多 5 個。why 最多 80 字，盡量 30 字內，不要重複天氣數字，也不用重複節慶標籤（卡片會自己標）。一個懶人包都沒用到時，整個 picks 欄位省略，不要給空陣列。
 
 送出步驟：
-1. 用 python json.dump 把 `{"to":["阿康"],"text":"…","picks":[…],"dryRun":true}` 寫成 UTF-8 的 /tmp/trip/line.json。先檢查字數、沒有 **、所有網址都符合地圖格式且座標與資料庫一致。
+1. 用 python json.dump 把 `{"to":["阿康"],"text":"…","picks":[…],"job":"weekly-outing","dryRun":true}` 寫成 UTF-8 的 /tmp/trip/line.json。先檢查字數、沒有 **、所有網址都符合地圖格式且座標與資料庫一致。
 2. 試跑（不會送出）：
 `curl -sS -m 60 -w '\n%{http_code}' -X POST https://zvomerdcsxvuymnpuvxk.supabase.co/functions/v1/line-webhook/push -H 'Content-Type: application/json' -H "x-dating-map-pass: $DATING_MAP_PASSPHRASE" --data-binary @/tmp/trip/line.json`
 回應的 valid 要是 true。picks 裡每條會回報：closed＝那天沒開的站、unknown＝營業時間沒查到的站、failure＝查詢失敗的原因、weather＝那天白天的天氣。
 3. closed 有東西，就換另一天或換一條懶人包（換上的先照第 3 節查證），同步改文字和 why，再試跑。真的沒有更好的可以保留，卡片會自己標出哪一站沒開，但要在「⚠️ 出發前確認」提一句。每次試跑都會用到 Google 查詢次數（每天只有 100 次），所以試跑最多 3 次。failure 有值時不用重試，卡片會自己寫明沒確認；你已在官網查到的營業資訊可以寫進文字。
 4. valid 為 true 後，拿掉 dryRun 正式送一次。HTTP 200 且 results 裡的 ok 為 true 才算成功。失敗或逾時都不要重送（可能已送達），把狀態碼寫進信裡，繼續寄信。
 5. 試跑到第 3 次 valid 仍不是 true，或回 422，就拿掉 picks，把懶人包推薦改成文字（名稱、日期、為什麼、逐站一行加 📍 地圖連結）正式送一次，並在信裡寫原因。
+- 每次送（試跑、正式、改純文字）都要帶 `"job":"weekly-outing"`：正式送出後由 line-webhook 記一筆「這週有跑」給健康檢查看，你自己不用、也不准寫資料庫。
 - to 只能是阿康，不要加其他人。
 
 ## 6. 寄信（留底，也用來避免 8 週內重複推薦）

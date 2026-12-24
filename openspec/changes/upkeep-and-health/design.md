@@ -34,7 +34,7 @@
 
 ### 排程回報走同一張紀錄表
 
-`dating_map_job_runs(id, job, ran_at default now(), ok, detail)`。webhook 路由用 RPC `dating_map_job_report(p_passphrase, p_job, p_ok, p_detail)` 寫；雲端排程用連接器直接 INSERT（它們的 `execute_sql` 本來就能寫，SQL 裡拿不到環境變數裡的密碼）。替代方案是讀 `cron.job_run_details`，但那只知道 `http_post` 有沒有排進佇列，不知道 webhook 實際成功沒，雲端排程也查不到。
+`dating_map_job_runs(id, job, ran_at default now(), ok, detail)`。webhook 路由用 RPC `dating_map_job_report(p_passphrase, p_job, p_ok, p_detail)` 寫；雲端排程用連接器直接 INSERT（它們的 `execute_sql` 本來就能寫，SQL 裡拿不到環境變數裡的密碼）。例外是每週去哪玩：它規定不寫資料庫，改由 `/push` 收到 `job: "weekly-outing"` 時代寫；否決「放寬這支排程的寫入權限」，因為它會讀網頁與社群內容，保持唯讀比較安全。替代方案是讀 `cron.job_run_details`，但那只知道 `http_post` 有沒有排進佇列，不知道 webhook 實際成功沒，雲端排程也查不到。
 
 ### 預期頻率放在資料表
 

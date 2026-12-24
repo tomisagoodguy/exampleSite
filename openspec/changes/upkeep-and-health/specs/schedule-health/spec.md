@@ -6,7 +6,7 @@ Records each automated job's runs and alerts the owner on LINE when a job has no
 
 ### Requirement: Job run reporting
 
-Each automated job SHALL write one row to `dating_map_job_runs` (`job`, `ran_at`, `ok`, `detail`) when it finishes: the webhook routes `/remind`, `/events-sync` and `/feedback-ask` after handling a request, and the cloud schedules for the weekly outing, personal card and bank statements at the end of their prompt. `ok` SHALL be false when the job's main delivery failed (LINE push or email not sent, sync error, no data written when data was expected), and `detail` SHALL hold a short reason or the list of unreachable sites. A skipped run because the work was already done SHALL be written as `ok = true` with detail「已完成，略過」.
+Each automated job SHALL write one row to `dating_map_job_runs` (`job`, `ran_at`, `ok`, `detail`) when it finishes: the webhook routes `/remind`, `/events-sync` and `/feedback-ask` after handling a request, `/push` on behalf of the weekly outing schedule when the request carries `job: "weekly-outing"` and is not a dry run, and the cloud schedules for the personal card and bank statements at the end of their prompt. The weekly outing schedule SHALL NOT write to the database itself. A text-only fallback push that is delivered SHALL count as `ok = true`. `ok` SHALL be false when the job's main delivery failed (LINE push or email not sent, sync error, no data written when data was expected), and `detail` SHALL hold a short reason or the list of unreachable sites. A skipped run because the work was already done SHALL be written as `ok = true` with detail「已完成，略過」.
 
 #### Scenario: Webhook route reports
 
@@ -16,7 +16,7 @@ Each automated job SHALL write one row to `dating_map_job_runs` (`job`, `ran_at`
 #### Scenario: Cloud schedule reports failure
 
 - **WHEN** the weekly outing schedule cannot send the LINE push
-- **THEN** it writes a row with job `weekly-outing`, `ok = false` and the HTTP status in `detail`
+- **THEN** `/push` writes a row with job `weekly-outing`, `ok = false` and the HTTP status in `detail`
 
 ### Requirement: Job expectations
 

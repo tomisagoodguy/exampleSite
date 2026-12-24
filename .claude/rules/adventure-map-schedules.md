@@ -32,7 +32,7 @@ paths:
 - 雲端環境的網路設定要放行 `api.open-meteo.com`（天氣）、`geocode.arcgis.com`（座標）、`*.supabase.co`（檢查腳本與 LINE 推播）與各來源網站，否則推薦只剩室內、也不會新增地點
 
 - 網頁入口：願望清單最上面「🤖 最近幫你找到的」（`ui.ts` `renderAutoFound`，`#adv-idea-recent`），靠 `note` 裡的「🤖 自動找到」辨認，最新 6 筆、標加入日期，跟著搜尋與篩選；改排程的標記文字要同步改 `AUTO_FOUND_MARK`
-- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…","picks":[{"guide":48,"date":"YYYY-MM-DD","why":"80 字內，可省略"}],"includeEvents":true,"dryRun":true}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字，目前只傳阿康。`picks`（1–5 個，沒有就整欄省略）在文字後面接可左右滑的卡片；`includeEvents: true` 會另附一則本週末精選與即將結束的活動 Carousel；`dryRun` 不送出，只請 LINE 驗格式並回報哪幾站沒開與附帶活動。**LINE 那則自己就要讀得完整**，不叫人去看 Gmail 或網頁：站序、營業時間、地圖在卡片，交通與花費在「📖 詳細」，文字只寫結論、天氣、非懶人包的推薦與新地點
+- LINE 推播走 `line-webhook/push`：`POST {"to":["阿康"],"text":"…","picks":[{"guide":48,"date":"YYYY-MM-DD","why":"80 字內，可省略"}],"includeEvents":true,"dryRun":true}`，header `x-dating-map-pass`；收件人只能是 `LINE_USER_MAP` 裡的名字，目前只傳阿康。`picks`（1–5 個，沒有就整欄省略）在文字後面接可左右滑的卡片；`includeEvents: true` 會另附一則本週末精選與即將結束的活動 Carousel；`dryRun` 不送出，只請 LINE 驗格式並回報哪幾站沒開與附帶活動；`job`（可省略，目前只收 `weekly-outing`，名單在 `upkeep.ts` `PUSH_JOBS`）正式送出後由 webhook 代寫 `dating_map_job_runs`，卡片失敗或 LINE 沒送到記 `ok=false`、改純文字送到記 `ok=true`，每週去哪玩每次都要帶，漏帶會被健康檢查報「沒跑」。**LINE 那則自己就要讀得完整**，不叫人去看 Gmail 或網頁：站序、營業時間、地圖在卡片，交通與花費在「📖 詳細」，文字只寫結論、天氣、非懶人包的推薦與新地點
 
 ## 目前狀態
 

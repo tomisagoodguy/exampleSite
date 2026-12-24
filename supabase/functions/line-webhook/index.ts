@@ -39,7 +39,7 @@ import { isWishStep, runReaction, runWish, wishList, type WishReply, type WishSt
 import { isReactionStep, type ReactionStep } from './reactions.ts';
 import { extractPlaceNames, isPasteStep, looksLikePastedPost, pasteData, pastePrefix, PASTE_MAX, type PasteStep } from './pasteparse.ts';
 import { pasteListText, pasteSavedText, resolvePaste, savePasted } from './paste.ts';
-import { reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
+import { isPushJob, pushJobRun, reportJobRun, runFreshnessCheck, runHealthCheck } from './upkeep.ts';
 import { lightUpView } from './lightup.ts';
 import { exploreView } from './explore.ts';
 import { listedNearText } from './foodlists.ts';
@@ -1674,7 +1674,8 @@ async function isSameSecret(given: string, expected: string): Promise<boolean> {
 /**
  * 雲端排程用的推播：密碼同網頁，收件人只能是 LINE_USER_MAP 裡的名字，不接受任意 userId。
  * 帶 picks（哪條懶人包、哪天、為什麼）就在文字後面接推薦卡片。
- * dryRun 不送出：請 LINE 檢查格式，並回報哪幾站沒開
+ * dryRun 不送出：請 LINE 檢查格式，並回報哪幾站沒開。
+ * job 是雲端排程的名稱：正式送出後代它寫一筆執行紀錄給每日健康檢查看
  */
 async function handlePush(req: Request): Promise<Response> {
   if (req.method !== 'POST') return jsonResponse({ error: 'method' }, 405);
@@ -1687,7 +1688,7 @@ async function handlePush(req: Request): Promise<Response> {
     return jsonResponse({ error: 'forbidden' }, 403);
   }
 
-  let body: { to?: unknown; text?: unknown; picks?: unknown; includeEvents?: unknown; dryRun?: unknown };
+  let body: { to?: unknown; text?: unknown; picks?: unknown; includeEvents?: unknown; dryRun?: unknown; job?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -1700,9 +1701,10 @@ async function handlePush(req: Request): Promise<Response> {
   if (!text || text.length > PUSH_TEXT_MAX || !names.length || targets.length !== names.length) {
     return jsonResponse({ error: 'invalid' }, 400);
   }
-  const { picks, includeEvents } = body;
+  const { picks, includeEvents, job } = body;
   if (picks !== undefined && !isWeeklyPicks(picks)) return jsonResponse({ error: 'invalid' }, 400);
   if (includeEvents !== undefined && typeof includeEvents !== 'boolean') return jsonResponse({ error: 'invalid' }, 400);
+  if (job !== undefined && !isPushJob(job)) return jsonResponse({ error: 'invalid' }, 400);
   let cards: Awaited<ReturnType<typeof weeklyMessage>> | null = null;
   let eventCards: Awaited<ReturnType<typeof weeklyEventsMessage>> = null;
   try {
@@ -1712,6 +1714,8 @@ async function handlePush(req: Request): Promise<Response> {
   } catch (err) {
     const detail = err instanceof Error ? err.message : JSON.stringify(err);
     console.error('[line-webhook] 推薦卡片失敗', detail);
+    // 排程接著會改送純文字，成功時那一筆會蓋過這筆
+    if (job && body.dryRun !== true) await reportJobRun(dbFor('推播'), passphrase(), job, false, `推薦卡片失敗：${detail}`);
     return jsonResponse({ error: 'cards', detail }, 422);
   }
   const messages: Message[] = [
@@ -1768,6 +1772,10 @@ async function handlePush(req: Request): Promise<Response> {
         )
       )
     );
+  }
+  if (job) {
+    const run = pushJobRun(results, cards?.report.length ?? 0);
+    await reportJobRun(dbFor('推播'), passphrase(), job, run.ok, run.detail);
   }
   return jsonResponse(
     { results, picks: cards?.report ?? [], events: eventCards?.summary ?? [] },
