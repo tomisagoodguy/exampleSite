@@ -1919,6 +1919,25 @@ export function achievementUnlock(a: Achievement, placeById: Map<number, PlaceEn
 
 export type AchievementFilter = 'all' | AchievementCategory;
 
+/** 兩人各自的心得；沒記是誰寫的舊心得（done_note）放最後 */
+export function achievementNotes(a: Achievement): { who: string | null; text: string }[] {
+  const notes = a.notes || {};
+  const list: { who: string | null; text: string }[] = [
+    ...IDENTITIES.filter((who) => notes[who]).map((who) => ({ who, text: notes[who] })),
+    ...Object.entries(notes)
+      .filter(([who, text]) => text && !(IDENTITIES as readonly string[]).includes(who))
+      .map(([who, text]) => ({ who, text })),
+  ];
+  if (a.done_note && !(a.done_by && notes[a.done_by])) list.push({ who: a.done_by, text: a.done_note });
+  return list;
+}
+
+function achievementNotesHTML(a: Achievement): string {
+  return achievementNotes(a)
+    .map((n) => `<div class="adv-guide-stop-tip">📝 ${n.who ? `<b>${esc(n.who)}</b>：` : ''}${esc(n.text)}</div>`)
+    .join('');
+}
+
 function achievementCardHTML(a: Achievement, placeById: Map<number, PlaceEntry>): string {
   const cfg = ACHIEVEMENT_CATEGORY[a.category];
   const unlock = achievementUnlock(a, placeById);
@@ -1932,9 +1951,10 @@ function achievementCardHTML(a: Achievement, placeById: Map<number, PlaceEntry>)
 
   const action = (!unlock
     ? `<button class="adv-card-btn adv-card-btn--primary" data-ach-action="unlock" data-ach-id="${a.id}">🏆 我們完成了</button>`
-    : unlock.via === 'manual'
-      ? `<button class="adv-card-btn adv-card-btn--ghost" data-ach-action="undo" data-ach-id="${a.id}">取消解鎖</button>`
-      : '') +
+    : `<button class="adv-card-btn adv-card-btn--primary" data-ach-action="note" data-ach-id="${a.id}">📝 寫我的心得</button>` +
+      (unlock.via === 'manual'
+        ? `<button class="adv-card-btn adv-card-btn--ghost" data-ach-action="undo" data-ach-id="${a.id}">取消解鎖</button>`
+        : '')) +
     `<button class="adv-card-btn adv-card-btn--ghost" data-ach-action="edit" data-ach-id="${a.id}">✏️ 修改</button>` +
     `<button class="adv-card-btn adv-card-btn--danger" data-ach-action="delete" data-ach-id="${a.id}">🗑️ 刪除</button>`;
 
@@ -1954,7 +1974,7 @@ function achievementCardHTML(a: Achievement, placeById: Map<number, PlaceEntry>)
           ${STATUS_BADGE[p.status] || ''} ${esc(p.name)}
         </a>`).join('')}</div>` : ''}
       ${unlockLine ? `<div class="adv-ach-unlocked">${unlockLine}</div>` : ''}
-      ${a.done_note ? `<div class="adv-guide-stop-tip">📝 ${esc(a.done_note)}</div>` : ''}
+      ${unlock ? achievementNotesHTML(a) : ''}
       ${unlock ? photoStripHTML([`ach-${a.id}`, ...a.place_ids]) : ''}
           <div class="adv-card-actions">${action}</div>
     </div>
@@ -1966,6 +1986,7 @@ const PLACE_NEARNESS: Record<string, number> = { confirmed: 3, proposed: 2, idea
 export interface AchievementHandlers {
   onUnlock: (a: Achievement) => void;
   onUndo: (a: Achievement) => void;
+  onNote: (a: Achievement) => void;
   onEdit: (a: Achievement) => void;
   onDelete: (a: Achievement) => void;
   /** 新增時預設選目前冊子的第一個分類 */
@@ -2243,8 +2264,8 @@ export function renderAchievements(
   [mount, wall].flatMap((el) => [...el.querySelectorAll<HTMLElement>('[data-ach-action]')]).forEach((btn) => {
     const a = shown.find((x) => x.id === parseInt(btn.dataset.achId || '0'));
     if (!a) return;
-    const run = { unlock: handlers.onUnlock, undo: handlers.onUndo, edit: handlers.onEdit, delete: handlers.onDelete }[
-      btn.dataset.achAction as 'unlock' | 'undo' | 'edit' | 'delete'
+    const run = { unlock: handlers.onUnlock, undo: handlers.onUndo, note: handlers.onNote, edit: handlers.onEdit, delete: handlers.onDelete }[
+      btn.dataset.achAction as 'unlock' | 'undo' | 'note' | 'edit' | 'delete'
     ];
     btn.addEventListener('click', () => run?.(a));
   });
@@ -2774,6 +2795,30 @@ export function openMarkDoneModal(title = '標記已去過', date?: string): Pro
       const note = (root.querySelector('#adv-done-note') as HTMLTextAreaElement)?.value.trim();
       close();
       resolve({ visitDate, note });
+    });
+  });
+}
+
+/** 寫／改自己對某個成就的心得；回傳 null＝取消，空字串＝刪掉自己那份 */
+export function openAchievementNoteModal(title: string, who: string, current: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const { root, close } = openModal(`
+      <h3>📝 ${esc(who)}的心得</h3>
+      <p class="adv-modal-hint">${esc(title)}</p>
+      <textarea id="adv-ach-note" placeholder="這次最喜歡的是…">${esc(current)}</textarea>
+      <div class="adv-modal-actions">
+        <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-ach-note-cancel">取消</button>
+        <button class="adv-modal-btn adv-modal-btn--primary" id="adv-ach-note-submit">儲存</button>
+      </div>
+    `);
+    root.querySelector('#adv-ach-note-cancel')?.addEventListener('click', () => {
+      close();
+      resolve(null);
+    });
+    root.querySelector('#adv-ach-note-submit')?.addEventListener('click', () => {
+      const note = (root.querySelector('#adv-ach-note') as HTMLTextAreaElement)?.value.trim() ?? '';
+      close();
+      resolve(note);
     });
   });
 }

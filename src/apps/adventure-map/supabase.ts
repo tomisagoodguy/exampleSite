@@ -1083,7 +1083,10 @@ export interface Achievement {
   sort_order: number;
   done_date: string | null;
   done_by: string | null;
+  /** 舊的單一心得；有記 done_by 的已搬進 notes */
   done_note: string | null;
+  /** 兩人各自的心得：{ 阿康: '…', 小黃: '…' }；SQL 還沒跑時沒有這欄 */
+  notes?: Record<string, string> | null;
   place_ids: number[];
 }
 
@@ -1227,6 +1230,19 @@ export async function setAchievement(
     p_done_date: done?.date ?? null,
     p_done_by: done?.by ?? null,
     p_note: done?.note ?? null,
+  });
+
+  if (error) throw error;
+  return data as Achievement;
+}
+
+/** 寫／改自己那份心得；空字串＝刪掉 */
+export async function setAchievementNote(passphrase: string, id: number, identity: string, note: string): Promise<Achievement> {
+  const { data, error } = await supabase.rpc('dating_map_set_achievement_note', {
+    p_passphrase: passphrase,
+    p_id: id,
+    p_identity: identity,
+    p_note: note,
   });
 
   if (error) throw error;

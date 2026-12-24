@@ -15,11 +15,12 @@ paths:
 
 | 資料表 | 內容 |
 | --- | --- |
-| `dating_map_achievements` | 一項成就：`category`（`nature` 自然／`photo` 攝影／`festival` 祭典／`island` 離島）、`title`、`emoji`、`difficulty` 1–5、`when_text`（何時去）、手動解鎖紀錄 `done_date` / `done_by` / `done_note` |
+| `dating_map_achievements` | 一項成就：`category`（`nature` 自然／`photo` 攝影／`festival` 祭典／`island` 離島）、`title`、`emoji`、`difficulty` 1–5、`when_text`（何時去）、手動解鎖紀錄 `done_date` / `done_by` / `done_note`（舊的單一心得）、`notes` jsonb 兩人各自的心得 `{人: 文字}` |
 | `dating_map_achievement_places` | 成就 ↔ 地點多對多連結（`achievement_id`, `place_id`） |
 
 - **解鎖規則（前端 `achievementUnlock` 判斷）**：`done_date` 有值（手動打勾），**或**任一連結地點 `status = 'done'`；所以地點標記「已去過」會自動解鎖成就，祭典這類沒有固定地點的只能手動
 - 前端寫入走三支 RPC：`dating_map_set_achievement` 手動解鎖（`p_done=false` 清除手動紀錄）；`dating_map_save_achievement`（`saveAchievement`，`p_id` 為 `null` 時新增）存名稱、分類、emoji、難度、何時去、說明，並把連結地點**整組換成** `p_place_ids`；`dating_map_delete_achievement`（`deleteAchievement`）刪除成就，連結由 `ON DELETE CASCADE` 跟著刪，地點不動
+- **心得兩人各寫一份**（2026-12-24 起，SQL 在 `supabase/sql/dating_map_achievement_notes.sql`）：寫入走 `dating_map_set_achievement_note(p_passphrase, p_id, p_identity, p_note)`（空字串＝刪掉自己那份）。解鎖表單填的心得記在解鎖的人名下；已解鎖的卡片（成就牆、地點自動解鎖的也算）有「📝 寫我的心得」，各自寫、改自己的。`done_note` 不再寫入，有 `done_by` 的舊心得已搬進 `notes`，沒記是誰的仍顯示（`ui.ts` `achievementNotes`）。取消解鎖不刪 `notes`
 - 入口：「🎯 挑戰中」標題右側「＋ 新增成就」，以及每張成就卡片的「✏️ 修改／🗑️ 刪除」（成就牆也有）；表單是 `ui.ts` `openAchievementModal`，連結地點用名稱搜尋挑選
 - 分類徽章門檻定義在 `data.ts` 的 `ACHIEVEMENT_CATEGORY`，稱號在 `ACHIEVEMENT_BOOKS`；新增成就分類要同時改這裡與資料表的 CHECK 約束
 - **兩本冊子**（成就分頁頂部切換鈕，上次看的記在 localStorage `adv-ach-book`）：🧭 旅行成就＝`nature` / `photo` / `festival` / `island`；💑 一起的 100 件事＝`outing` 出走、`eat` 吃吃喝喝、`words` 書與文字、`music` 音樂、`play` 玩樂體驗、`talk` 心裡話、`quirky` 小怪點子（2026-10-26 匯入，`sort_order` ＝清單編號 1–100）。同一張表、同一套解鎖／成就牆／照片，分類的 `book` 欄位決定放哪本；稱號、進度、徽章各冊各算，分頁按鈕的數字是兩冊合計。100 件事的待完成清單照 `sort_order` 排，不比難度

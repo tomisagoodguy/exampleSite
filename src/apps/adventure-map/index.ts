@@ -42,6 +42,7 @@ import {
   openPassphraseModal,
   openProposeModal,
   openMarkDoneModal,
+  openAchievementNoteModal,
   openAchievementModal,
   openGuideModal,
   openTripModal,
@@ -123,6 +124,7 @@ import {
   Guide,
   fetchAchievements,
   setAchievement,
+  setAchievementNote,
   saveAchievement,
   deleteAchievement,
   saveGuide,
@@ -1164,6 +1166,7 @@ class DatingMapApp {
         {
           onUnlock: (a) => this.unlockAchievement(a),
           onUndo: (a) => this.undoAchievement(a),
+          onNote: (a) => this.writeAchievementNote(a),
           onEdit: (a) => this.editAchievement(a),
           onDelete: (a) => this.deleteAchievement(a),
           onCreate: (category) => this.editAchievement(undefined, category),
@@ -1689,12 +1692,29 @@ class DatingMapApp {
     const form = await openMarkDoneModal(`解鎖「${a.title}」`);
     if (!form) return;
 
-    const saved = await this.withPassphrase((pw) =>
-      setAchievement(pw, a.id, { date: form.visitDate, by: this.identity || undefined, note: form.note })
-    );
+    const identity = form.note ? await this.ensureIdentity() : this.identity;
+    const saved = await this.withPassphrase(async (pw) => {
+      const row = await setAchievement(pw, a.id, { date: form.visitDate, by: identity || undefined });
+      // 心得記在自己名下，另一個人之後再補自己的
+      return form.note && identity ? setAchievementNote(pw, a.id, identity, form.note) : row;
+    });
     if (saved) {
       vibrate([10, 40, 10, 40, 20]);
       showToast(`🏆 成就解鎖：${a.title}`);
+      await this.refresh();
+    }
+  }
+
+  private async writeAchievementNote(a: Achievement) {
+    const identity = await this.ensureIdentity();
+    if (!identity) return;
+    const current = a.notes?.[identity] ?? (a.done_by === identity ? a.done_note || '' : '');
+    const note = await openAchievementNoteModal(a.title, identity, current);
+    if (note === null || note === current) return;
+
+    const saved = await this.withPassphrase((pw) => setAchievementNote(pw, a.id, identity, note));
+    if (saved) {
+      showToast(note ? '📝 心得存好了' : '已刪掉你的心得');
       await this.refresh();
     }
   }
