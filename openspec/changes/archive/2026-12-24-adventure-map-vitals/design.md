@@ -37,7 +37,7 @@
 
 ### 離開頁面時一次送出
 
-收集到的指標先放在記憶體，`visibilitychange` 變成 hidden（含切 App、關分頁）時把**還沒送過**的一次送出；同一頁同一指標只送最後一個值一次（INP、CLS 會變，等到離開才定）。送出用 `fetch(..., { keepalive: true })` 打 PostgREST `rpc/dating_map_log_vitals`（header 帶 `apikey`；`navigator.sendBeacon` 不能帶 header 所以不用）。失敗只 `console.warn`，不重試、不跳 toast。
+收集到的指標先放在記憶體，`visibilitychange` 變成 hidden（含切 App、關分頁）時把**還沒送過**的一次送出；值沒變就不再送；INP、CLS 在回到頁面後可能變大，變了就在下次離開時再送，由資料庫以 `(page_id, metric)` 更新同一列（2026-12-24 改；否決「每種只送一次」，因為手機切 App 很頻繁，第一次離開時的 INP、CLS 會偏低）。送出用 `fetch(..., { keepalive: true })` 打 PostgREST `rpc/dating_map_log_vitals`（header 帶 `apikey`；`navigator.sendBeacon` 不能帶 header 所以不用）。失敗只 `console.warn`，不重試、不跳 toast。
 替代方案：每個指標一出來就送。否決：一頁多送好幾個請求，而且 INP／CLS 當下還不是最終值。
 
 ### 資料表不接 Realtime 同步

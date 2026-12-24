@@ -22,6 +22,10 @@ create table if not exists public.dating_map_vitals (
 
 create index if not exists dating_map_vitals_created_at_idx on public.dating_map_vitals (created_at);
 
+-- 一次進站每種指標只留一列；離開頁面好幾次時，RPC 用最新值更新
+create unique index if not exists dating_map_vitals_page_metric_idx
+  on public.dating_map_vitals (page_id, metric);
+
 alter table public.dating_map_vitals enable row level security;
 
 -- 沒有就建（不用 drop policy，整個檔案都不含 DROP，可以重跑）
@@ -98,7 +102,11 @@ begin
       nullif(v_row ->> 'version', ''),
       nullif(v_row ->> 'note', ''),
       v_who
-    );
+    )
+    on conflict (page_id, metric) do update
+      set value = excluded.value,
+          rating = excluded.rating,
+          note = excluded.note;
     v_count := v_count + 1;
   end loop;
 
