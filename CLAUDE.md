@@ -88,7 +88,7 @@ yarn hugo:log                 # Hugo 建置 log → logs/hugo-build.log
 
 **分包（2026-12-11 起）**：入口是 `src/apps/adventure-map/main.ts`（只有兩支 CSS 和 `import('./index')`），主程式、公帳 `ledger.ts`、行程地圖 `tripmap.ts`（含 Leaflet）、立體小島各自是 `static/assets/` 裡帶 hash 的分包。公帳在第一次 `renderAll` 後背景載入（`index.ts` `renderLedgerPanel`），行程地圖按下才載。
 
-- **不要把主程式改回直接當入口**：`list.html` 用 `js/adventure-map.bundle.js?v=…` 載入口，分包若從入口拿共用模組會用不帶 `?v=` 的網址，瀏覽器當成另一個模組，整個 App 初始化兩次。`vite.config.ts` 的 `codeSplitting.groups` 把 Vite 的 preload-helper 拆出來也是同一個原因。改完 build 後用 `grep -l 'adventure-map.bundle.js' static/assets/*.js` 確認沒有分包引用入口（應該沒有輸出）
+- **不要把主程式改回直接當入口，分包也不能 import 入口裡的模組**：`list.html` 用 `js/adventure-map.bundle.js?v=…` 載入口，分包若從入口拿共用模組會用不帶 `?v=` 的網址，瀏覽器當成另一個模組，整個 App 初始化兩次、產生第二份狀態（曾讓「地圖選」一打開就被關掉）。分包需要的資料由呼叫端當參數傳進去，只用 `import type`。`vite.config.ts` 的 `codeSplitting.groups` 把 Vite 的 preload-helper 拆出來也是同一個原因。改完 build 後用 `grep -l 'adventure-map.bundle.js' static/assets/*.js` 確認沒有分包引用入口（應該沒有輸出）
 - `index.ts` 只能用 `import type` 引用 `ledger` / `tripmap`；要呼叫裡面的函式走 `loadLedgerModule()` 或 `await import('./tripmap')`，靜態 import 會把它們拉回首屏
 - `localDate` / `currentMonth` 搬到 `dates.ts`（`ledger.ts` 仍轉出），主程式用這兩個不必先載公帳
 
@@ -159,8 +159,6 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | `src/apps/adventure-map/index.html` | `static/js/adventure-map.bundle.js` + `static/css/adventure-map.bundle.css` |
 | 共用 JS chunks | `static/assets/` |
 
-⚠️ **動態載入的 chunk 不能 import 主 bundle 裡的模組**：chunk 匯入 `../js/adventure-map.bundle.js` 時網址沒有 `?v=`，瀏覽器會把整個 app 再執行一次，產生第二份狀態（曾讓「地圖選」一打開就被關掉）。需要的資料由呼叫端當參數傳進去，只用 `import type`；build 後用 `grep adventure-map.bundle static/assets/*.js` 確認沒有命中。
-
 > 破關地圖主畫面是純清單看板，**唯一的地圖是「✈️ 旅行」卡片的「🗺️ 行程地圖」**（`tripmap.ts`，Leaflet `circleMarker`＋編號 `divIcon`，沒用 MarkerCluster）；`lat` / `lng` 另用於 `region` 判定。底圖用 Esri `World_Light_Gray_Base`（免金鑰；行程地圖浮層 `.adv-tripmap` 固定用白天 token，系統深色時也不切深色底圖）：OSM 預設圖磚滿是廟宇、店家圖示會蓋過標記，CARTO 已改成要 API key（顯示「API KEY REQUIRED」），也不要疊 `World_Light_Gray_Reference`（大比例尺時區名會放大成整片模糊字）。
 
 ### layouts/ 覆寫規則
@@ -229,10 +227,7 @@ src/
 | ❌ 禁止 | ✅ 正確 |
 | --- | --- |
 | 修改 `themes/liva-hugo/` | 在 `layouts/` 建立同名檔案覆寫 |
-| `npm install` | `yarn` |
 | 把圖片放 `static/` 再用相對路徑引用 | 圖片與 `index.md` 放同一資料夾 |
-| 建立備份檔（`_old.md`、`.bak`） | 直接修改原檔，版控用 git |
-| 使用 Hugo 0.88+ 新功能 | 確認 Netlify 上 0.87.0 相容 |
 | 移除 `list.html` 裡 bundle 網址的 `?v={{ $assetVersion }}` | 保留：GitHub Pages 對 CSS/JS 設 `max-age=600` 且 bundle 檔名固定，拿掉後部署完瀏覽器會吃舊版 |
 
 ### 破關地圖常見錯誤
