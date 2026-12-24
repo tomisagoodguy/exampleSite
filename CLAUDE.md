@@ -183,6 +183,12 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 
 ## 開發限制
 
+**已用 hook 自動擋的**（被擋時照訊息修，不要繞過）：
+
+- `.githooks/pre-commit` → `.githooks/check-bundle.py`：commit 動到 `static/js|css|assets` 或 `list.html` 時，檢查分包缺檔、分包引用入口、bundle 網址少 `?v=`；`CHECK_BUNDLE_ALL=1 python .githooks/check-bundle.py` 可手動全查
+- `.claude/hooks/block-themes.py`（PreToolUse）：擋下對 `themes/liva-hugo/` 的 Edit／Write
+- `.claude/hooks/rules-reminder.py`（UserPromptSubmit）：提示命中旅行、archify、spectra、hugo server、Playwright、補座標、LINE 部署等關鍵字時，提醒先讀對應規則檔；新增規則檔時順便補關鍵字
+
 | ❌ 禁止 | ✅ 正確 |
 | --- | --- |
 | 修改 `themes/liva-hugo/` | 在 `layouts/` 建立同名檔案覆寫 |

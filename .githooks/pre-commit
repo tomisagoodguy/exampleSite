@@ -3,6 +3,11 @@
 # 原圖移到 photos-inbox/_done/（gitignore），這次 commit 只帶壓縮版
 # 啟用：git config core.hooksPath .githooks
 root=$(git rev-parse --show-toplevel)
+
+# 先檢查破關地圖 bundle（分包缺檔、分包引用入口、list.html 少 ?v=），有問題就擋下 commit
+py=$(command -v python || command -v python3)
+PYTHONIOENCODING=utf-8 "$py" "$root/.githooks/check-bundle.py" || exit 1
+
 pending=$(find "$root/photos-inbox" -mindepth 1 -maxdepth 1 -type d ! -name _done 2>/dev/null)
 [ -z "$pending" ] && exit 0
 
