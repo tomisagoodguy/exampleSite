@@ -88,10 +88,16 @@ yarn hugo:log                 # Hugo 建置 log → logs/hugo-build.log
 專案**沒有 `tsconfig.json`**，`npx tsc --noEmit -p .` 會直接報 TS5057 失敗（不是「沒錯誤」）。要指定入口檔：
 
 ```bash
-npx tsc --noEmit --strict --target es2020 --module esnext --moduleResolution bundler --lib es2020,dom,dom.iterable --skipLibCheck src/apps/adventure-map/index.ts
+npx tsc --noEmit --strict --target es2020 --module esnext --moduleResolution bundler --lib es2022,dom,dom.iterable --allowImportingTsExtensions --skipLibCheck src/apps/adventure-map/index.ts
 ```
 
-> 在 **PowerShell** 執行時 `--lib` 要加引號：`--lib "es2020,dom,dom.iterable"`，否則逗號會被拆成陣列，報 TS6046。
+正常應該是 0 個錯誤。
+
+- `--lib` 要用 **`es2022`**：用 `es2020` 會把 line-webhook 共用模組裡的 `.at()`、`Object.hasOwn` 報成 TS2550。程式本身沒問題，只是錯誤訊息會把真的錯誤蓋掉
+- 要加 `--allowImportingTsExtensions`：有模組 import 時帶 `.ts` 副檔名，少了這個參數會報 TS5097
+- 只列入口檔就夠：用動態 `import()` 載入的分包（公帳、地圖等）也會一起被檢查
+
+> 在 **PowerShell** 執行時 `--lib` 要加引號：`--lib "es2022,dom,dom.iterable"`，否則逗號會被拆成陣列，報 TS6046。
 
 ### 查程式碼（CodeGraph）
 
