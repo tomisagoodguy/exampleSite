@@ -2017,6 +2017,86 @@ body.adv-tripmap-open {
   color: var(--adv-ink);
 }
 
+/* 🌟 這個月先去（month-picks.ts）：月份摘要下方 3 張小卡，手機直排、桌面三欄 */
+.adv-month-picks {
+  display: grid;
+  gap: 6px;
+}
+
+.adv-month-picks__title {
+  margin: 0;
+  color: var(--adv-ink);
+  font-size: 0.92rem;
+  font-weight: normal;
+}
+
+.adv-month-picks__list {
+  display: grid;
+  gap: 8px;
+}
+
+.adv-month-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-family: inherit;
+  text-align: left;
+  color: var(--adv-ink);
+  background: var(--adv-card);
+  border: 2px solid var(--adv-ink);
+  border-radius: 14px;
+  box-shadow: 3px 3px 0 var(--adv-drop);
+  cursor: pointer;
+}
+
+.adv-month-pick:hover,
+.adv-month-pick:focus-visible {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--adv-drop);
+}
+
+.adv-month-pick__rank {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  color: var(--adv-on-flat);
+  background: var(--adv-yellow);
+  border: 2px solid var(--adv-ink);
+  border-radius: 50%;
+  font-size: 0.85rem;
+}
+
+.adv-month-pick__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.adv-month-pick__tier {
+  color: var(--adv-coral-deep);
+  font-size: 0.78rem;
+}
+
+.adv-month-pick__name {
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.adv-month-pick__why {
+  color: var(--adv-muted);
+  font-size: 0.78rem;
+}
+
+@media (min-width: 900px) {
+  .adv-month-picks__list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .adv-guide-season {
   flex-shrink: 0;
   display: inline-flex;

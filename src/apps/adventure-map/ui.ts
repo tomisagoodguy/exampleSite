@@ -35,6 +35,7 @@ import {
   type ThemeAlbum,
 } from './memory-albums';
 import { guideMonthSections, monthRange } from './guide-timeline';
+import type { MonthPick } from '../../../supabase/functions/line-webhook/month-picks';
 import { renderCountyMap, countyOf } from './countymap';
 import type { IslandExtras } from './island3d';
 import { isCelebrationGuide, isIndoorMajority, todayTaipei } from './occasions';
@@ -1232,6 +1233,9 @@ export interface GuideTimelineOptions {
   occasions: Occasion[];
   today: string;
   onMonthChange: (month: GuideMonth) => void;
+  /** 🌟 這個月先去（month-picks.ts）；選全年或搜尋中由呼叫端給空陣列 */
+  picks: MonthPick[];
+  onPick: (id: number) => void;
 }
 
 /** 雨天篩選要查各站地點；renderGuides 每次重畫前更新 */
@@ -1515,9 +1519,30 @@ function renderGuideFilterBar(
     ...(Object.entries(DURATION_LABEL) as [GuideDuration, string][]).map(([v, l]) => chip('duration', v, l)),
   ].join('');
 
+  const picks = timeline.month !== 'all' && !guideSavedOnly ? timeline.picks : [];
+  const picksBlock = picks.length
+    ? `<section class="adv-month-picks" aria-label="${timeline.month}月先去這幾條">
+      <h3 class="adv-month-picks__title">🌟 這個月先去</h3>
+      <div class="adv-month-picks__list">${picks
+        .map((p, i) => {
+          const title = p.guides.length > 1 ? `${p.guides[0].title.replace(/^Day\s*\d+\s*[：:]\s*/i, '')}` : p.guides[0].title;
+          return `<button type="button" class="adv-month-pick" data-month-pick="${p.id}">
+            <span class="adv-month-pick__rank" aria-hidden="true">${i + 1}</span>
+            <span class="adv-month-pick__body">
+              <span class="adv-month-pick__tier">${esc(p.label)}</span>
+              <span class="adv-month-pick__name">${esc(title)}</span>
+              ${p.reasons.length ? `<span class="adv-month-pick__why">${p.reasons.map(esc).join('・')}</span>` : ''}
+            </span>
+          </button>`;
+        })
+        .join('')}</div>
+    </section>`
+    : '';
+
   bar.innerHTML = `<div class="adv-guide-timeline">
     ${monthControl}
     <p class="adv-guide-month-summary"><strong>${timeline.month === 'all' ? '全年' : `${timeline.month}月`}</strong> ${esc(summary)}</p>
+    ${picksBlock}
     <div class="adv-guide-filter-row">${filterControls}</div>
   </div>`;
   const monthBar = bar.querySelector<HTMLElement>('.adv-guide-month-bar');
@@ -1535,6 +1560,11 @@ function renderGuideFilterBar(
     const month: GuideMonth = value === 'all' ? 'all' : Number(value);
     if (month !== 'all' && (!Number.isInteger(month) || month < 1 || month > 12)) return;
     button.addEventListener('click', () => timeline.onMonthChange(month));
+  });
+
+  bar.querySelectorAll<HTMLButtonElement>('[data-month-pick]').forEach((button) => {
+    const id = Number(button.dataset.monthPick);
+    if (Number.isInteger(id)) button.addEventListener('click', () => timeline.onPick(id));
   });
 
   bar.querySelector('[data-gf-reset]')?.addEventListener('click', () => onChange(GUIDE_FILTER_ALL));

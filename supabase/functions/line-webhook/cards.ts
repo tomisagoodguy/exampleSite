@@ -27,6 +27,7 @@ import {
   type SuggestWhen,
 } from './suggest.ts';
 import type { LightUpView } from './lightup.ts';
+import type { MonthPick } from './month-picks.ts';
 import { axisCountText, axisPercent, nextStepText, POINTS_RULE_TEXT, type ExploreResult } from './explore-rules.ts';
 import { SITE_URL } from './richmenu.ts';
 import { encodeVote, optionBy, optionTitle, resultText, ruleText, waitingText, type NameOf, type VoteState } from './vote-core.ts';
@@ -395,6 +396,30 @@ export function matchMessage(m: { title: string; guide: number; partner?: string
       ],
       'mega',
     ),
+  };
+}
+
+/** 🌟 本月首選：最多 3 張，跟網頁懶人包「這個月先去」同一份；不查天氣與營業時間，只放「📖 詳細」 */
+export function monthPicksMessage(month: number, picks: MonthPick[]): Message {
+  const bubbles = picks.map((p, i) => {
+    const first = p.guides[0];
+    const title = p.guides.length > 1 ? first.title.replace(/^Day\s*\d+\s*[：:]\s*/i, '') : first.title;
+    return bubble(
+      [
+        text(`🌟 ${month}月先去・第 ${i + 1} 條`, { size: 'xs', color: C.soft }),
+        text(p.label, { weight: 'bold', color: C.coral, margin: 'sm' }),
+        text(title, { weight: 'bold', size: 'lg', margin: 'sm' }),
+        ...(first.summary ? [text(clip(first.summary, 80), { color: C.soft, margin: 'md' })] : []),
+        ...(p.reasons.length ? [text(p.reasons.join('・'), { size: 'xs', margin: 'md' })] : []),
+      ],
+      [button('📖 詳細', { s: 'info', g: p.id }, C.sky)],
+      'kilo',
+    );
+  });
+  return {
+    type: 'flex',
+    altText: clip(`🌟 ${month}月先去：${picks.map((p) => p.guides[0].title).join('、')}`, ALT_MAX),
+    contents: bubbles.length === 1 ? bubbles[0] : { type: 'carousel', contents: bubbles },
   };
 }
 

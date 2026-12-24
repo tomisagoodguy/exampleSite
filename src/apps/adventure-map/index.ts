@@ -85,7 +85,7 @@ import {
   saveOfflineSnapshot,
   showOfflineView,
 } from './offline';
-import { rankGuides, type TasteBundle } from './pairtaste';
+import { rankGuides, webMonthPicks, type TasteBundle } from './pairtaste';
 import { weekendDates } from '../../../supabase/functions/line-webhook/ranking';
 import { shareLink, shareText, type ShareGuide } from '../../../supabase/functions/line-webhook/share-core';
 import { savedPicks } from '../../../supabase/functions/line-webhook/saved';
@@ -1103,6 +1103,8 @@ class DatingMapApp {
       this.syncGuideTaste();
       setOccasionKinds(occasionKinds(this.occasions));
       setGuideEvents(this.events);
+      const guideMonth: GuideMonth = this.currentSearch.trim() ? 'all' : this.guideMonth;
+      const today = todayTaipei();
       renderGuides(
         this.filterGuides(),
         this.allPlaces,
@@ -1124,14 +1126,16 @@ class DatingMapApp {
           },
         },
         {
-          month: this.currentSearch.trim() ? 'all' : this.guideMonth,
+          month: guideMonth,
           occasions: this.occasions,
-          today: todayTaipei(),
+          today,
           onMonthChange: (month) => {
             if (month === this.guideMonth) return;
             this.guideMonth = month;
             this.renderAll();
           },
+          picks: this.monthPicksFor(guideMonth, today),
+          onPick: (id) => this.focusGuideInMonth(id),
         }
       );
       this.renderOccasion();
@@ -2227,6 +2231,26 @@ class DatingMapApp {
     clearGuideMapFilter();
     clearGuideSavedMode();
     this.guideMonth = month;
+  }
+
+  /** 🌟 這個月先去：候選是篩選前的全部懶人包，跟 LINE「本月首選」同一支；同一份資料與月份只算一次 */
+  private monthPicksCache: { key: string; guides: Guide[]; places: PlaceEntry[]; bundle: TasteBundle | null; picks: ReturnType<typeof webMonthPicks> } | null = null;
+  private monthPicksFor(month: GuideMonth, today: string): ReturnType<typeof webMonthPicks> {
+    if (month === 'all') return [];
+    const key = `${month}:${today}:${this.thrifty}:${this.occasions.length}`;
+    const c = this.monthPicksCache;
+    if (c && c.key === key && c.guides === this.guides && c.places === this.allPlaces && c.bundle === this.tasteBundle) return c.picks;
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const picks = webMonthPicks(this.guides, placeById, { bundle: this.tasteBundle, thrifty: this.thrifty, occasions: this.occasions, month, today });
+    this.monthPicksCache = { key, guides: this.guides, places: this.allPlaces, bundle: this.tasteBundle, picks };
+    return picks;
+  }
+
+  /** 點首選：清掉篩選但留在同一個月，捲到那條並展開 */
+  private focusGuideInMonth(id: number) {
+    this.resetGuideNavigation(this.guideMonth);
+    this.renderAll();
+    requestAnimationFrame(() => focusGuide(id));
   }
 
   private focusGuideFromOutside(id: number) {

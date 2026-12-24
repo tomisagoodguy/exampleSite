@@ -7,6 +7,8 @@ import type { MealStop } from './mealstop.ts';
 import { AQI_BAD, AQI_POOR, COLD_TEMP, HOT_TEMP, isCold, isHot, isWet, isWindy } from './weather-rules.ts';
 import { fetchOfficial, mergeOfficial } from './official.ts';
 import { seasonalRevisit } from './revisit.ts';
+import { monthPickDate, monthPicks, type MonthPick } from './month-picks.ts';
+import { monthRange } from './month-rules.ts';
 import { guideDay } from './tripplan-core.ts';
 import { guideHasNope, isNoped } from './reactions.ts';
 import {
@@ -931,6 +933,42 @@ export async function suggest(db: SupabaseClient, req: SuggestRequest, now: Date
     fetchMealStops(db, picked.candidate.guide, picked.date, { lookups: MEAL_LOOKUPS, now }),
   ]);
   return { pick: { ...picked, notice: finalNotice }, backup, hours, originLabel, wishLeft, badges, stories, meals, ...(tasteHint ? { tasteHint } : {}) };
+}
+
+/**
+ * 🌟 本月首選：跟網頁懶人包「這個月先去」同一支 monthPicks（不查天氣、不查營業時間、不加權隨機）。
+ * 節慶表讀跟這個月重疊的（實際日期，不看 lead_days）；省錢月只算本月
+ */
+export async function monthPicksFor(db: SupabaseClient, month: number, now: Date = new Date()): Promise<MonthPick[]> {
+  const today = taipeiToday(now);
+  const range = monthRange(month, today);
+  const date = monthPickDate(month, today);
+  const [guides, occasions, taste, thrifty, byPerson, ctxRows, saved] = await Promise.all([
+    fetchGuides(db, { mode: 'all' }),
+    db
+      .from('dating_map_occasions')
+      .select('key,label,emoji,kind,start_date,end_date,lead_days')
+      .gte('end_date', range.startDate)
+      .lte('start_date', range.endDate)
+      .then(({ data, error }) => {
+        if (error) console.error('[line-webhook] 節慶表查詢失敗', error.message);
+        return (data ?? []) as OccasionRow[];
+      }),
+    fetchTaste(db),
+    date === today ? fetchThrifty(db, today) : Promise.resolve(false),
+    fetchAllPersonTaste(db),
+    fetchTasteContext(db),
+    fetchSavedPlaces(db),
+  ]);
+  const personRows = byPerson.get(DETECTIVE_PERSON) ?? [];
+  const ctx: RankingContext = {
+    taste,
+    thrifty,
+    personTaste: new Map(personRows.map((r) => [r.key, r.weight])),
+    saved,
+    pair: pairContext(byPerson, ctxRows, date).pair,
+  };
+  return monthPicks({ guides, occasions, month, today, ctx });
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */

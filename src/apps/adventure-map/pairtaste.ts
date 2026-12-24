@@ -30,6 +30,7 @@ import {
   type RankingContext,
   type Stop,
 } from '../../../supabase/functions/line-webhook/ranking';
+import { monthPickDate, monthPicks, type MonthPick } from '../../../supabase/functions/line-webhook/month-picks';
 
 /** 兩人的個人喜好與情境喜好；讀不到的部分是空的，分數就退回 0（排序維持原樣） */
 export interface TasteBundle {
@@ -130,6 +131,38 @@ const UNLOCATED_SCORE = -10;
 /** 有人按 👎 的站：LINE 不推，網頁仍列出但排到最後 */
 const NOPE_SCORE = -20;
 
+/** 排序情境：出遊日的兩人喜好（季節、平假日）、兩人合計、寶寶個人、收藏、省錢月；跟 LINE suggest.ts 的 rankCtx 同樣組法 */
+export function rankingContext(bundle: TasteBundle | null, thrifty: boolean, date: string): RankingContext {
+  const detective = bundle?.byPerson.get(DETECTIVE_PERSON) ?? [];
+  return {
+    thrifty,
+    pair: bundle ? peopleOn(bundle, date) : [],
+    taste: bundle?.group ?? new Map(),
+    personTaste: new Map(detective.map((r) => [r.key, r.weight])),
+    saved: bundle?.saved,
+  };
+}
+
+/**
+ * 🌟 這個月先去：跟 LINE「本月首選」同一支 monthPicks。guides 要是讀進來的順序（sort_order），
+ * 拿索引當 sort_order，多日旅行才找得到第一天。省錢月只算本月（預算是這個月的）
+ */
+export function webMonthPicks(
+  guides: readonly Guide[],
+  placeById: ReadonlyMap<number, PlaceEntry>,
+  opts: { bundle: TasteBundle | null; thrifty: boolean; occasions: readonly OccasionRow[]; month: number; today: string }
+): MonthPick[] {
+  const date = monthPickDate(opts.month, opts.today);
+  const thisMonth = date === opts.today;
+  return monthPicks({
+    guides: guides.map((g, i) => ({ ...toGuideRow(g, placeById), sort_order: i })),
+    occasions: [...opts.occasions],
+    month: opts.month,
+    today: opts.today,
+    ctx: rankingContext(opts.bundle, opts.thrifty && thisMonth, date),
+  });
+}
+
 /**
  * 網頁「💞 適合我們」的排序：直接用 LINE ranking.ts 的 toCandidate＋candidateScore
  * （想做清單、節慶、兩人口味、省錢月、去過、距離），網頁與 LINE 同一個分數。
@@ -142,15 +175,8 @@ export function rankGuides(
 ): Map<number, GuideRank> {
   const rows = [...opts.occasions];
   const active = activeOccasionKeys(rows, [opts.date]);
-  const pair = opts.bundle ? peopleOn(opts.bundle, opts.date) : [];
-  const detective = opts.bundle?.byPerson.get(DETECTIVE_PERSON) ?? [];
-  const ctx: RankingContext = {
-    thrifty: opts.thrifty,
-    pair,
-    taste: opts.bundle?.group ?? new Map(),
-    personTaste: new Map(detective.map((r) => [r.key, r.weight])),
-    saved: opts.bundle?.saved,
-  };
+  const ctx = rankingContext(opts.bundle, opts.thrifty, opts.date);
+  const pair = ctx.pair ?? [];
   const out = new Map<number, GuideRank>();
   for (const g of guides) {
     const row = toGuideRow(g, placeById);

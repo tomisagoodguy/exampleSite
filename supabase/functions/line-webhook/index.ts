@@ -1,7 +1,7 @@
 /** 公帳的 LINE webhook：部署時要關 verify_jwt，LINE 不帶 JWT，這裡自己驗 x-line-signature */
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { METHOD_LABEL, parseText, todayInTaipei, type Draft, type Method } from './parse.ts';
-import { FEEDBACK_OPTIONS, dailyMessage, exploreMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, rainPlanMessage, rainStatusText, voteMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
+import { FEEDBACK_OPTIONS, dailyMessage, exploreMessage, feedbackAskMessage, foodMenu, goMenu, lightUpMessage, matchMessage, monthPicksMessage, rainPlanMessage, rainStatusText, voteMessage, type FeedbackDueItem, type Message, type OutingStep } from './cards.ts';
 import {
   FOOD,
   PRICE_TIER,
@@ -20,7 +20,7 @@ import {
   type PriceTier,
 } from './food.ts';
 import { MEALS, listInfo, type ListPick, type Meal } from './foodrules.ts';
-import { DETECTIVE_PERSON, ORIGIN, fetchGuide, isWet, suggest, tomorrowDate, weekendDates } from './suggest.ts';
+import { DETECTIVE_PERSON, ORIGIN, fetchGuide, isWet, monthPicksFor, suggest, tomorrowDate, weekendDates } from './suggest.ts';
 import { displayName } from './taste.ts';
 import { DAILY_JOB, dailyRecipients, fetchSaved, newMatches, pushedToday, savedPicks } from './daily.ts';
 import { checkRain, decodeKeep, decodeSwap, encodeSwap, decodeUndo, encodeUndo, fetchAreaForecast, keepPlan, needsPlanB, rainRecipients, recordSwap, swapToPlanB, undoSwap, type RainCheck } from './rain.ts';
@@ -231,6 +231,30 @@ const IDEA_BUTTONS: QuickReplyItem[] = [
 ];
 
 /** 去哪玩的卡片底下也放一顆，挑行程時順手看清單 */
+/** 🌟 本月首選：跟網頁「這個月先去」同一支 monthPicks；Quick Reply 換上個月／下個月 */
+async function replyMonthPicks(db: SupabaseClient, replyToken: string, month: number): Promise<void> {
+  let picks: Awaited<ReturnType<typeof monthPicksFor>>;
+  try {
+    picks = await monthPicksFor(db, month);
+  } catch (err) {
+    console.error('[line-webhook] 本月首選失敗', err instanceof Error ? err.message : JSON.stringify(err));
+    await reply(replyToken, '本月首選暫時讀不到，等一下再傳一次');
+    return;
+  }
+  const prev = month === 1 ? 12 : month - 1;
+  const next = month === 12 ? 1 : month + 1;
+  const items: QuickReplyItem[] = [
+    { type: 'action', action: { type: 'message', label: `⬅️ ${prev}月`, text: `${prev}月去哪玩` } },
+    { type: 'action', action: { type: 'message', label: `${next}月 ➡️`, text: `${next}月去哪玩` } },
+    WISH_LIST_BUTTON,
+  ];
+  if (!picks.length) {
+    await reply(replyToken, `${month}月還找不到適合的路線，看看別的月份？`, items);
+    return;
+  }
+  await replyMessage(replyToken, monthPicksMessage(month, picks), items);
+}
+
 const WISH_LIST_BUTTON: QuickReplyItem = { type: 'action', action: { type: 'message', label: '📝 想做清單', text: '想做清單' } };
 
 /** 每則回覆都放，不用記關鍵字 */
@@ -1126,6 +1150,7 @@ async function onText(
 
   if (parsed.type === 'outing') await replyMessage(replyToken, await outingMessage(db, parsed.step, actor), [WISH_LIST_BUTTON]);
   if (parsed.type === 'outing_menu') await replyMessage(replyToken, goMenu(), [WISH_LIST_BUTTON]);
+  if (parsed.type === 'month_picks') await replyMonthPicks(db, replyToken, parsed.month);
   if (parsed.type === 'day_plan') await replyMessage(replyToken, dayPlanMessage(await planDay(db, parsed.req, actor)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'route') await reply(replyToken, routeText(await planRoute(db, parsed.names, actor, today)), [WISH_LIST_BUTTON]);
   if (parsed.type === 'wish_list') await replyWish(replyToken, await wishList(db));
