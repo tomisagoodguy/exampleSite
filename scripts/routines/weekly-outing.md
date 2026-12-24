@@ -34,6 +34,16 @@ order by start_date;
 ```
 這些叫「近期節慶」。kind 是 festival 的叫節日（標籤寫「<emoji> <label>限定」），bloom 的叫花季（標籤寫「<emoji> <label>季」）。同時查已經標了這些 key 的懶人包：`select id, title, occasions from dating_map_guides where occasions && array['key1','key2']`。沒有近期節慶就記下「這週沒有近期節慶」，後面照一般規則做。
 
+再查這個週末有的展覽、市集、花季活動（S、U 是這個週末的週六、週日；週六下午 2 點後補跑只看週日）：
+```sql
+select id, title, category, venue, area, start_date, end_date, url
+from dating_map_events
+where start_date <= date 'U' and end_date >= date 'S'
+order by end_date
+limit 30;
+```
+以及每日收集寫的限期展覽路線：`select id, title, summary from dating_map_guides where '限期展覽' = any(tags);`（summary 第一句是「展期到 M/D」，這個週末還在展期內的才算）。這些和近期節慶的懶人包、`seasons` 不是空陣列而且含當季的懶人包，合稱「當月時令」。
+
 ## 1. 天氣
 起點是捷運士林站（25.0936, 121.5262），假設搭捷運與公車。用 https://api.open-meteo.com/v1/forecast 查目的地座標，參數 hourly=apparent_temperature,precipitation_probability,precipitation,wind_gusts_10m、timezone=Asia/Taipei、start_date 與 end_date 為這個週末（野溪、溯溪類要往前多看兩天）。curl 被擋就改用 WebFetch；兩個都不行就在 LINE 和信裡明說沒有天氣資料，並且只推薦室內行程。
 每天分上午 8–12、下午 12–18、晚上 18–23，取該時段最大降雨機率、雨量合計、最大陣風（km/h）、體感範圍。一定要用推薦地點自己在資料庫裡的 lat、lng 查，不要拿行政區或附近的點代替：同一天士林市區和擎天崗的體感可以差 6 度以上。寫天氣時也照各目的地分開寫，不要概括成「全北部都下雨」。判斷：
@@ -48,14 +58,15 @@ order by start_date;
 - 用 SQL 依座標算離士林站的直線距離：懶人包以最遠的一站計。只用 duration 為 half 或 day 的懶人包（標了「🧳全台收藏」的不當推薦），seasons 要含當季或為空陣列；地點只用 status = 'idea'。
 - 節慶規則：occasions 不是空陣列的懶人包是「節慶限定」，只有它的節慶在這個週末落在推薦期間（start_date − lead_days ≤ 週末日 ≤ end_date）才能推，這時不看 seasons；不在期間內的不推。有近期節慶而且天氣允許時，3 個推薦裡至少放 1 條標了該節慶的懶人包（每日收集這幾天新寫的節慶懶人包也可以）。
 - 三個各一：🚇 8 公里內、🚌 8–20 公里、🚆 20–50 公里（大眾運輸要到得了）。某一級因天氣沒有合適的，就用較近的補，並說明原因。
+- **當月優先（使用者 2026-12-24 決定）**：每一級都先從第 0 節的「當月時令」挑（這週末在推薦期間的節慶懶人包、還在展期內的限期展覽路線、含當季的季節路線、這週末有的活動），天氣、距離、去重都合格就用它；那一級沒有合格的當月候選，才用全年皆宜（`seasons` 與 `occasions` 都是空陣列）的懶人包或願望清單。這條排在口味與 liked_by 之前：口味只在同樣是當月（或同樣是全年）的候選之間決定先後。
 - liked_by 有人按過的優先。場景盡量不同，不要三個都爬山。
 - 用 Gmail 搜尋 `subject:這週去哪玩 newer_than:60d`，讀寄過的信，8 週內推薦過的不重複（節慶限定的懶人包不受這條限制，但同一週不重複）。
-- 這週末剛好有的限期活動（市集、展覽）可以取代其中一個，但日期要在主辦或場館官網核對過，只有媒體寫的不用。可查 https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=6 、https://www.huashan1914.com/exhibition 、https://www.songshanculturalpark.org/exhibition 、https://newtaipei.travel/zh-tw 。使用者已排除、不要用：北美館、富邦美術館、新竹縣、苗栗、桃園的觀光或館方網站，La Vie、墨刻、ACCUPASS。
+- 這週末剛好有的限期活動（市集、展覽）算當月時令，可以取代其中一個。第 0 節查到的日期已核對過，仍要照第 3 節查這個週末有沒有開；另外上網找到的，日期要在主辦或場館官網核對過，只有媒體寫的不用。可查 https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=6 、https://www.huashan1914.com/exhibition 、https://www.songshanculturalpark.org/exhibition 、https://newtaipei.travel/zh-tw 。使用者已排除、不要用：北美館、富邦美術館、新竹縣、苗栗、桃園的觀光或館方網站，La Vie、墨刻、ACCUPASS。
 - 挑好之後一定要照第 3 節逐站查證，查完才能進第 5 節推播。
 - 連假前一週，另外加列一個 50 公里以上的選項。
 - **外縣市多日節慶搶票提醒（前 45–60 天）**：另外查 `select key, label, emoji, start_date from dating_map_occasions where start_date between (date 'T' + 40) and (date 'T' + 65) and key in ('bluetears','penghufireworks','balloon','daylily','wisteria','mazu','cny','lantern') order by start_date;`。若查到這類需要提前搶機票／火車票／住宿的外縣市大型節慶或花季，在 LINE 與信的結尾補一行提醒（例如「🧳 提前搶票提醒：距離 💧 藍眼淚季還有約 N 天，想規劃外縣市／離島多日行程可先開網頁長假規劃器訂票」），這行不算進 3 個推薦上限，也不用逐站查證。
 - 口味摘要（每次都讀）：在 repo 根目錄執行（只讀資料庫，密碼取自環境變數、不會印出）： `mkdir -p /tmp/trip && npx -y tsx scripts/taste-brief.ts > /tmp/trip/taste.json` 結束碼不是 0，或 /tmp/trip/taste.json 不是合法 JSON ＝摘要沒讀到。
-  `place` 是地點分類、`scene` 是山海城鎮的分數（weight −1 到 1，越高越喜歡，來自週一回饋、換掉的路線、按讚、去過、二選一）；`avoid.places` 是兩人按過 👎 的地點，有這些站的懶人包不推。天氣、距離和節慶規則都允許時，**3 個推薦最多 2 個照口味挑**（各站分類與 scenes 平均 weight 較高的），**至少 1 個不在分數最高的兩個分類裡**（優先 `explore.place`），讓他們試新的（使用者 2026-12-18 決定）。口味只在條件相近時決定先後，不可以因此違反上面的規則。
+  `place` 是地點分類、`scene` 是山海城鎮的分數（weight −1 到 1，越高越喜歡，來自週一回饋、換掉的路線、按讚、去過、二選一）；`avoid.places` 是兩人按過 👎 的地點，有這些站的懶人包不推。天氣、距離和節慶規則都允許時，**3 個推薦最多 2 個照口味挑**（各站分類與 scenes 平均 weight 較高的），**至少 1 個不在分數最高的兩個分類裡**（優先 `explore.place`），讓他們試新的（使用者 2026-12-18 決定）。口味只在條件相近時決定先後，不可以因此違反上面的規則，也不可以拿全年的路線換掉合格的當月時令。
   摘要沒讀到：改用 `select key, kind, raw, weight from dating_map_taste order by weight desc;`，再失敗就不看口味。記下實際影響選擇的 key 和 weight、探索的是哪條，第 6 節要寫進信裡。
 - 本月預算（每次都讀）：用下面這行查，不要印出或另存密碼：
 `python3 -c 'import json,os;print(json.dumps({"p_passphrase":os.environ["DATING_MAP_PASSPHRASE"]}))' | curl -sS -m 30 -X POST https://ugjqncbaaeghujjpkvnv.supabase.co/rest/v1/rpc/dating_map_budget_status -H 'apikey: sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-' -H 'Content-Type: application/json' --data-binary @-`
@@ -140,4 +151,4 @@ select id, title, start_date, end_date, venue from dating_map_events where sourc
 - ⚠️ 未核對的消息、讀不到的來源、沒開或沒查到的站、LINE 推播失敗，簡短列出
 - 最後附 https://tomisagoodguy.github.io/adventure-map/
 
-成功的定義：LINE 推播有明確結果而且內容不必點開別的東西就讀得完，信寄出了，推薦符合天氣判斷與節慶規則，三個推薦的每一站都有查證結果，第 4 節列出的懶人包跟資料庫一致，做不到的步驟照實寫。最後的訊息回報：近期節慶、三個推薦、逐站查證結果（✅ 幾站、⚠️ 哪幾站、換掉哪條）、這週新收的懶人包條數、LINE 是否送達與試跑次數、哪些網站或工具連不上。
+成功的定義：LINE 推播有明確結果而且內容不必點開別的東西就讀得完，信寄出了，推薦符合天氣判斷與節慶規則，三個推薦的每一站都有查證結果，第 4 節列出的懶人包跟資料庫一致，做不到的步驟照實寫。最後的訊息回報：近期節慶、三個推薦（各標是當月時令還是全年；用了全年的那一級寫為什麼沒有當月候選）、逐站查證結果（✅ 幾站、⚠️ 哪幾站、換掉哪條）、這週新收的懶人包條數、LINE 是否送達與試跑次數、哪些網站或工具連不上。
