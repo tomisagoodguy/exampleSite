@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { monthPickDate, monthPicks } from './month-picks.ts';
 import { parseText } from './parse.ts';
-import { monthPicksMessage } from './cards.ts';
+import { MONTH_PICK_PAGE, monthPicksMessage } from './cards.ts';
 import type { GuideRow, OccasionRow, Place, RankingContext } from './ranking.ts';
 
 const place = (id: number, extra: Partial<Place> = {}): Place => ({
@@ -174,11 +174,34 @@ Deno.test('LINE 指令：本月首選、N月去哪，這個月仍是記帳月報
     ['每月首選', { type: 'month_picks', month: 12 }],
     ['12月去哪', { type: 'month_picks', month: 12 }],
     ['3月去哪玩', { type: 'month_picks', month: 3 }],
+    ['3月去哪玩 第1批', { type: 'month_picks', month: 3 }],
+    ['3月去哪玩 第2批', { type: 'month_picks', month: 3, page: 2 }],
   ];
   for (const [text, want] of cases) assert.deepEqual(parseText(text, TODAY), want, text);
   assert.notEqual(parseText('13月去哪', TODAY)?.type, 'month_picks');
   assert.notEqual(parseText('0月去哪', TODAY)?.type, 'month_picks');
   assert.equal(parseText('這個月', TODAY)?.type, 'month');
+});
+
+Deno.test('LINE 卡片：分批看完全部，不漏不重複，「再看」的字 bot 認得', () => {
+  const guides = Array.from({ length: 23 }, (_, i) => guide(i + 1, { title: '很長的路線標題'.repeat(6), summary: '很長的摘要'.repeat(40) }));
+  const picks = monthPicks({ guides, occasions: [], month: 12, today: TODAY, max: Infinity });
+  assert.equal(picks.length, 23);
+  const seen: number[] = [];
+  let page = 1;
+  for (;;) {
+    const json = JSON.stringify(monthPicksMessage(12, picks, page));
+    const msg = JSON.parse(json) as { contents: { contents: unknown[] } };
+    assert.ok(msg.contents.contents.length <= 12);
+    assert.ok(new TextEncoder().encode(json).length < 50_000);
+    seen.push(...[...json.matchAll(/\\"s\\":\\"info\\",\\"g\\":(\d+)/g)].map((m) => Number(m[1])));
+    const say = /12月去哪玩 第\d+批/.exec(json)?.[0];
+    if (!say) break;
+    assert.deepEqual(parseText(say, TODAY), { type: 'month_picks', month: 12, page: page + 1 });
+    page++;
+  }
+  assert.equal(page, Math.ceil(23 / MONTH_PICK_PAGE));
+  assert.deepEqual(seen, ids(picks));
 });
 
 Deno.test('LINE 卡片：3 條是 carousel、每張有 📖 詳細、大小在 LINE 上限內', () => {

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Guide month picks select the routes worth doing first in a chosen month (three on LINE, all eligible routes in ranked order on the web), so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
+Guide month picks select the routes worth doing first in a chosen month (all eligible routes in ranked order, shown in batches on both the web and LINE), so a month with hundreds of all-year routes still has a short, timely answer. The same rules serve the web guide tab and the LINE bot.
 
 ## Requirements
 
@@ -116,12 +116,12 @@ When the guide tab has a month from 1 to 12 selected, the search box is empty, a
 ---
 ### Requirement: LINE month picks command
 
-The LINE bot SHALL treat the whole-message texts `這個月去哪`, `這個月去哪玩`, `本月首選`, `每月首選` as a month picks request for the current Asia/Taipei month, and `N月去哪` or `N月去哪玩` with N from 1 to 12 as a request for month N. The text `這個月` SHALL remain the ledger monthly report. The reply SHALL be one carousel of at most 3 picks with one bubble per pick showing tier label, title, summary, reasons, and the existing 「📖 詳細」 button, plus quick replies for the previous and next month. When there are no picks the reply SHALL be a text message saying that month has no suitable route yet, with the same quick replies. The command SHALL NOT query weather or Google Places and SHALL NOT push messages. The feature menu in `menu.ts` SHALL include this command.
+The LINE bot SHALL treat the whole-message texts `這個月去哪`, `這個月去哪玩`, `本月首選`, `每月首選` as a month picks request for the current Asia/Taipei month, and `N月去哪` or `N月去哪玩` with N from 1 to 12 as a request for month N. The text `這個月` SHALL remain the ledger monthly report. `N月去哪玩 第P批` SHALL request batch P of that month. The reply SHALL be one carousel of at most 9 picks with one bubble per pick showing tier label, title, summary, reasons, and the existing 「📖 詳細」 button, plus quick replies for the previous and next month. When more picks remain, the carousel SHALL end with a bubble showing how many remain and a button that sends the text for the next batch, so every eligible unit can be reached. A batch past the end SHALL reply that the month's picks have all been shown. When there are no picks the reply SHALL be a text message saying that month has no suitable route yet, with the same quick replies. The command SHALL NOT query weather or Google Places and SHALL NOT push messages. The feature menu in `menu.ts` SHALL include this command.
 
 #### Scenario: Current month command
 
 - **WHEN** a user sends `本月首選` on 2026-12-24
-- **THEN** the bot replies with December picks identical to the first 3 picks of the web block for December on that date
+- **THEN** the bot replies with December picks in the same order as the web block for December on that date
 
 #### Scenario: Specific month command
 
@@ -134,6 +134,7 @@ The LINE bot SHALL treat the whole-message texts `這個月去哪`, `這個月�
 | ---- | ------ |
 | `這個月去哪` | month_picks, current month |
 | `12月去哪` | month_picks, month 12 |
+| `12月去哪玩 第2批` | month_picks, month 12, batch 2 |
 | `13月去哪` | not a month_picks command |
 | `這個月` | ledger monthly report |
 

@@ -1,7 +1,7 @@
 /**
- * 🌟 這個月先去：依月份從懶人包挑首選（預設 3 條，網頁用 max 多要幾批；純邏輯，網頁懶人包分頁與 LINE「本月首選」共用）。
+ * 🌟 這個月先去：依月份從懶人包挑首選（純邏輯，網頁懶人包分頁與 LINE「本月首選」共用）。
  * 分組沿用 month-rules.ts（節慶 > 當季 > 全年皆宜），同組依 ranking.ts candidateScore 由高到低；
- * 結果是確定的（不加權隨機），同一天網頁的前 3 條就是 LINE 的 3 條。
+ * 結果是確定的（不加權隨機），同一天網頁和 LINE 的順序一樣，都能看到全部。
  */
 import { guideMonthSections, monthRange, type SectionKind } from './month-rules.ts';
 import {
@@ -20,7 +20,7 @@ import { guideHasNope, isFired } from './reactions.ts';
 import { seasonalRevisit } from './revisit.ts';
 import { guideFeatures, pairGuideTaste } from './taste.ts';
 
-/** 一批幾條，也是沒給 max 時的條數（LINE 卡片） */
+/** 挑選時一批幾條，也是沒給 max 時的條數 */
 export const MONTH_PICK_MAX = 3;
 /** 同一組（同一個節慶、當季、全年皆宜）最多幾條，避免 12 月 3 條全是聖誕 */
 export const MONTH_PICK_PER_SECTION = 2;

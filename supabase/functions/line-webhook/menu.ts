@@ -49,7 +49,7 @@ export const MENU_GROUPS: MenuGroup[] = [
     items: [
       { label: '🗺️ 去哪玩', hint: '選類型，看天氣和營業時間推路線', text: '去哪玩', web: true },
       { label: '🗓️ 這週末去哪玩', hint: '直接推一條週末路線', text: '週末去哪玩', web: true },
-      { label: '🌟 這個月先去', hint: '這個月最值得先去的 3 條懶人包', text: '這個月去哪' },
+      { label: '🌟 這個月先去', hint: '這個月值得先去的懶人包，照順序看', text: '這個月去哪' },
       { label: '📍 附近有什麼', hint: '身邊的想去清單、名店和路線', text: '附近有什麼' },
       {
         label: '📅 排一天',

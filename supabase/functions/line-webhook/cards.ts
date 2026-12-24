@@ -399,14 +399,20 @@ export function matchMessage(m: { title: string; guide: number; partner?: string
   };
 }
 
-/** 🌟 本月首選：最多 3 張，跟網頁懶人包「這個月先去」同一份；不查天氣與營業時間，只放「📖 詳細」 */
-export function monthPicksMessage(month: number, picks: MonthPick[]): Message {
+/** 一則輪播放幾條首選：LINE 上限 12 張、50 KB，留一張給「再看」 */
+export const MONTH_PICK_PAGE = 9;
+
+/** 🌟 本月首選：一次一批，還有就在最後加一張「再看」；順序跟網頁懶人包「這個月先去」同一份；不查天氣與營業時間，只放「📖 詳細」 */
+export function monthPicksMessage(month: number, all: MonthPick[], page = 1): Message {
+  const start = (page - 1) * MONTH_PICK_PAGE;
+  const picks = all.slice(start, start + MONTH_PICK_PAGE);
+  const left = all.length - start - picks.length;
   const bubbles = picks.map((p, i) => {
     const first = p.guides[0];
     const title = p.guides.length > 1 ? first.title.replace(/^Day\s*\d+\s*[：:]\s*/i, '') : first.title;
     return bubble(
       [
-        text(`🌟 ${month}月先去・第 ${i + 1} 條`, { size: 'xs', color: C.soft }),
+        text(`🌟 ${month}月先去・第 ${start + i + 1} 條`, { size: 'xs', color: C.soft }),
         text(p.label, { weight: 'bold', color: C.coral, margin: 'sm' }),
         text(title, { weight: 'bold', size: 'lg', margin: 'sm' }),
         ...(first.summary ? [text(clip(first.summary, 80), { color: C.soft, margin: 'md' })] : []),
@@ -416,6 +422,18 @@ export function monthPicksMessage(month: number, picks: MonthPick[]): Message {
       'kilo',
     );
   });
+  if (left > 0) {
+    bubbles.push(
+      bubble(
+        [
+          text(`🌟 ${month}月先去`, { size: 'xs', color: C.soft }),
+          text(`還有 ${left} 條`, { weight: 'bold', size: 'lg', margin: 'sm' }),
+        ],
+        [sayButton(`再看 ${Math.min(MONTH_PICK_PAGE, left)} 條`, `${month}月去哪玩 第${page + 1}批`, C.yellow)],
+        'kilo',
+      ),
+    );
+  }
   return {
     type: 'flex',
     altText: clip(`🌟 ${month}月先去：${picks.map((p) => p.guides[0].title).join('、')}`, ALT_MAX),

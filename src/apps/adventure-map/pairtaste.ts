@@ -144,7 +144,7 @@ export function rankingContext(bundle: TasteBundle | null, thrifty: boolean, dat
 }
 
 /**
- * 🌟 這個月先去：跟 LINE「本月首選」同一支 monthPicks，但不設上限（畫面分批展開），前 3 條＝LINE 的 3 條。guides 要是讀進來的順序（sort_order），
+ * 🌟 這個月先去：跟 LINE「本月首選」同一支 monthPicks，不設上限，畫面分批展開，順序跟 LINE 一樣。guides 要是讀進來的順序（sort_order），
  * 拿索引當 sort_order，多日旅行才找得到第一天。省錢月只算本月（預算是這個月的）
  */
 export function webMonthPicks(

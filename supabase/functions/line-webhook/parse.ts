@@ -45,8 +45,8 @@ export type Parsed =
   | { type: 'pick_help' }
   | { type: 'outing'; step: OutingStep }
   | { type: 'outing_menu' }
-  /** 🌟 本月首選（month-picks.ts）；month 是 1–12 */
-  | { type: 'month_picks'; month: number }
+  /** 🌟 本月首選（month-picks.ts）；month 是 1–12；page 是第幾批，第一批不帶 */
+  | { type: 'month_picks'; month: number; page?: number }
   | { type: 'events'; step: EventStep }
   | { type: 'wish_list' }
   | { type: 'light_up' }
@@ -496,21 +496,23 @@ export function parseWish(trimmed: string): Parsed | null {
 /** 不是指令也不是記帳格式就回 null，bot 不回應 */
 /**
  * 「這個月去哪」「本月首選」「每月首選」＝今天的月份；「3月去哪玩」「12月去哪」＝那個月（1–12）。
- * 整句相符才算；「這個月」三個字是記帳月報，在 COMMANDS 裡先被接走
+ * 後面可接「第2批」（卡片最後一張「再看」送的）。整句相符才算；「這個月」三個字是記帳月報，在 COMMANDS 裡先被接走
  */
-export function parseMonthPicks(text: string, today: string): number | null {
-  if (/^(?:這個月去哪(?:玩)?|本月首選|每月首選)$/.test(text)) return Number(today.slice(5, 7));
-  const m = /^(\d{1,2})月去哪(?:玩)?$/.exec(text);
+export function parseMonthPicks(text: string, today: string): { month: number; page?: number } | null {
+  if (/^(?:這個月去哪(?:玩)?|本月首選|每月首選)$/.test(text)) return { month: Number(today.slice(5, 7)) };
+  const m = /^(\d{1,2})月去哪(?:玩)?(?:\s*第\s*(\d{1,3})\s*批)?$/.exec(text);
   if (!m) return null;
   const month = Number(m[1]);
-  return month >= 1 && month <= 12 ? month : null;
+  if (month < 1 || month > 12) return null;
+  const page = Number(m[2] ?? 1);
+  return page > 1 ? { month, page } : { month };
 }
 
 export function parseText(text: string, today: string): Parsed | null {
   const trimmed = text.trim();
   if (Object.hasOwn(COMMANDS, trimmed)) return COMMANDS[trimmed];
   const monthPick = parseMonthPicks(trimmed, today);
-  if (monthPick) return { type: 'month_picks', month: monthPick };
+  if (monthPick) return { type: 'month_picks', ...monthPick };
   // 「連假 3天 預算20000」：要在記帳之前比，結尾的預算數字才不會被當成一筆帳
   const trip = parseTripRequest(trimmed, today);
   if (trip) return 'help' in trip ? { type: 'trip_help' } : { type: 'trip_plan', req: trip };

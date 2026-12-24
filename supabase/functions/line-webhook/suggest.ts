@@ -980,7 +980,7 @@ export async function monthPicksFor(db: SupabaseClient, month: number, now: Date
     saved,
     pair: pairContext(byPerson, ctxRows, date).pair,
   };
-  return monthPicks({ guides, occasions, month, today, ctx });
+  return monthPicks({ guides, occasions, month, today, ctx, max: Infinity });
 }
 
 /** 多日行程推薦：優先符合當季，涵蓋離島與遠距，同 trip_key 整趟回傳；附參考天氣但不消耗 Google Places 配額 */
