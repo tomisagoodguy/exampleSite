@@ -1931,6 +1931,50 @@ pre:hover .copy-button,
   margin-bottom: 30px;
 }
 
+/* 首頁輪播快捲到才初始化（home-slider-init.html）：初始化前先排成跟輪播一樣的一列，
+   避免整串卡片直排、初始化時版面跳動。每列張數對齊 slick 的 responsive 設定（以視窗寬度為準） */
+.real-estate-slider:not(.slick-initialized),
+.automation-slider:not(.slick-initialized),
+.lifestyle-slider:not(.slick-initialized),
+.category-slider:not(.slick-initialized) {
+  display: flex;
+  overflow: hidden;
+}
+
+.real-estate-slider:not(.slick-initialized) > *,
+.automation-slider:not(.slick-initialized) > *,
+.lifestyle-slider:not(.slick-initialized) > * {
+  flex: 0 0 33.333%;
+  max-width: 33.333%;
+}
+
+.category-slider:not(.slick-initialized) > * {
+  flex: 0 0 16.666%;
+  max-width: 16.666%;
+}
+
+@media (max-width: 1199.98px) {
+  .category-slider:not(.slick-initialized) > * { flex-basis: 20%; max-width: 20%; }
+}
+
+@media (max-width: 991.98px) {
+  .real-estate-slider:not(.slick-initialized) > *,
+  .automation-slider:not(.slick-initialized) > *,
+  .lifestyle-slider:not(.slick-initialized) > * { flex-basis: 50%; max-width: 50%; }
+  .category-slider:not(.slick-initialized) > * { flex-basis: 25%; max-width: 25%; }
+}
+
+@media (max-width: 767.98px) {
+  .real-estate-slider:not(.slick-initialized) > *,
+  .automation-slider:not(.slick-initialized) > *,
+  .lifestyle-slider:not(.slick-initialized) > * { flex-basis: 100%; max-width: 100%; }
+  .category-slider:not(.slick-initialized) > * { flex-basis: 33.333%; max-width: 33.333%; }
+}
+
+@media (max-width: 479.98px) {
+  .category-slider:not(.slick-initialized) > * { flex-basis: 50%; max-width: 50%; }
+}
+
 /* --- Equal Height Cards (Flexbox Magic) - SCOPED --- */
 .real-estate-slider .slick-track,
 .automation-slider .slick-track,

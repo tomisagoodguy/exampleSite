@@ -29,7 +29,7 @@
       ]
     };
 
-    $('.category-slider').slick({
+    const categorySettings = {
       dots: false,
       infinite: true,
       speed: 300,
@@ -68,10 +68,41 @@
           }
         }
       ]
-    });
+    };
 
-    $('.real-estate-slider').slick(postSliderSettings);
-    $('.automation-slider').slick(postSliderSettings);
-    $('.lifestyle-slider').slick(postSliderSettings);
+    // 四個輪播一起初始化會在載入時卡住主執行緒約 0.5 秒（Lighthouse TBT）：
+    // 改成快捲到才初始化，每個輪播各自一個 task；初始化前的排版由 custom.css 撐住
+    const targets = [
+      ['.category-slider', categorySettings],
+      ['.real-estate-slider', postSliderSettings],
+      ['.automation-slider', postSliderSettings],
+      ['.lifestyle-slider', postSliderSettings]
+    ];
+    const init = function (el, settings) {
+      if (!el.classList.contains('slick-initialized')) $(el).slick(settings);
+    };
+
+    if (!('IntersectionObserver' in window)) {
+      targets.forEach(function (t) {
+        document.querySelectorAll(t[0]).forEach(function (el) { init(el, t[1]); });
+      });
+      return;
+    }
+
+    const settingsOf = new Map();
+    const io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        io.unobserve(entry.target);
+        setTimeout(function () { init(entry.target, settingsOf.get(entry.target)); }, 0);
+      });
+    }, { rootMargin: '300px 0px' });
+
+    targets.forEach(function (t) {
+      document.querySelectorAll(t[0]).forEach(function (el) {
+        settingsOf.set(el, t[1]);
+        io.observe(el);
+      });
+    });
   });
 </script>
