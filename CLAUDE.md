@@ -151,6 +151,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |
 | `adventure-map-ui.md` | 改破關地圖分頁、版面，或用 Playwright 測 UI 前 | 分頁狀態與桌面／手機版面、成就分頁三段、願望清單收合、測 UI 的篩選列陷阱、不知道密碼也能測 UI |
 | `travel-skills.md` | 使用者要排旅行、查景點（多半不碰檔案，要主動讀） | 旅遊 skill 怎麼選、已移除的 skill、新旅行一條龍七步驟 |
+| `archify.md` | 要畫架構圖、流程圖（多半不碰檔案，要主動讀） | archify 什麼時候用、安裝、輸出位置、網路、不要做的事 |
 | `styles.md` | 改 CSS、layouts | 全站與破關地圖的日系繪本風、夜晚 token |
 | `content-writing.md` | 寫文章、Obsidian 筆記 | 潤稿、文章結構、圖片、表格、Obsidian |
 
@@ -250,18 +251,7 @@ src/
 
 ## 架構圖（archify skill）
 
-[archify](https://github.com/tt-a1i/archify) 是 Claude Code 的 skill，能把程式碼畫成可互動的單檔 HTML 架構圖（架構、流程、時序、資料流、ERD 等），也能做相依性與耦合分析。
-
-- **什麼時候用**：要看懂某塊功能的架構（例如破關地圖網頁和 LINE bot 共用的資料流）、改大功能前先畫現況、寫 PR 說明需要一張圖時，直接說「用 archify 畫…」。一般小修改不用。
-- **安裝（本機一次，只裝在這個專案）**：在 repo 根目錄執行下面這行，會裝到 `.claude/skills/archify/`。skill 本身約 26 MB，已列入 `.gitignore`，不進版控，換電腦要重裝。需要 Node 18 以上；這是 `npx`，不違反「禁止 npm install」。
-
-  ```bash
-  npx -y skills@latest add tt-a1i/archify --skill archify --agent claude-code --copy --yes
-  ```
-
-- **輸出位置**：產生的圖放在 `.archify/<類型>-<名稱>-<時間>/`，已列入 `.gitignore`。要放進文章或 PR 的圖再自己複製出來。
-- **網路**：archify 交付圖時會到 `archify.si` 抓一次更新清單（只是提醒有新版，不會上傳程式碼）。不想連網就設 `ARCHIFY_UPDATE_CHECK_DISABLED=1`。瀏覽器檢查用本機 Chrome。
-- **不要做**：不要把 explainer 模式寫進全域 `~/.claude/CLAUDE.md`，也不要讓它自動更新；要更新時重跑上面的安裝指令。
+**使用者說「用 archify 畫…」、要畫架構／流程圖或看耦合前，先 Read `.claude/rules/archify.md`**：什麼時候用、本機安裝指令、輸出位置、網路與不要做的事。
 
 ---
 
