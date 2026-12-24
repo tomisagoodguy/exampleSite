@@ -36,7 +36,7 @@ paths:
 
 ## 排程紀錄與健康檢查
 
-> change `upkeep-and-health`，SQL 在 `supabase/sql/dating_map_upkeep.sql`，邏輯 `line-webhook/upkeep.ts`。
+> 規格在 `openspec/specs/schedule-health/`，SQL 在 `supabase/sql/dating_map_upkeep.sql`，邏輯 `line-webhook/upkeep.ts`。
 
 - **執行紀錄** `dating_map_job_runs`（`job`、`ran_at`、`ok`、`detail`）：每支排程跑完寫一筆，失敗也要寫。webhook 用 `reportJobRun`；每週去哪玩由 `/push` 帶 `job` 代寫；個人卡月報、銀行對帳單在 prompt 結尾自己 INSERT。`detail` 會出現在 LINE 通知裡，不要寫金額、帳號、密碼
 - **要監看哪些** `dating_map_job_expectations`（`job`、`label`、`max_age_hours`、`enabled`、`since`）：目前名單直接查表。**新增排程時先確定它會寫紀錄，再加這張表**；順序反了就會誤報「沒跑」（2026-12-21 每週去哪玩就是這樣）
