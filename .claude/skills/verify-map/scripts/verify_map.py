@@ -189,6 +189,7 @@ class FakeApi:
     password_ok: bool = True
     offline: bool = False
     places_status: int = 200
+    categories: list[dict[str, Any]] = field(default_factory=list)
     proposals: list[dict[str, Any]] = field(default_factory=list)
 
     def handle(self, route: Route) -> None:
@@ -218,6 +219,8 @@ class FakeApi:
             self.reply(route, row)
         elif path.endswith("/dating_map_places") and self.places_status != 200:
             self.reply(route, {"message": "壞掉了"}, self.places_status)
+        elif path.endswith("/dating_map_categories"):
+            self.reply(route, self.categories)
         elif path.endswith("/dating_map_guides"):
             self.reply(route, self.guides if self.password_ok else [])
         else:
@@ -518,10 +521,102 @@ def propose_abuse(base: str) -> list[str]:
         return s.notes
 
 
+def html_everywhere(base: str) -> list[str]:
+    """每個文字欄位都塞 HTML：清單、卡片與各種視窗都只能當文字顯示。"""
+    bad = '"><img src=x onerror="window.__xss=1">'
+    fields = ("name", "note", "address", "mrt_station", "proposed_by", "description")
+    row = {
+        **fake_places()[30],
+        **{f: f"{bad}{f}" for f in fields},
+        "area": f"台北市{bad}",
+    }
+    statuses = ("idea", "proposed", "proposed", "confirmed", "confirmed", "done")
+    places = [
+        {
+            **row,
+            "id": i,
+            "status": status,
+            "category": "custom",
+            "visit_date": day(0) if status in ("confirmed", "done") else None,
+        }
+        for i, status in enumerate(statuses, 1)
+    ]
+    api = FakeApi(
+        places=places,
+        guides=[{**GUIDE, "title": f"{bad}懶人包", "summary": bad}],
+        categories=[{"key": "custom", "label": f"{bad}分類", "color": "#ff0000"}],
+    )
+    with session(base, "html_everywhere", api, mobile=False) as s:
+        page = s.page
+        s.open()
+
+        def check(where: str, selector: str) -> None:
+            """這個畫面真的打開了、看得到原文，而且沒有變成標籤。"""
+            expect(page.locator(selector).first).to_contain_text("<img src=x")
+            page.wait_for_timeout(200)
+            assert not page.locator("img[src=x]").count(), f"{where} 把文字當成 HTML"
+            assert not page.evaluate("window.__xss"), f"{where} 執行了欄位裡的程式"
+
+        page.evaluate("document.querySelectorAll('details').forEach(d=>d.open=true)")
+        check("願望清單", ".adv-row-name")
+        check("提案卡", ".adv-card--proposed .adv-card-name")
+        check("行程卡", ".adv-card--draggable .adv-card-name")
+        check("分類篩選", "#adv-filter-mount")
+
+        page.click("#adv-pk-btn")
+        check("PK", ".adv-pk-card")
+        page.click("#adv-pk-cancel")
+        page.click("#adv-swipe-btn")
+        check("滑卡", ".adv-swipe-card")
+        page.click("#adv-swipe-close")
+        page.click("#adv-next-trip-btn")
+        check("最近行程", ".adv-next-trip-name")
+        page.click("#adv-next-trip-close")
+        page.click("#adv-category-manage-btn")
+        check("分類管理", "#adv-cat-list")
+        page.click("#adv-cat-close")
+        page.click(".adv-card--proposed [data-action=toggle-actions]")
+        page.click(".adv-card--proposed [data-action=edit]")
+        page.wait_for_selector("#adv-pf-name")
+        assert page.input_value("#adv-pf-name") == places[1]["name"], (
+            "修改表單的店名跟原本不同"
+        )
+        check("修改表單", "#adv-pf-category")
+        page.click("#adv-pf-cancel")
+        page.click(".adv-row-delete")
+        check("刪除確認", ".adv-modal")
+        page.click("#adv-confirm-cancel")
+        page.click("#adv-deskbar [data-desk-target=guides]")
+        page.wait_for_timeout(500)
+        assert not page.locator("img[src=x]").count(), "懶人包把文字當成 HTML"
+        s.no_errors()
+        return ["走過清單、卡片、篩選、PK、滑卡、最近行程、分類、修改、刪除、懶人包"]
+
+
+def modal_backdrop(base: str) -> list[str]:
+    """點視窗外面等於取消：身分不能被清掉，之後還能照常操作。"""
+    with session(base, "modal_backdrop", FakeApi(), mobile=False) as s:
+        s.open()
+        for opener, inside in (
+            ("#adv-identity-badge", "[data-name]"),
+            ("#adv-fab", "#adv-pf-name"),
+        ):
+            s.page.click(opener)
+            s.page.wait_for_selector(f".adv-modal {inside}")
+            s.page.mouse.click(5, 5)
+            expect(s.page.locator(".adv-modal")).to_have_count(0)
+        expect(s.page.locator("#adv-identity-badge")).to_have_text("你是：阿康")
+        assert not s.api.proposals, "點視窗外面卻送出了提案"
+        s.no_errors()
+        return []
+
+
 SCENARIOS: list[Callable[[str], list[str]]] = [
     mobile_tabs,
     desktop_tabs,
     propose_abuse,
+    html_everywhere,
+    modal_backdrop,
     offline_snapshot,
     server_error,
     wrong_password,

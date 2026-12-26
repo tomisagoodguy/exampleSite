@@ -375,7 +375,7 @@ function openStampCard(key: string, light: CountyLight | undefined, today: strin
   root.querySelector('[data-light-act="unstamp"]')?.addEventListener('click', async () => {
     const others = evidence.filter((e) => e.via !== 'stamp').length;
     const sure = await openConfirmModal(
-      `撤銷「${esc(displayName(key))}」的手動章？${others ? '其他證據點亮的部分不受影響。' : '沒有其他證據，撤銷後會變回未點亮。'}`
+      `撤銷「${displayName(key)}」的手動章？${others ? '其他證據點亮的部分不受影響。' : '沒有其他證據，撤銷後會變回未點亮。'}`
     );
     if (!sure) return;
     if (await handlers.onUnstamp(key)) close();

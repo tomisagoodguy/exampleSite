@@ -58,7 +58,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     <button class="adv-chip ${e===n?`adv-chip--active`:``}"
             data-cat="${e}"
             ${i?`style="--cat-color:${i}"`:``}>
-      ${t}<span class="adv-chip__count">${r}</span>
+      ${G(t)}<span class="adv-chip__count">${r}</span>
     </button>
   `;i.innerHTML=[l(`all`,`全部`,t.length),...s.map(e=>{let t=f[e];return l(e,t?t.label:e,c.get(e)??0,t?.color)})].join(``),i.querySelectorAll(`.adv-chip`).forEach(e=>{e.addEventListener(`click`,()=>{r(e.dataset.cat||`all`)})}),On(i)}function On(e){e.dataset.wheelBound||(e.dataset.wheelBound=`1`,e.addEventListener(`wheel`,t=>{Math.abs(t.deltaY)<=Math.abs(t.deltaX)||e.scrollWidth<=e.clientWidth||(t.preventDefault(),e.scrollLeft+=t.deltaY)},{passive:!1}))}function kn(e,t,n){let r=document.getElementById(`adv-attr-mount`);if(!r)return;On(r);let i=t.rainOnly?e.filter(e=>e.is_indoor===!0):e,a=t.region===`all`?e:e.filter(e=>e.region===t.region),o=Object.entries(c).map(([e,t])=>({key:e,label:t,count:i.filter(t=>t.region===e).length})).filter(e=>e.count>0),s=(e,t,n,r)=>`<button class="adv-guide-season ${t?`is-active`:``}" ${e} aria-pressed="${t}">${n}<span class="adv-guide-season-count">${r}</span></button>`;r.innerHTML=[s(`data-rain`,t.rainOnly,`☔ 雨天可去`,a.filter(e=>e.is_indoor===!0).length),s(`data-region="all"`,t.region===`all`,`全部地區`,i.length),...o.map(e=>s(`data-region="${e.key}"`,t.region===e.key,e.label,e.count))].join(``),r.querySelectorAll(`[data-region]`).forEach(e=>{e.addEventListener(`click`,()=>n({...t,region:e.dataset.region}))}),r.querySelector(`[data-rain]`)?.addEventListener(`click`,()=>{n({...t,rainOnly:!t.rainOnly})})}function An(){return`
     <div class="adv-region-row adv-island-alert">⚠️ 風浪、颱風、東北季風（約 10～3 月）常讓船班航班停駛，出發前一天與當天都要確認，行程留一天彈性。</div>
@@ -82,11 +82,11 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     </button>`}).join(``)}</div>${v(e,`nope`).length?`<p class="adv-react-hint">👎 之後去哪玩、排行程、找吃的都不會推這個</p>`:``}`}var Rn=null;function zn(e){let t=(e,t)=>`<span class="adv-row-badge adv-row-badge--${e}">${G(t)}</span>`,n=xn(e).map(e=>t(e.fire?`fire`:`like`,`${e.fire?`🔥`:`❤️`} ${vn(e.name)}`)),r=[`pricey`,`nope`].flatMap(n=>v(e,n).map(e=>t(n,`${_[n].emoji} ${vn(e)}`))),i=e.is_indoor===!0?[t(`indoor`,`☔ 室內`)]:[],a=[...n,...r,...i];return a.length?`<span class="adv-row-badges">${a.join(``)}</span>`:``}function Bn(e,t=``){let n=f[e.category],r=!!e.note,i=zn(e),a=Rn===e.id;return`
     <div class="adv-row-wrap" data-place="${e.id}">
       <div class="adv-row" style="--cat-color:${n?.color||`#999`}">
-        <span class="adv-row-dot" title="${n?.label||e.category}"></span>
+        <span class="adv-row-dot" title="${G(n?.label||e.category)}"></span>
         <div class="adv-row-main" data-action="expand" data-id="${e.id}">
-          <span class="adv-row-name">${e.name}</span>
+          <span class="adv-row-name">${G(e.name)}</span>
           ${i}
-          ${V(e)?`<span class="adv-row-meta">${V(e)}</span>`:``}
+          ${V(e)?`<span class="adv-row-meta">${G(V(e))}</span>`:``}
           ${t?`<span class="adv-row-added">${t}</span>`:``}
         </div>
         ${In(e)?`<a class="adv-row-nav" href="https://www.google.com/maps?q=${B(e)}" target="_blank" rel="noopener" title="用 Google 地圖導航" aria-label="用 Google 地圖導航到 ${G(e.name)}">🗺️</a>`:``}
@@ -104,11 +104,11 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     <div class="adv-card adv-card--proposed" style="--cat-color:${t?.color||`#999`}" data-place="${e.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${e.id}" title="更多操作" aria-label="更多操作">⋯</button>
       <div class="adv-card-top-row">
-        <div class="adv-card-tag" style="--cat-color:${t?.color||`#999`}">${t?.label||e.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${t?.color||`#999`}">${G(t?.label||e.category)}</div>
         ${e.proposed_by?`<span class="adv-card-by">🙋 ${G(e.proposed_by)} 提案</span>`:``}
       </div>
-      <div class="adv-card-name">${e.name}</div>
-      ${V(e)?`<div class="adv-card-meta">${V(e)}</div>`:``}
+      <div class="adv-card-name">${G(e.name)}</div>
+      ${V(e)?`<div class="adv-card-meta">${G(V(e))}</div>`:``}
       ${Nn(e)}
       ${e.note?`<p class="adv-card-note">${Fn(e.note)}</p>`:``}
       ${Ln(e)}
@@ -135,10 +135,10 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       <button class="adv-card-more" data-action="toggle-actions" data-id="${e.id}" title="更多操作">⋯</button>
       <div class="adv-card-top-row">
         ${n>1?`<span class="adv-stop-badge" title="第 ${t} 站">${t}</span>`:``}
-        <div class="adv-card-tag" style="--cat-color:${r?.color||`#999`}">${r?.label||e.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${r?.color||`#999`}">${G(r?.label||e.category)}</div>
       </div>
-      <div class="adv-card-name">${e.name}${i?` 🏁`:``}</div>
-      ${V(e)?`<div class="adv-card-meta">${V(e)}</div>`:``}
+      <div class="adv-card-name">${G(e.name)}${i?` 🏁`:``}</div>
+      ${V(e)?`<div class="adv-card-meta">${G(V(e))}</div>`:``}
       ${Nn(e)}
       ${e.note?`<p class="adv-card-note">${Fn(e.note)}</p>`:``}
       ${rt([e.id])}
@@ -153,9 +153,9 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       </div>
     </div>
   `}function Wn(e,t,n){e.querySelectorAll(`[data-action]`).forEach(e=>{let r=parseInt(e.dataset.id||`0`),i=t.find(e=>e.id===r);if(!i)return;let a=e.dataset.action;e.addEventListener(`click`,()=>{if(a===`go`)n.onGo(i);else if(a===`confirm`)n.onConfirm(i);else if(a===`unpropose`)n.onUnpropose(i);else if(a===`done`)n.onMarkDone(i);else if(a===`reopen`)n.onReopen(i);else if(a===`like`)n.onToggleLike(i);else if(a===`reaction`)e.closest(`.adv-row-wrap`)&&(Rn=i.id),n.onReaction?.(i,e.dataset.reaction);else if(a===`edit`)n.onEdit(i);else if(a===`delete`)n.onDelete(i);else if(a===`reschedule`)n.onReschedule(i);else if(a===`share`)n.onShare(i);else if(a===`dismiss-stale`)n.onDismissStale(i);else if(a===`move-up`||a===`move-down`){let t=e.closest(`.adv-day-cards`);if(!t)return;let r=Array.from(t.querySelectorAll(`.adv-card--draggable`)).map(e=>parseInt(e.dataset.id||`0`)),o=r.indexOf(i.id),s=a===`move-up`?o-1:o+1;if(o<0||s<0||s>=r.length)return;[r[o],r[s]]=[r[s],r[o]],Hn=i.id,Pn(8),n.onReorder(t.dataset.day||`__unscheduled__`,r)}else if(a===`expand`){let t=e.closest(`.adv-row-wrap`)?.querySelector(`.adv-row-detail`);t&&(t.hidden=!t.hidden)}else if(a===`toggle-actions`){let e=document.getElementById(`adv-more-actions-${i.id}`);e&&e.classList.toggle(`adv-card-actions--open`),Hn===i.id&&!e?.classList.contains(`adv-card-actions--open`)&&(Hn=null)}})})}var Gn=[`日`,`一`,`二`,`三`,`四`,`五`,`六`];function Kn(e,t,n){return t<2?``:`<div class="adv-bulk-bar"><button type="button" class="adv-bulk-link" data-bulk-reset="${e}">${n}（${t}）</button></div>`}function qn(e){if(e===`__unscheduled__`)return`📌 未排日期`;let t=new Date(`${e}T00:00:00`);return isNaN(t.getTime())?`📅 ${e}`:`📅 ${e}（週${Gn[t.getDay()]}）`}function Jn(e,t){return Array.from(e.querySelectorAll(`.adv-card--draggable:not(.adv-card--dragging)`)).reduce((e,n)=>{let r=n.getBoundingClientRect(),i=t-r.top-r.height/2;return i<0&&i>e.offset?{offset:i,element:n}:e},{offset:-1/0,element:null}).element}function Yn(e,t){e.querySelectorAll(`.adv-card--draggable`).forEach(e=>{e.addEventListener(`dragstart`,t=>{e.classList.add(`adv-card--dragging`),t.dataTransfer?.setData(`text/plain`,e.dataset.id||``)}),e.addEventListener(`dragend`,()=>e.classList.remove(`adv-card--dragging`))}),e.querySelectorAll(`.adv-day-cards`).forEach(n=>{let r=n;r.addEventListener(`dragover`,t=>{t.preventDefault();let n=e.querySelector(`.adv-card--dragging`);if(!n)return;let i=Jn(r,t.clientY);i==null?r.appendChild(n):r.insertBefore(n,i)}),r.addEventListener(`drop`,e=>{e.preventDefault(),t(r.dataset.day||`__unscheduled__`,Array.from(r.querySelectorAll(`.adv-card--draggable`)).map(e=>parseInt(e.dataset.id||`0`)))})})}var H=`mrt`,U=!1,W=null,Xn={};function Zn(e){Xn=e}var Qn=new Set,$n=12,er=30;function tr(e,t){let n=new Map;t.forEach(e=>e.area&&n.set(e.area.slice(0,3),(n.get(e.area.slice(0,3))??0)+1));let r=new Map;for(let i of t){let t,a;e===`activity`?(t=i.category,a=f[i.category]?.label??i.category):i.area?e===`trip`&&(n.get(i.area.slice(0,3))??0)<=er?(t=i.area.slice(0,3),a=t):(t=i.area,a=i.area.length>3?`${i.area.slice(0,2)} ${i.area.slice(3)}`:i.area):(t=``,a=`還沒有區域`);let o=r.get(t)??{key:t,label:a,places:[]};o.places.push(i),r.set(t,o)}return Array.from(r.values()).sort((e,t)=>Number(e.key===``)-Number(t.key===``)||t.places.length-e.places.length||e.label.localeCompare(t.label,`zh-Hant`))}function nr(e,t,n){let r=tr(U?`district`:H,t),i=t.length<=$n,a=U?`map`:H;e.innerHTML=r.map(e=>{let t=`${a}:${e.key}`;return`
-        <details class="adv-idea-group" data-group="${t}" ${i||Qn.has(t)?`open`:``}>
+        <details class="adv-idea-group" data-group="${G(t)}" ${i||Qn.has(t)?`open`:``}>
           <summary class="adv-idea-group-head">
-            <span class="adv-idea-group-name">${e.label}</span>
+            <span class="adv-idea-group-name">${G(e.label)}</span>
             <span class="adv-idea-group-count">${e.places.length}</span>
           </summary>
           <div class="adv-idea-group-body"></div>
@@ -520,7 +520,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-tf-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-tf-submit">${t?`儲存修改`:`新增`}</button>
       </div>
-    `);i.querySelector(`#adv-tf-cancel`)?.addEventListener(`click`,()=>{a(),n(null)}),i.querySelector(`#adv-tf-submit`)?.addEventListener(`click`,()=>{let e=e=>i.querySelector(e).value.trim(),t=e(`#adv-tf-title`);if(!t){let e=i.querySelector(`#adv-tf-error`);e.style.display=`block`,e.textContent=`名稱不能空白`;return}a(),n({title:t,date_text:e(`#adv-tf-date`),emoji:e(`#adv-tf-emoji`),summary:e(`#adv-tf-summary`),tags:e(`#adv-tf-tags`).split(/[\s,，、#]+/).filter(Boolean),area_prefix:e(`#adv-tf-area`).replace(/臺/g,`台`)})})})}function ta(e){let t=e.filter(e=>e.status===`confirmed`),{root:n,close:r}=Q(`<div id="adv-next-trip-body"></div>`),i=n.querySelector(`#adv-next-trip-body`);if(!t.length){i.innerHTML=`
+    `);i.querySelector(`#adv-tf-cancel`)?.addEventListener(`click`,()=>{a(),n(null)}),i.addEventListener(`click`,e=>e.target===i&&n(null)),i.querySelector(`#adv-tf-submit`)?.addEventListener(`click`,()=>{let e=e=>i.querySelector(e).value.trim(),t=e(`#adv-tf-title`);if(!t){let e=i.querySelector(`#adv-tf-error`);e.style.display=`block`,e.textContent=`名稱不能空白`;return}a(),n({title:t,date_text:e(`#adv-tf-date`),emoji:e(`#adv-tf-emoji`),summary:e(`#adv-tf-summary`),tags:e(`#adv-tf-tags`).split(/[\s,，、#]+/).filter(Boolean),area_prefix:e(`#adv-tf-area`).replace(/臺/g,`台`)})})})}function ta(e){let t=e.filter(e=>e.status===`confirmed`),{root:n,close:r}=Q(`<div id="adv-next-trip-body"></div>`),i=n.querySelector(`#adv-next-trip-body`);if(!t.length){i.innerHTML=`
       <h3>📅 最近行程</h3>
       <p style="font-size:0.9rem;color:var(--adv-muted);margin:0 0 4px;">還沒有定案的行程，去「提案中」按 ✅ 定案吧！</p>
       <div class="adv-modal-actions">
@@ -529,17 +529,17 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     `,i.querySelector(`#adv-next-trip-close`)?.addEventListener(`click`,r);return}let[a,...o]=[...t].sort((e,t)=>(e.visit_date||`9999-99-99`).localeCompare(t.visit_date||`9999-99-99`)),s=f[a.category];i.innerHTML=`
     <h3>📅 最近行程</h3>
     <div class="adv-next-trip-hero">
-      <div class="adv-card-tag" style="--cat-color:${s?.color||`#999`}">${s?.label||a.category}</div>
-      <div class="adv-next-trip-name">${a.name}</div>
+      <div class="adv-card-tag" style="--cat-color:${s?.color||`#999`}">${G(s?.label||a.category)}</div>
+      <div class="adv-next-trip-name">${G(a.name)}</div>
       <div class="adv-next-trip-date">${a.visit_date?qn(a.visit_date):`📌 還沒排日期`}</div>
-      ${V(a)?`<div class="adv-card-meta">${V(a)}</div>`:``}
+      ${V(a)?`<div class="adv-card-meta">${G(V(a))}</div>`:``}
       ${a.note?`<p class="adv-card-note">${Fn(a.note)}</p>`:``}
       <a class="adv-card-btn adv-card-btn--primary" href="https://www.google.com/maps?q=${B(a)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;">🗺️ 導航</a>
     </div>
     ${o.length?`
       <p style="font-size:0.8rem;color:var(--adv-muted);margin:14px 0 6px;">之後還有 ${o.length} 個定案行程</p>
       <div class="adv-next-trip-list">
-        ${o.map(e=>`<div class="adv-next-trip-row">${e.visit_date?qn(e.visit_date):`📌 未排日期`} · ${e.name}</div>`).join(``)}
+        ${o.map(e=>`<div class="adv-next-trip-row">${e.visit_date?qn(e.visit_date):`📌 未排日期`} · ${G(e.name)}</div>`).join(``)}
       </div>
     `:``}
     <div class="adv-modal-actions">
@@ -551,9 +551,9 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       <div class="adv-modal-actions">${D.map(e=>`
       <button class="adv-modal-btn adv-modal-btn--primary" data-name="${e}" style="flex:1;">${e}</button>
     `).join(``)}</div>
-    `);t.querySelectorAll(`[data-name]`).forEach(t=>{t.addEventListener(`click`,()=>{let r=t.dataset.name;n(),e(r)})})})}function ra(e){return new Promise(t=>{let{root:n,close:r}=Q(`
+    `);t.querySelectorAll(`[data-name]`).forEach(t=>{t.addEventListener(`click`,()=>{let r=t.dataset.name;n(),e(r)})}),t.addEventListener(`click`,n=>n.target===t&&e(null))})}function ra(e){return new Promise(t=>{let{root:n,close:r}=Q(`
       <h3>確定嗎？</h3>
-      <p style="font-size:0.9rem;color:var(--adv-ink);margin:0 0 4px;">${e}</p>
+      <p style="font-size:0.9rem;color:var(--adv-ink);margin:0 0 4px;">${G(e)}</p>
       <div class="adv-modal-actions">
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-confirm-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-confirm-ok" style="background:var(--adv-danger);color:#fff;">確定刪除</button>
@@ -573,7 +573,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
   `),s=i.querySelector(`#adv-cat-error`),c=e=>{s.style.display=`block`,s.textContent=e},l=()=>{s.style.display=`none`};function u(){let a=i.querySelector(`#adv-cat-list`);a.innerHTML=Object.entries(e).map(([e,n])=>`
       <div class="adv-cat-row">
         <input type="color" class="adv-cat-color" data-key="${e}" value="${n.color}" />
-        <span class="adv-cat-label">${n.label}</span>
+        <span class="adv-cat-label">${G(n.label)}</span>
         ${t.has(e)?``:`<button class="adv-cat-del" data-key="${e}">刪除</button>`}
       </div>
     `).join(``),a.querySelectorAll(`.adv-cat-color`).forEach(t=>{t.addEventListener(`change`,async()=>{let i=t.dataset.key,a=t.value;if(l(),!await n.updateColor(i,a)){c(`更新失敗，請確認密碼`);return}e[i].color=a,e[i].fade=o(a),r()})}),a.querySelectorAll(`.adv-cat-del`).forEach(t=>{t.addEventListener(`click`,async()=>{let i=t.dataset.key;if(!await ra(`要刪除「${e[i]?.label}」這個分類嗎？`))return;l();let a=await n.remove(i);if(a){c(a);return}delete e[i],u(),r()})})}u(),i.querySelector(`#adv-cat-close`)?.addEventListener(`click`,()=>a()),i.querySelector(`#adv-cat-add`)?.addEventListener(`click`,async()=>{let t=i.querySelector(`#adv-cat-new-label`),a=i.querySelector(`#adv-cat-new-color`),s=t.value.trim(),d=a.value;if(l(),!s){c(`請輸入分類名稱`);return}if(e[s]){c(`這個分類已經存在`);return}if(!await n.add(s,d)){c(`新增失敗，請確認密碼`);return}e[s]={color:d,fade:o(d),label:s,placeholder:`/images/placeholders/quest.webp`},t.value=``,u(),r()})}function aa(e){return new Promise(t=>{let{root:n,close:r}=Q(`
@@ -586,7 +586,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-pw-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-pw-submit">確認</button>
       </div>
-    `),i=n.querySelector(`#adv-pw-input`);i?.focus(),n.querySelector(`#adv-pw-cancel`)?.addEventListener(`click`,()=>{r(),t(null)}),n.querySelector(`#adv-pw-submit`)?.addEventListener(`click`,()=>{let e=i?.value||``;r(),t(e||null)}),i?.addEventListener(`keydown`,e=>{e.key===`Enter`&&n.querySelector(`#adv-pw-submit`)?.click()})})}function oa(e,t=`create`){return new Promise(n=>{let r=Object.entries(f).map(([t,n])=>`<option value="${t}" ${e.category===t?`selected`:``}>${n.label}</option>`).join(``),i=[e.region?``:`<option value="" selected>未設定</option>`,...Object.entries(c).map(([t,n])=>`<option value="${t}" ${e.region===t?`selected`:``}>${n}</option>`)].join(``),a=t===`edit`?`
+    `),i=n.querySelector(`#adv-pw-input`);i?.focus(),n.querySelector(`#adv-pw-cancel`)?.addEventListener(`click`,()=>{r(),t(null)}),n.addEventListener(`click`,e=>e.target===n&&t(null)),n.querySelector(`#adv-pw-submit`)?.addEventListener(`click`,()=>{let e=i?.value||``;r(),t(e||null)}),i?.addEventListener(`keydown`,e=>{e.key===`Enter`&&n.querySelector(`#adv-pw-submit`)?.click()})})}function oa(e,t=`create`){return new Promise(n=>{let r=Object.entries(f).map(([t,n])=>`<option value="${t}" ${e.category===t?`selected`:``}>${G(n.label)}</option>`).join(``),i=[e.region?``:`<option value="" selected>未設定</option>`,...Object.entries(c).map(([t,n])=>`<option value="${t}" ${e.region===t?`selected`:``}>${n}</option>`)].join(``),a=t===`edit`?`
       <label>地區</label>
       <select id="adv-pf-region">${i}</select>
       <label style="display:flex;align-items:center;gap:8px;">
@@ -595,21 +595,21 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
       </label>`:``,{root:o,close:s}=Q(`
       <h3>${t===`edit`?`修改地點`:`新增約會提案`}</h3>
       <label>地點名稱</label>
-      <input type="text" id="adv-pf-name" value="${e.name||``}" />
+      <input type="text" id="adv-pf-name" value="${G(e.name)}" />
       <label>分類</label>
       <select id="adv-pf-category">${r}</select>${a}
       <label>地址 / 捷運站</label>
-      <input type="text" id="adv-pf-address" value="${e.address||``}" placeholder="方便導航跟約時間" />
+      <input type="text" id="adv-pf-address" value="${G(e.address)}" placeholder="方便導航跟約時間" />
       <label>備註（為什麼想去 / 想約什麼時候）</label>
-      <textarea id="adv-pf-note">${e.note||``}</textarea>
+      <textarea id="adv-pf-note">${G(e.note)}</textarea>
       <label>提案人</label>
-      <input type="text" id="adv-pf-who" placeholder="你的名字" value="${e.proposedBy||``}" />
+      <input type="text" id="adv-pf-who" placeholder="你的名字" value="${G(e.proposedBy)}" />
       <div class="adv-modal-error" id="adv-pf-error" style="display:none;"></div>
       <div class="adv-modal-actions">
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-pf-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-pf-submit">${t===`edit`?`儲存修改`:`送出提案`}</button>
       </div>
-    `);o.querySelector(`#adv-pf-cancel`)?.addEventListener(`click`,()=>{s(),n(null)}),o.querySelector(`#adv-pf-submit`)?.addEventListener(`click`,()=>{let e=o.querySelector(`#adv-pf-name`)?.value.trim(),t=o.querySelector(`#adv-pf-category`)?.value,r=o.querySelector(`#adv-pf-address`)?.value.trim(),i=o.querySelector(`#adv-pf-note`)?.value.trim(),a=o.querySelector(`#adv-pf-who`)?.value.trim(),c=o.querySelector(`#adv-pf-error`);if(!e){c.style.display=`block`,c.textContent=`地點名稱不能空白`;return}let l=o.querySelector(`#adv-pf-region`),u=o.querySelector(`#adv-pf-indoor`);s(),n({name:e,category:t,address:r,note:i,proposedBy:a,region:l?.value||void 0,isIndoor:u?u.checked:void 0})})})}function sa(e=`標記已去過`,t){return new Promise(n=>{let r=t&&/^\d{4}-\d{2}-\d{2}$/.test(t)?t:new Date().toISOString().slice(0,10),{root:i,close:a}=Q(`
+    `);o.querySelector(`#adv-pf-cancel`)?.addEventListener(`click`,()=>{s(),n(null)}),o.addEventListener(`click`,e=>e.target===o&&n(null)),o.querySelector(`#adv-pf-submit`)?.addEventListener(`click`,()=>{let e=o.querySelector(`#adv-pf-name`)?.value.trim(),t=o.querySelector(`#adv-pf-category`)?.value,r=o.querySelector(`#adv-pf-address`)?.value.trim(),i=o.querySelector(`#adv-pf-note`)?.value.trim(),a=o.querySelector(`#adv-pf-who`)?.value.trim(),c=o.querySelector(`#adv-pf-error`);if(!e){c.style.display=`block`,c.textContent=`地點名稱不能空白`;return}let l=o.querySelector(`#adv-pf-region`),u=o.querySelector(`#adv-pf-indoor`);s(),n({name:e,category:t,address:r,note:i,proposedBy:a,region:l?.value||void 0,isIndoor:u?u.checked:void 0})})})}function sa(e=`標記已去過`,t){return new Promise(n=>{let r=t&&/^\d{4}-\d{2}-\d{2}$/.test(t)?t:new Date().toISOString().slice(0,10),{root:i,close:a}=Q(`
       <h3>${G(e)}</h3>
       <label>去的日期</label>
       <input type="date" id="adv-done-date" value="${r}" />
@@ -619,7 +619,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-done-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-done-submit">儲存</button>
       </div>
-    `);i.querySelector(`#adv-done-cancel`)?.addEventListener(`click`,()=>{a(),n(null)}),i.querySelector(`#adv-done-submit`)?.addEventListener(`click`,()=>{let e=i.querySelector(`#adv-done-date`)?.value,t=i.querySelector(`#adv-done-note`)?.value.trim();a(),n({visitDate:e,note:t})})})}function ca(e,t,n){return new Promise(r=>{let{root:i,close:a}=Q(`
+    `);i.querySelector(`#adv-done-cancel`)?.addEventListener(`click`,()=>{a(),n(null)}),i.addEventListener(`click`,e=>e.target===i&&n(null)),i.querySelector(`#adv-done-submit`)?.addEventListener(`click`,()=>{let e=i.querySelector(`#adv-done-date`)?.value,t=i.querySelector(`#adv-done-note`)?.value.trim();a(),n({visitDate:e,note:t})})})}function ca(e,t,n){return new Promise(r=>{let{root:i,close:a}=Q(`
       <h3>📝 ${G(t)}的心得</h3>
       <p class="adv-modal-hint">${G(e)}</p>
       <textarea id="adv-ach-note" placeholder="這次最喜歡的是…">${G(n)}</textarea>
@@ -627,7 +627,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-ach-note-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-ach-note-submit">儲存</button>
       </div>
-    `);i.querySelector(`#adv-ach-note-cancel`)?.addEventListener(`click`,()=>{a(),r(null)}),i.querySelector(`#adv-ach-note-submit`)?.addEventListener(`click`,()=>{let e=i.querySelector(`#adv-ach-note`)?.value.trim()??``;a(),r(e)})})}function la(e,t,n=`nature`){return new Promise(r=>{let i=new Map(e.map(e=>[e.id,e])),a=(t?.place_ids||[]).filter(e=>i.has(e)),o=t?.category||n,s=t?.difficulty||2,c=Object.entries(d),l=Object.entries(p).map(([e,t])=>`<optgroup label="${t.emoji} ${t.label}">${c.filter(([,t])=>t.book===e).map(([e,t])=>`<option value="${e}" ${o===e?`selected`:``}>${t.emoji} ${t.label}</option>`).join(``)}</optgroup>`).join(``),u=[1,2,3,4,5].map(e=>`<option value="${e}" ${s===e?`selected`:``}>${`★`.repeat(e)}${`☆`.repeat(5-e)}</option>`).join(``),{root:f,close:m}=Q(`
+    `);i.querySelector(`#adv-ach-note-cancel`)?.addEventListener(`click`,()=>{a(),r(null)}),i.addEventListener(`click`,e=>e.target===i&&r(null)),i.querySelector(`#adv-ach-note-submit`)?.addEventListener(`click`,()=>{let e=i.querySelector(`#adv-ach-note`)?.value.trim()??``;a(),r(e)})})}function la(e,t,n=`nature`){return new Promise(r=>{let i=new Map(e.map(e=>[e.id,e])),a=(t?.place_ids||[]).filter(e=>i.has(e)),o=t?.category||n,s=t?.difficulty||2,c=Object.entries(d),l=Object.entries(p).map(([e,t])=>`<optgroup label="${t.emoji} ${t.label}">${c.filter(([,t])=>t.book===e).map(([e,t])=>`<option value="${e}" ${o===e?`selected`:``}>${t.emoji} ${t.label}</option>`).join(``)}</optgroup>`).join(``),u=[1,2,3,4,5].map(e=>`<option value="${e}" ${s===e?`selected`:``}>${`★`.repeat(e)}${`☆`.repeat(5-e)}</option>`).join(``),{root:f,close:m}=Q(`
       <h3>${t?`修改成就`:`新增成就`}</h3>
       <label>成就名稱</label>
       <input type="text" id="adv-af-title" value="${G(t?.title)}" placeholder="例如：在合歡山看銀河" />
@@ -650,7 +650,7 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-af-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-af-submit">${t?`儲存修改`:`新增`}</button>
       </div>
-    `),h=f.querySelector(`#adv-af-picked`),g=f.querySelector(`#adv-af-results`),_=f.querySelector(`#adv-af-search`),v=()=>{h.innerHTML=a.map(e=>`<button type="button" class="adv-ach-place" data-unpick="${e}">${G(i.get(e)?.name)} ✕</button>`).join(``)},y=()=>{let t=_.value.trim().toLowerCase();g.innerHTML=(t?e.filter(e=>!a.includes(e.id)&&e.name.toLowerCase().includes(t)).slice(0,8):[]).map(e=>`<button type="button" class="adv-ach-place" data-pick="${e.id}">＋ ${G(e.name)}${e.area?` <small>${G(e.area)}</small>`:``}</button>`).join(``)};h.addEventListener(`click`,e=>{let t=Number(e.target.closest(`[data-unpick]`)?.dataset.unpick);t&&(a.splice(a.indexOf(t),1),v(),y())}),g.addEventListener(`click`,e=>{let t=Number(e.target.closest(`[data-pick]`)?.dataset.pick);t&&(a.push(t),_.value=``,v(),y(),_.focus())}),_.addEventListener(`input`,y),v(),f.querySelector(`#adv-af-cancel`)?.addEventListener(`click`,()=>{m(),r(null)}),f.querySelector(`#adv-af-submit`)?.addEventListener(`click`,()=>{let e=e=>f.querySelector(e).value.trim(),t=e(`#adv-af-title`);if(!t){let e=f.querySelector(`#adv-af-error`);e.style.display=`block`,e.textContent=`成就名稱不能空白`;return}m(),r({title:t,category:e(`#adv-af-category`),emoji:e(`#adv-af-emoji`),difficulty:Number(e(`#adv-af-difficulty`)),when_text:e(`#adv-af-when`),description:e(`#adv-af-desc`),place_ids:a})})})}function ua(e,t,n){return new Promise(r=>{let i=new Map(e.map(e=>[e.id,e])),a=()=>({place_id:null,label:``,time_text:null,transit:null,tip:null,must_try:null,cost:null}),o=n?.stops.length?n.stops.map(({id:e,seq:t,...n})=>({...n})):[a(),a()],s=new Set(n?.seasons||[]),c=new Set(n?.scenes||[]),l=new Set(n?.occasions||[]),u=n?.duration||null,d=Array.from(new Set(t.map(e=>e.region).filter(e=>!!e))),f=(e,t,n)=>Object.entries(t).map(([t,r])=>`<button type="button" class="adv-guide-season ${n(t)?`is-active`:``}" data-gf-group="${e}" data-gf-value="${t}" aria-pressed="${n(t)}">${r}</button>`).join(``),{root:p,close:m}=Q(`
+    `),h=f.querySelector(`#adv-af-picked`),g=f.querySelector(`#adv-af-results`),_=f.querySelector(`#adv-af-search`),v=()=>{h.innerHTML=a.map(e=>`<button type="button" class="adv-ach-place" data-unpick="${e}">${G(i.get(e)?.name)} ✕</button>`).join(``)},y=()=>{let t=_.value.trim().toLowerCase();g.innerHTML=(t?e.filter(e=>!a.includes(e.id)&&e.name.toLowerCase().includes(t)).slice(0,8):[]).map(e=>`<button type="button" class="adv-ach-place" data-pick="${e.id}">＋ ${G(e.name)}${e.area?` <small>${G(e.area)}</small>`:``}</button>`).join(``)};h.addEventListener(`click`,e=>{let t=Number(e.target.closest(`[data-unpick]`)?.dataset.unpick);t&&(a.splice(a.indexOf(t),1),v(),y())}),g.addEventListener(`click`,e=>{let t=Number(e.target.closest(`[data-pick]`)?.dataset.pick);t&&(a.push(t),_.value=``,v(),y(),_.focus())}),_.addEventListener(`input`,y),v(),f.querySelector(`#adv-af-cancel`)?.addEventListener(`click`,()=>{m(),r(null)}),f.addEventListener(`click`,e=>e.target===f&&r(null)),f.querySelector(`#adv-af-submit`)?.addEventListener(`click`,()=>{let e=e=>f.querySelector(e).value.trim(),t=e(`#adv-af-title`);if(!t){let e=f.querySelector(`#adv-af-error`);e.style.display=`block`,e.textContent=`成就名稱不能空白`;return}m(),r({title:t,category:e(`#adv-af-category`),emoji:e(`#adv-af-emoji`),difficulty:Number(e(`#adv-af-difficulty`)),when_text:e(`#adv-af-when`),description:e(`#adv-af-desc`),place_ids:a})})})}function ua(e,t,n){return new Promise(r=>{let i=new Map(e.map(e=>[e.id,e])),a=()=>({place_id:null,label:``,time_text:null,transit:null,tip:null,must_try:null,cost:null}),o=n?.stops.length?n.stops.map(({id:e,seq:t,...n})=>({...n})):[a(),a()],s=new Set(n?.seasons||[]),c=new Set(n?.scenes||[]),l=new Set(n?.occasions||[]),u=n?.duration||null,d=Array.from(new Set(t.map(e=>e.region).filter(e=>!!e))),f=(e,t,n)=>Object.entries(t).map(([t,r])=>`<button type="button" class="adv-guide-season ${n(t)?`is-active`:``}" data-gf-group="${e}" data-gf-value="${t}" aria-pressed="${n(t)}">${r}</button>`).join(``),{root:p,close:m}=Q(`
       <h3>${n?`修改懶人包`:`提案懶人包`}</h3>
       <label>標題</label>
       <input type="text" id="adv-gf-title" value="${G(n?.title)}" placeholder="例如：淡水夕陽散步一日" />
@@ -699,8 +699,8 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
               <input type="text" data-field="cost" value="${G(e.cost)}" placeholder="大約花費，例如 門票 200 元" />
               <input type="text" data-field="tip" value="${G(e.tip)}" placeholder="小提醒" />
             </details>
-          </div>`}).join(``)};h.addEventListener(`input`,t=>{let n=t.target;if(!n.classList.contains(`adv-gf-search`))return;let r=n.value.trim().toLowerCase(),i=r?e.filter(e=>e.name.toLowerCase().includes(r)).slice(0,8):[];n.nextElementSibling.innerHTML=i.map(e=>`<button type="button" class="adv-ach-place" data-pick="${e.id}">＋ ${G(e.name)}${e.area?` <small>${G(e.area)}</small>`:``}</button>`).join(``)}),h.addEventListener(`click`,e=>{let t=e.target,n=t.closest(`[data-stop]`);if(!n)return;let r=Number(n.dataset.stop),s=t.closest(`[data-pick]`),c=t.closest(`[data-stop-act]`)?.dataset.stopAct;if(!(!s&&!c)){if(_(),s){let e=i.get(Number(s.dataset.pick));o[r].place_id=e?.id??null,!o[r].label&&e&&(o[r].label=e.name)}else if(c===`unlink`)o[r].place_id=null;else if(c===`remove`)o.splice(r,1),o.length||o.push(a());else if(c===`up`||c===`down`){let e=c===`up`?r-1:r+1;[o[r],o[e]]=[o[e],o[r]]}v()}}),p.querySelector(`#adv-gf-add`)?.addEventListener(`click`,()=>{_(),o.push(a()),v(),h.querySelector(`[data-stop]:last-child [data-field="label"]`)?.focus()}),p.querySelectorAll(`[data-gf-group]`).forEach(e=>{e.addEventListener(`click`,()=>{let t=e.dataset.gfValue,n=e.dataset.gfGroup;if(n===`duration`){u=t,p.querySelectorAll(`[data-gf-group="duration"]`).forEach(t=>{t.classList.toggle(`is-active`,t===e),t.setAttribute(`aria-pressed`,`${t===e}`)});return}let r=n===`scene`?c:n===`occasion`?l:s;r.has(t)?r.delete(t):r.add(t),e.classList.toggle(`is-active`,r.has(t)),e.setAttribute(`aria-pressed`,`${r.has(t)}`)})}),v(),p.querySelector(`#adv-gf-cancel`)?.addEventListener(`click`,()=>{m(),r(null)}),p.querySelector(`#adv-gf-submit`)?.addEventListener(`click`,()=>{_();let e=e=>p.querySelector(e).value.trim(),t=p.querySelector(`#adv-gf-error`),n=e=>{t.style.display=`block`,t.textContent=e},a=o.map(e=>({...e,label:e.label||(e.place_id==null?``:i.get(e.place_id)?.name||``)})).filter(e=>e.label||e.time_text||e.transit||e.must_try||e.cost||e.tip),d=e(`#adv-gf-title`);if(!d)return n(`標題不能空白`);if(!u)return n(`請選天數（半日／一日／多日），不然篩選時找不到`);if(!a.length)return n(`至少要有一站`);if(a.some(e=>!e.label))return n(`每一站都要寫做什麼或去哪`);m(),r({title:d,summary:e(`#adv-gf-summary`),region:e(`#adv-gf-region`),source:e(`#adv-gf-source`),source_url:e(`#adv-gf-source-url`),seasons:[...s],scenes:[...c],duration:u,stops:a,occasions:[...l]})})})}function da(e,t){return new Promise(n=>{let{root:r,close:i}=Q(`
-      <h3>${e}</h3>
+          </div>`}).join(``)};h.addEventListener(`input`,t=>{let n=t.target;if(!n.classList.contains(`adv-gf-search`))return;let r=n.value.trim().toLowerCase(),i=r?e.filter(e=>e.name.toLowerCase().includes(r)).slice(0,8):[];n.nextElementSibling.innerHTML=i.map(e=>`<button type="button" class="adv-ach-place" data-pick="${e.id}">＋ ${G(e.name)}${e.area?` <small>${G(e.area)}</small>`:``}</button>`).join(``)}),h.addEventListener(`click`,e=>{let t=e.target,n=t.closest(`[data-stop]`);if(!n)return;let r=Number(n.dataset.stop),s=t.closest(`[data-pick]`),c=t.closest(`[data-stop-act]`)?.dataset.stopAct;if(!(!s&&!c)){if(_(),s){let e=i.get(Number(s.dataset.pick));o[r].place_id=e?.id??null,!o[r].label&&e&&(o[r].label=e.name)}else if(c===`unlink`)o[r].place_id=null;else if(c===`remove`)o.splice(r,1),o.length||o.push(a());else if(c===`up`||c===`down`){let e=c===`up`?r-1:r+1;[o[r],o[e]]=[o[e],o[r]]}v()}}),p.querySelector(`#adv-gf-add`)?.addEventListener(`click`,()=>{_(),o.push(a()),v(),h.querySelector(`[data-stop]:last-child [data-field="label"]`)?.focus()}),p.querySelectorAll(`[data-gf-group]`).forEach(e=>{e.addEventListener(`click`,()=>{let t=e.dataset.gfValue,n=e.dataset.gfGroup;if(n===`duration`){u=t,p.querySelectorAll(`[data-gf-group="duration"]`).forEach(t=>{t.classList.toggle(`is-active`,t===e),t.setAttribute(`aria-pressed`,`${t===e}`)});return}let r=n===`scene`?c:n===`occasion`?l:s;r.has(t)?r.delete(t):r.add(t),e.classList.toggle(`is-active`,r.has(t)),e.setAttribute(`aria-pressed`,`${r.has(t)}`)})}),v(),p.querySelector(`#adv-gf-cancel`)?.addEventListener(`click`,()=>{m(),r(null)}),p.addEventListener(`click`,e=>e.target===p&&r(null)),p.querySelector(`#adv-gf-submit`)?.addEventListener(`click`,()=>{_();let e=e=>p.querySelector(e).value.trim(),t=p.querySelector(`#adv-gf-error`),n=e=>{t.style.display=`block`,t.textContent=e},a=o.map(e=>({...e,label:e.label||(e.place_id==null?``:i.get(e.place_id)?.name||``)})).filter(e=>e.label||e.time_text||e.transit||e.must_try||e.cost||e.tip),d=e(`#adv-gf-title`);if(!d)return n(`標題不能空白`);if(!u)return n(`請選天數（半日／一日／多日），不然篩選時找不到`);if(!a.length)return n(`至少要有一站`);if(a.some(e=>!e.label))return n(`每一站都要寫做什麼或去哪`);m(),r({title:d,summary:e(`#adv-gf-summary`),region:e(`#adv-gf-region`),source:e(`#adv-gf-source`),source_url:e(`#adv-gf-source-url`),seasons:[...s],scenes:[...c],duration:u,stops:a,occasions:[...l]})})})}function da(e,t){return new Promise(n=>{let{root:r,close:i}=Q(`
+      <h3>${G(e)}</h3>
       <p style="font-size:0.85rem;color:var(--adv-muted);margin:0 0 4px;">選哪一天去，之後可以在行程卡片上再拖曳排順序</p>
       <label>日期</label>
       <input type="date" id="adv-sch-date" value="${t||``}" />
@@ -709,14 +709,14 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-sch-skip">先不排日期</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-sch-submit">儲存</button>
       </div>
-    `);r.querySelector(`#adv-sch-cancel`)?.addEventListener(`click`,()=>{i(),n(null)}),r.querySelector(`#adv-sch-skip`)?.addEventListener(`click`,()=>{i(),n(``)}),r.querySelector(`#adv-sch-submit`)?.addEventListener(`click`,()=>{let e=r.querySelector(`#adv-sch-date`)?.value||``;i(),n(e)})})}function fa(e){let t=[...e];for(let e=t.length-1;e>0;e--){let n=Math.floor(Math.random()*(e+1));[t[e],t[n]]=[t[n],t[e]]}return t}function pa(e,t){let n=f[e.category];return`
+    `);r.querySelector(`#adv-sch-cancel`)?.addEventListener(`click`,()=>{i(),n(null)}),r.addEventListener(`click`,e=>e.target===r&&n(null)),r.querySelector(`#adv-sch-skip`)?.addEventListener(`click`,()=>{i(),n(``)}),r.querySelector(`#adv-sch-submit`)?.addEventListener(`click`,()=>{let e=r.querySelector(`#adv-sch-date`)?.value||``;i(),n(e)})})}function fa(e){let t=[...e];for(let e=t.length-1;e>0;e--){let n=Math.floor(Math.random()*(e+1));[t[e],t[n]]=[t[n],t[e]]}return t}function pa(e,t){let n=f[e.category];return`
     <button class="adv-pk-card" style="--cat-color:${n?.color||`#999`}" data-idx="${t}">
-      <div class="adv-card-tag" style="--cat-color:${n?.color||`#999`}">${n?.label||e.category}</div>
-      <div class="adv-pk-card-name">${e.name}</div>
-      ${V(e)?`<div class="adv-card-meta">${V(e)}</div>`:``}
-      ${e.note?`<p class="adv-card-note">${e.note}</p>`:``}
+      <div class="adv-card-tag" style="--cat-color:${n?.color||`#999`}">${G(n?.label||e.category)}</div>
+      <div class="adv-pk-card-name">${G(e.name)}</div>
+      ${V(e)?`<div class="adv-card-meta">${G(V(e))}</div>`:``}
+      ${e.note?`<p class="adv-card-note">${G(e.note)}</p>`:``}
     </button>
-  `}function ma(e){return new Promise(t=>{let n=fa(e),r=1,i=!1,{root:a,close:o}=Q(`<div id="adv-pk-body"></div>`);function s(e,n,s){let c=a.querySelector(`#adv-pk-body`);c.innerHTML=`
+  `}function ma(e){return new Promise(t=>{let n=fa(e),r=1,i=!1,{root:a,close:o}=Q(`<div id="adv-pk-body"></div>`);a.addEventListener(`click`,e=>{e.target===a&&(i=!0,t(null))});function s(e,n,s){let c=a.querySelector(`#adv-pk-body`);c.innerHTML=`
         <h3>🥊 PK 淘汰賽</h3>
         <p class="adv-pk-progress">第 ${r} 輪 · 選完這場還剩 ${s} 場</p>
         <div class="adv-pk-pair">
@@ -731,11 +731,11 @@ import{t as e}from"./preload-helper-CREtouNF.js";import{C as t,E as n,T as r,W a
     <div class="adv-swipe-card" style="--cat-color:${t?.color||`#999`}">
       <div class="adv-swipe-stamp adv-swipe-stamp--like">想去</div>
       <div class="adv-swipe-stamp adv-swipe-stamp--nope">先跳過</div>
-      <div class="adv-swipe-card-tag">${t?.label||e.category}</div>
+      <div class="adv-swipe-card-tag">${G(t?.label||e.category)}</div>
       <div class="adv-swipe-card-body">
-        <div class="adv-swipe-card-name">${e.name}</div>
-        ${V(e)?`<div class="adv-swipe-card-meta">📍 ${V(e)}</div>`:``}
-        ${e.note?`<p class="adv-swipe-card-note">${e.note}</p>`:``}
+        <div class="adv-swipe-card-name">${G(e.name)}</div>
+        ${V(e)?`<div class="adv-swipe-card-meta">📍 ${G(V(e))}</div>`:``}
+        ${e.note?`<p class="adv-swipe-card-note">${G(e.note)}</p>`:``}
       </div>
     </div>
   `}function ga(e,t){let n=fa(e),r=0,i=document.createElement(`div`);i.className=`adv-swipe-overlay`,i.innerHTML=`

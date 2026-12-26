@@ -87,6 +87,7 @@ function askModal(title: string, body: string, okLabel: string): Promise<boolean
         resolve(btn.dataset.tpAsk === 'yes');
       })
     );
+    root.addEventListener('click', (e) => e.target === root && resolve(false));
   });
 }
 

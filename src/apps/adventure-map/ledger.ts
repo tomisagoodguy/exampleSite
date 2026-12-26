@@ -258,7 +258,7 @@ function outflowDetailHTML(o: MonthOutflow): string {
         p.amount,
       ),
     ).join('');
-    return `<div class="adv-ledger-outflow__group">${cfg.emoji} ${cfg.label}・${money(c.amount)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`;
+    return `<div class="adv-ledger-outflow__group">${esc(cfg.emoji)} ${esc(cfg.label)}・${money(c.amount)}</div><ul class="adv-ledger-outflow__list">${rows}</ul>`;
   });
   if (o.sharedRows.length) {
     const rows = o.sharedRows.map((e) => {
@@ -288,7 +288,7 @@ function outflowBoxHTML(entries: LedgerEntry[], personal: PersonalSpend[] | null
     const share = o.personal > 0 ? Math.round((c.amount / o.personal) * 100) : 0;
     return `
       <div class="adv-ledger-bar" style="--cat-color:${cfg.color}">
-        <span class="adv-ledger-bar__label">${cfg.emoji} ${cfg.label}</span>
+        <span class="adv-ledger-bar__label">${esc(cfg.emoji)} ${esc(cfg.label)}</span>
         <span class="adv-ledger-bar__track"><span class="adv-ledger-bar__fill" style="width:${Math.max(0, (c.amount / maxCat) * 100)}%"></span></span>
         <span class="adv-ledger-bar__amt">${money(c.amount)}<small>${c.amount < 0 ? '刷退' : `${share}%`}</small></span>
       </div>`;
@@ -1629,7 +1629,7 @@ function reviewHTML(
     box('🧾 這個月', `
       <p class="adv-ledger-big">${money(d.total)}</p>
       <p class="adv-ledger-sub">${compareText(d.total, d.lastTotal)}・${d.count} 筆・${d.days} 天有花錢</p>
-      ${favorite && favorite.count > 1 ? `<p class="adv-ledger-sub">最常記的是 ${ledgerCategory(favorite.key).emoji} ${ledgerCategory(favorite.key).label} ×${favorite.count}</p>` : ''}
+      ${favorite && favorite.count > 1 ? `<p class="adv-ledger-sub">最常記的是 ${esc(ledgerCategory(favorite.key).emoji)} ${esc(ledgerCategory(favorite.key).label)} ×${favorite.count}</p>` : ''}
     `),
   ];
 
@@ -1646,7 +1646,7 @@ function reviewHTML(
       const diff = c.amount - c.lastAmount;
       return `
         <div class="adv-ledger-bar" style="--cat-color:${cfg.color}">
-          <span class="adv-ledger-bar__label">${cfg.emoji} ${cfg.label}</span>
+          <span class="adv-ledger-bar__label">${esc(cfg.emoji)} ${esc(cfg.label)}</span>
           <span class="adv-ledger-bar__track"><span class="adv-ledger-bar__fill" style="width:${Math.max(0, (c.amount / maxCat) * 100)}%"></span></span>
           <span class="adv-ledger-bar__amt">${money(c.amount)}<small>${share > 0 ? `${share}%` : '退款'}${c.lastAmount && diff ? `・${diff > 0 ? '+' : '−'}${money(Math.abs(diff))}` : ''}</small></span>
         </div>`;

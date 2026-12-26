@@ -77,7 +77,7 @@ export function renderFilterBar(
     <button class="adv-chip ${cat === currentCat ? 'adv-chip--active' : ''}"
             data-cat="${cat}"
             ${color ? `style="--cat-color:${color}"` : ''}>
-      ${label}<span class="adv-chip__count">${count}</span>
+      ${esc(label)}<span class="adv-chip__count">${count}</span>
     </button>
   `;
 
@@ -236,6 +236,7 @@ export function vibrate(pattern: number | number[] = 12): void {
   }
 }
 
+/** 地址與捷運站，純文字（海報也用），放進 HTML 要自己 esc */
 function metaLine(place: PlaceEntry): string {
   const parts = [place.address, place.mrt_station].filter(
     (v, i, arr) => Boolean(v) && arr.indexOf(v) === i
@@ -296,11 +297,11 @@ function ideaRow(place: PlaceEntry, addedText = ''): string {
   return `
     <div class="adv-row-wrap" data-place="${place.id}">
       <div class="adv-row" style="--cat-color:${config?.color || '#999'}">
-        <span class="adv-row-dot" title="${config?.label || place.category}"></span>
+        <span class="adv-row-dot" title="${esc(config?.label || place.category)}"></span>
         <div class="adv-row-main" data-action="expand" data-id="${place.id}">
-          <span class="adv-row-name">${place.name}</span>
+          <span class="adv-row-name">${esc(place.name)}</span>
           ${badges}
-          ${metaLine(place) ? `<span class="adv-row-meta">${metaLine(place)}</span>` : ''}
+          ${metaLine(place) ? `<span class="adv-row-meta">${esc(metaLine(place))}</span>` : ''}
           ${addedText ? `<span class="adv-row-added">${addedText}</span>` : ''}
         </div>
         ${canNavigate(place) ? `<a class="adv-row-nav" href="https://www.google.com/maps?q=${navQuery(place)}" target="_blank" rel="noopener" title="用 Google 地圖導航" aria-label="用 Google 地圖導航到 ${esc(place.name)}">🗺️</a>` : ''}
@@ -328,11 +329,11 @@ function proposedCard(place: PlaceEntry): string {
     <div class="adv-card adv-card--proposed" style="--cat-color:${config?.color || '#999'}" data-place="${place.id}">
       <button class="adv-card-more" data-action="toggle-actions" data-id="${place.id}" title="更多操作" aria-label="更多操作">⋯</button>
       <div class="adv-card-top-row">
-        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${esc(config?.label || place.category)}</div>
         ${place.proposed_by ? `<span class="adv-card-by">🙋 ${esc(place.proposed_by)} 提案</span>` : ''}
       </div>
-      <div class="adv-card-name">${place.name}</div>
-      ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
+      <div class="adv-card-name">${esc(place.name)}</div>
+      ${metaLine(place) ? `<div class="adv-card-meta">${esc(metaLine(place))}</div>` : ''}
       ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${reactionRowHTML(place)}
@@ -374,10 +375,10 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       <button class="adv-card-more" data-action="toggle-actions" data-id="${place.id}" title="更多操作">⋯</button>
       <div class="adv-card-top-row">
         ${dayTotal > 1 ? `<span class="adv-stop-badge" title="第 ${position} 站">${position}</span>` : ''}
-        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
+        <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${esc(config?.label || place.category)}</div>
       </div>
-      <div class="adv-card-name">${place.name}${isDone ? ' 🏁' : ''}</div>
-      ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
+      <div class="adv-card-name">${esc(place.name)}${isDone ? ' 🏁' : ''}</div>
+      ${metaLine(place) ? `<div class="adv-card-meta">${esc(metaLine(place))}</div>` : ''}
       ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${photoStripHTML([place.id])}
@@ -582,9 +583,9 @@ function renderIdeaGroups(mount: HTMLElement, ideas: PlaceEntry[], actions: Card
     .map(g => {
       const id = `${prefix}:${g.key}`;
       return `
-        <details class="adv-idea-group" data-group="${id}" ${openAll || openIdeaGroups.has(id) ? 'open' : ''}>
+        <details class="adv-idea-group" data-group="${esc(id)}" ${openAll || openIdeaGroups.has(id) ? 'open' : ''}>
           <summary class="adv-idea-group-head">
-            <span class="adv-idea-group-name">${g.label}</span>
+            <span class="adv-idea-group-name">${esc(g.label)}</span>
             <span class="adv-idea-group-count">${g.places.length}</span>
           </summary>
           <div class="adv-idea-group-body"></div>
@@ -2708,6 +2709,7 @@ export function openTripModal(allPlaces: PlaceEntry[], existing?: Trip): Promise
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-tf-submit')?.addEventListener('click', () => {
       const value = (id: string) => (root.querySelector(id) as HTMLInputElement).value.trim();
       const title = value('#adv-tf-title');
@@ -2758,17 +2760,17 @@ export function openNextTripModal(allPlaces: PlaceEntry[]): void {
   body.innerHTML = `
     <h3>📅 最近行程</h3>
     <div class="adv-next-trip-hero">
-      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || next.category}</div>
-      <div class="adv-next-trip-name">${next.name}</div>
+      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${esc(config?.label || next.category)}</div>
+      <div class="adv-next-trip-name">${esc(next.name)}</div>
       <div class="adv-next-trip-date">${next.visit_date ? dayLabel(next.visit_date) : '📌 還沒排日期'}</div>
-      ${metaLine(next) ? `<div class="adv-card-meta">${metaLine(next)}</div>` : ''}
+      ${metaLine(next) ? `<div class="adv-card-meta">${esc(metaLine(next))}</div>` : ''}
       ${next.note ? `<p class="adv-card-note">${noteHTML(next.note)}</p>` : ''}
       <a class="adv-card-btn adv-card-btn--primary" href="https://www.google.com/maps?q=${navQuery(next)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;">🗺️ 導航</a>
     </div>
     ${rest.length ? `
       <p style="font-size:0.8rem;color:var(--adv-muted);margin:14px 0 6px;">之後還有 ${rest.length} 個定案行程</p>
       <div class="adv-next-trip-list">
-        ${rest.map(p => `<div class="adv-next-trip-row">${p.visit_date ? dayLabel(p.visit_date) : '📌 未排日期'} · ${p.name}</div>`).join('')}
+        ${rest.map(p => `<div class="adv-next-trip-row">${p.visit_date ? dayLabel(p.visit_date) : '📌 未排日期'} · ${esc(p.name)}</div>`).join('')}
       </div>
     ` : ''}
     <div class="adv-modal-actions">
@@ -2780,6 +2782,7 @@ export function openNextTripModal(allPlaces: PlaceEntry[]): void {
 
 // ───────────────────────── Modals ─────────────────────────
 
+/** 點背景會直接關掉視窗。用 Promise 等結果的視窗，要自己監聽 e.target === root 並 resolve，不然呼叫端會一直等 */
 export function openModal(innerHTML: string): { root: HTMLElement; close: () => void } {
   const root = document.createElement('div');
   root.className = 'adv-modal-backdrop';
@@ -2819,7 +2822,7 @@ export function openModal(innerHTML: string): { root: HTMLElement; close: () => 
   return { root, close };
 }
 
-export function openIdentityModal(): Promise<Identity> {
+export function openIdentityModal(): Promise<Identity | null> {
   return new Promise((resolve) => {
     const buttonsHTML = IDENTITIES.map(name => `
       <button class="adv-modal-btn adv-modal-btn--primary" data-name="${name}" style="flex:1;">${name}</button>
@@ -2838,6 +2841,7 @@ export function openIdentityModal(): Promise<Identity> {
         resolve(name);
       });
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
   });
 }
 
@@ -2845,7 +2849,7 @@ export function openConfirmModal(message: string): Promise<boolean> {
   return new Promise((resolve) => {
     const { root, close } = openModal(`
       <h3>確定嗎？</h3>
-      <p style="font-size:0.9rem;color:var(--adv-ink);margin:0 0 4px;">${message}</p>
+      <p style="font-size:0.9rem;color:var(--adv-ink);margin:0 0 4px;">${esc(message)}</p>
       <div class="adv-modal-actions">
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-confirm-cancel">取消</button>
         <button class="adv-modal-btn adv-modal-btn--primary" id="adv-confirm-ok" style="background:var(--adv-danger);color:#fff;">確定刪除</button>
@@ -2860,7 +2864,6 @@ export function openConfirmModal(message: string): Promise<boolean> {
       close();
       resolve(true);
     });
-    // 點背景關掉也算取消，不然呼叫端會一直等
     root.addEventListener('click', (e) => e.target === root && resolve(false));
   });
 }
@@ -2908,7 +2911,7 @@ export function openCategoryManagerModal(
         ([key, cfg]) => `
       <div class="adv-cat-row">
         <input type="color" class="adv-cat-color" data-key="${key}" value="${cfg.color}" />
-        <span class="adv-cat-label">${cfg.label}</span>
+        <span class="adv-cat-label">${esc(cfg.label)}</span>
         ${builtinKeys.has(key) ? '' : `<button class="adv-cat-del" data-key="${key}">刪除</button>`}
       </div>
     `
@@ -3003,6 +3006,7 @@ export function openPassphraseModal(errorMsg?: string): Promise<string | null> {
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-pw-submit')?.addEventListener('click', () => {
       const val = input?.value || '';
       close();
@@ -3034,7 +3038,7 @@ export function openProposeModal(
 ): Promise<ProposeFormResult | null> {
   return new Promise((resolve) => {
     const categoryOptions = Object.entries(CATEGORY_CONFIG)
-      .map(([key, cfg]) => `<option value="${key}" ${defaults.category === key ? 'selected' : ''}>${cfg.label}</option>`)
+      .map(([key, cfg]) => `<option value="${key}" ${defaults.category === key ? 'selected' : ''}>${esc(cfg.label)}</option>`)
       .join('');
     const regionOptions = [
       defaults.region ? '' : '<option value="" selected>未設定</option>',
@@ -3053,15 +3057,15 @@ export function openProposeModal(
     const { root, close } = openModal(`
       <h3>${mode === 'edit' ? '修改地點' : '新增約會提案'}</h3>
       <label>地點名稱</label>
-      <input type="text" id="adv-pf-name" value="${defaults.name || ''}" />
+      <input type="text" id="adv-pf-name" value="${esc(defaults.name)}" />
       <label>分類</label>
       <select id="adv-pf-category">${categoryOptions}</select>${attrFields}
       <label>地址 / 捷運站</label>
-      <input type="text" id="adv-pf-address" value="${defaults.address || ''}" placeholder="方便導航跟約時間" />
+      <input type="text" id="adv-pf-address" value="${esc(defaults.address)}" placeholder="方便導航跟約時間" />
       <label>備註（為什麼想去 / 想約什麼時候）</label>
-      <textarea id="adv-pf-note">${defaults.note || ''}</textarea>
+      <textarea id="adv-pf-note">${esc(defaults.note)}</textarea>
       <label>提案人</label>
-      <input type="text" id="adv-pf-who" placeholder="你的名字" value="${defaults.proposedBy || ''}" />
+      <input type="text" id="adv-pf-who" placeholder="你的名字" value="${esc(defaults.proposedBy)}" />
       <div class="adv-modal-error" id="adv-pf-error" style="display:none;"></div>
       <div class="adv-modal-actions">
         <button class="adv-modal-btn adv-modal-btn--ghost" id="adv-pf-cancel">取消</button>
@@ -3073,6 +3077,7 @@ export function openProposeModal(
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
 
     root.querySelector('#adv-pf-submit')?.addEventListener('click', () => {
       const name = (root.querySelector('#adv-pf-name') as HTMLInputElement)?.value.trim();
@@ -3121,6 +3126,7 @@ export function openMarkDoneModal(title = '標記已去過', date?: string): Pro
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-done-submit')?.addEventListener('click', () => {
       const visitDate = (root.querySelector('#adv-done-date') as HTMLInputElement)?.value;
       const note = (root.querySelector('#adv-done-note') as HTMLTextAreaElement)?.value.trim();
@@ -3146,6 +3152,7 @@ export function openAchievementNoteModal(title: string, who: string, current: st
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-ach-note-submit')?.addEventListener('click', () => {
       const note = (root.querySelector('#adv-ach-note') as HTMLTextAreaElement)?.value.trim() ?? '';
       close();
@@ -3245,6 +3252,7 @@ export function openAchievementModal(
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-af-submit')?.addEventListener('click', () => {
       const value = (id: string) => (root.querySelector(id) as HTMLInputElement).value.trim();
       const title = value('#adv-af-title');
@@ -3438,6 +3446,7 @@ export function openGuideModal(
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-gf-submit')?.addEventListener('click', () => {
       collect();
       const value = (id: string) => (root.querySelector(id) as HTMLInputElement).value.trim();
@@ -3477,7 +3486,7 @@ export function openGuideModal(
 export function openScheduleModal(title: string, defaultDate?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const { root, close } = openModal(`
-      <h3>${title}</h3>
+      <h3>${esc(title)}</h3>
       <p style="font-size:0.85rem;color:var(--adv-muted);margin:0 0 4px;">選哪一天去，之後可以在行程卡片上再拖曳排順序</p>
       <label>日期</label>
       <input type="date" id="adv-sch-date" value="${defaultDate || ''}" />
@@ -3492,6 +3501,7 @@ export function openScheduleModal(title: string, defaultDate?: string): Promise<
       close();
       resolve(null);
     });
+    root.addEventListener('click', (e) => e.target === root && resolve(null));
     root.querySelector('#adv-sch-skip')?.addEventListener('click', () => {
       close();
       resolve('');
@@ -3517,10 +3527,10 @@ function pkCardHTML(place: PlaceEntry, idx: number): string {
   const config = CATEGORY_CONFIG[place.category];
   return `
     <button class="adv-pk-card" style="--cat-color:${config?.color || '#999'}" data-idx="${idx}">
-      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${config?.label || place.category}</div>
-      <div class="adv-pk-card-name">${place.name}</div>
-      ${metaLine(place) ? `<div class="adv-card-meta">${metaLine(place)}</div>` : ''}
-      ${place.note ? `<p class="adv-card-note">${place.note}</p>` : ''}
+      <div class="adv-card-tag" style="--cat-color:${config?.color || '#999'}">${esc(config?.label || place.category)}</div>
+      <div class="adv-pk-card-name">${esc(place.name)}</div>
+      ${metaLine(place) ? `<div class="adv-card-meta">${esc(metaLine(place))}</div>` : ''}
+      ${place.note ? `<p class="adv-card-note">${esc(place.note)}</p>` : ''}
     </button>
   `;
 }
@@ -3533,6 +3543,11 @@ export function openPkModal(candidates: PlaceEntry[]): Promise<PlaceEntry | null
     let cancelled = false;
 
     const { root, close } = openModal(`<div id="adv-pk-body"></div>`);
+    root.addEventListener('click', (e) => {
+      if (e.target !== root) return;
+      cancelled = true;
+      resolve(null);
+    });
 
     function renderMatch(a: PlaceEntry, b: PlaceEntry, matchesLeftAfter: number) {
       const body = root.querySelector('#adv-pk-body') as HTMLElement;
@@ -3605,11 +3620,11 @@ function swipeCardHTML(place: PlaceEntry): string {
     <div class="adv-swipe-card" style="--cat-color:${config?.color || '#999'}">
       <div class="adv-swipe-stamp adv-swipe-stamp--like">想去</div>
       <div class="adv-swipe-stamp adv-swipe-stamp--nope">先跳過</div>
-      <div class="adv-swipe-card-tag">${config?.label || place.category}</div>
+      <div class="adv-swipe-card-tag">${esc(config?.label || place.category)}</div>
       <div class="adv-swipe-card-body">
-        <div class="adv-swipe-card-name">${place.name}</div>
-        ${metaLine(place) ? `<div class="adv-swipe-card-meta">📍 ${metaLine(place)}</div>` : ''}
-        ${place.note ? `<p class="adv-swipe-card-note">${place.note}</p>` : ''}
+        <div class="adv-swipe-card-name">${esc(place.name)}</div>
+        ${metaLine(place) ? `<div class="adv-swipe-card-meta">📍 ${esc(metaLine(place))}</div>` : ''}
+        ${place.note ? `<p class="adv-swipe-card-note">${esc(place.note)}</p>` : ''}
       </div>
     </div>
   `;

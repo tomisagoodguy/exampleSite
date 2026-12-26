@@ -1251,6 +1251,7 @@ class DatingMapApp {
   private setupIdentityBadge() {
     document.getElementById('adv-identity-badge')?.addEventListener('click', async () => {
       const identity = await openIdentityModal();
+      if (!identity) return;
       this.identity = identity;
       storeIdentity(identity);
       this.updateIdentityBadge();
@@ -1263,6 +1264,7 @@ class DatingMapApp {
   private async ensureIdentity(): Promise<Identity | null> {
     if (this.identity) return this.identity;
     const identity = await openIdentityModal();
+    if (!identity) return null;
     this.identity = identity;
     storeIdentity(identity);
     this.updateIdentityBadge();
@@ -2124,8 +2126,7 @@ class DatingMapApp {
   }
 
   private async removeEvent(ev: EventEntry) {
-    const safe = ev.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const ok = await openConfirmModal(`確定要刪除「${safe}」嗎？`);
+    const ok = await openConfirmModal(`確定要刪除「${ev.title}」嗎？`);
     if (!ok) return;
     const done = await this.withPassphrase(async () => {
       await deleteEvent(ev.id);

@@ -320,7 +320,7 @@ export function openTripMap(opts: TripMapOptions): void {
       fillOpacity: 0.9,
     })
       .bindPopup(() => popupHTML(p), { maxWidth: 260 })
-      .bindTooltip(`${layerOf(p) === 'eat' ? '🍴' : layerOf(p) === 'see' ? '👀' : ''} ${p.name}`, { direction: 'top', offset: [0, -6] })
+      .bindTooltip(`${layerOf(p) === 'eat' ? '🍴' : layerOf(p) === 'see' ? '👀' : ''} ${esc(p.name)}`, { direction: 'top', offset: [0, -6] })
       .addTo(placeLayer);
     placeMarkers.set(p.id, marker);
   };
