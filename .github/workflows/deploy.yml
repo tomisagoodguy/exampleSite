@@ -10,7 +10,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 沒過就不部署，線上維持原本的版本
+  check:
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+
   deploy:
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
