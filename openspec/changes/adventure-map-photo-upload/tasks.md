@@ -17,7 +17,7 @@
 
 - [x] 3.1 [after: 1.5] 備份指令可增量下載照片並保存紀錄，落實「備份由電腦主動增量下載」與 Requirement: Back up photos to the computer；`photo-backups/` 加入 `.gitignore`；驗證：`scripts/test_photo_scripts.py` 測只抓缺少的檔案、不刪本機檔、下載失敗回非 0，並實跑一次
 - [x] 3.2 [after: 3.1] 收件匣指令改為上傳到 R2，落實「電腦收件匣改為直接上傳」與 Requirement: Upload photos from the computer inbox；同一原檔重跑使用固定 uuid，pre-commit 只保留 bundle 檢查，`.gitignore` 忽略收件匣原圖；驗證：`uv run scripts/test_photo_scripts.py` 測部分失敗後重跑不重複，並以 `git status` 確認收件匣原圖不會被列入
-- [ ] 3.3 [after: 2.4, 3.2] 搬移 24 張舊照片，落實「舊照片分三階段搬移」與 Requirement: Migrate existing photos without losing them；驗證：`scripts/migrate-photos.py` 連跑兩次仍是 24 筆，下載回來的檔案與本機雜湊、說明、掛載對象全部一致，網頁沒有重複或缺少；若舊檔含 EXIF 則先移除該區段再比對上傳版本
+- [x] 3.3 [after: 2.4, 3.2] 搬移 24 張舊照片，落實「舊照片分三階段搬移」與 Requirement: Migrate existing photos without losing them；驗證：`scripts/migrate-photos.py` 連跑兩次仍是 24 筆，下載回來的檔案與本機雜湊、說明、掛載對象全部一致，網頁沒有重複或缺少；若舊檔含 EXIF 則先移除該區段再比對上傳版本
 
 ## 4. 驗收與收尾
 
