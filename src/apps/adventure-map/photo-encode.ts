@@ -11,6 +11,8 @@ export interface EncodedPhoto {
   thumb: Blob;
   width: number;
   height: number;
+  /** 拍照當地時間 `YYYY-MM-DDTHH:MM:SS`；照片沒寫就是 null */
+  takenAt: string | null;
 }
 
 /** 長邊縮到 edge 以內，比它小就不放大 */
@@ -40,6 +42,57 @@ export function stripJpegMetadata(bytes: Uint8Array<ArrayBuffer>): Uint8Array<Ar
     at += part.length;
   }
   return out;
+}
+
+const EXIF_HEAD = [0x45, 0x78, 0x69, 0x66, 0, 0]; // "Exif\0\0"
+const TAG_EXIF_IFD = 0x8769;
+/** 按下快門的時間，其次是數位化的時間；不用「修改時間」，修圖後會變 */
+const TAG_TAKEN = [0x9003, 0x9004];
+
+/** `2026:10:03 14:05:09` → `2026-10-03T14:05:09`；相機沒設時間（全是 0）或不存在的日期回 null */
+function parseExifTime(text: string): string | null {
+  const m = /^((?:19|20)\d\d):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(text);
+  if (!m) return null;
+  const local = `${m[1]}-${m[2]}-${m[3]}T${m[4]}`;
+  const date = new Date(`${local}Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 19) === local ? local : null;
+}
+
+/** 從 TIFF 區段讀拍照時間；位置超出範圍時 DataView 會丟錯 */
+function tiffTakenAt(view: DataView): string | null {
+  const little = view.getUint16(0) === 0x4949;
+  const entries = (ifd: number) =>
+    Array.from({ length: view.getUint16(ifd, little) }, (_, i) => ifd + 2 + i * 12);
+  const find = (ifd: number, tag: number) => entries(ifd).find((at) => view.getUint16(at, little) === tag);
+  const pointer = find(view.getUint32(4, little), TAG_EXIF_IFD);
+  if (pointer == null) return null;
+  const exif = view.getUint32(pointer + 8, little);
+  for (const tag of TAG_TAKEN) {
+    const at = find(exif, tag);
+    if (at == null) continue;
+    const start = view.getUint32(at + 8, little);
+    const text = Array.from({ length: 19 }, (_, i) => String.fromCharCode(view.getUint8(start + i))).join('');
+    const time = parseExifTime(text);
+    if (time) return time;
+  }
+  return null;
+}
+
+/** 讀拍照時間（不讀位置）。JPEG 與 HEIC 的 EXIF 前面都有同一段開頭，直接找，不必解析整個檔案格式 */
+export function readTakenAt(bytes: Uint8Array<ArrayBuffer>): string | null {
+  for (let at = bytes.indexOf(0x45); at >= 0; at = bytes.indexOf(0x45, at + 1)) {
+    if (!EXIF_HEAD.every((b, i) => bytes[at + i] === b)) continue;
+    const start = at + EXIF_HEAD.length;
+    const order = (bytes[start] << 8) | bytes[start + 1];
+    if (order !== 0x4949 && order !== 0x4d4d) continue;
+    try {
+      const time = tiffTakenAt(new DataView(bytes.buffer, bytes.byteOffset + start, bytes.length - start));
+      if (time) return time;
+    } catch {
+      // 不是完整的 EXIF，繼續找下一段
+    }
+  }
+  return null;
 }
 
 function draw(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
@@ -83,6 +136,7 @@ export async function encodePhoto(file: Blob): Promise<EncodedPhoto> {
       thumb: await toJpeg(thumbCanvas, 0.75, THUMB_MAX_BYTES),
       width,
       height,
+      takenAt: readTakenAt(new Uint8Array(await file.arrayBuffer())),
     };
   } finally {
     URL.revokeObjectURL(url);

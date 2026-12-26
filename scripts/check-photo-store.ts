@@ -91,7 +91,7 @@ const input = (over: Partial<UploadInput> = {}): UploadInput => ({
   caption: ' 小油坑 ',
   width: '1600',
   height: '1200',
-  legacyPath: null,
+  legacyPath: null, takenAt: null,
   ...over,
 });
 const statusOf = (over: Partial<UploadInput>) => {
@@ -101,11 +101,11 @@ const statusOf = (over: Partial<UploadInput>) => {
   return r.status;
 };
 {
-  const r = validateUpload(input({ legacyPath: 'ach-18/01.jpg', id: '3F0C7E0A-52B7-4C39-9A6E-0A1B2C3D4E5F' }));
+  const r = validateUpload(input({ legacyPath: 'ach-18/01.jpg', takenAt: null, id: '3F0C7E0A-52B7-4C39-9A6E-0A1B2C3D4E5F' }));
   assert.ok(r.ok);
   assert.deepEqual(
     { ...r.value, full: 0, thumb: 0 },
-    { id: input().id, full: 0, thumb: 0, targetKind: 'place', targetId: 361, caption: '小油坑', width: 1600, height: 1200, legacyPath: 'ach-18/01.jpg' },
+    { id: input().id, full: 0, thumb: 0, targetKind: 'place', targetId: 361, caption: '小油坑', width: 1600, height: 1200, legacyPath: 'ach-18/01.jpg', takenAt: null },
   );
 }
 assert.equal(statusOf({}), 200);
@@ -273,13 +273,23 @@ async function checkUpload() {
   assert.equal(ok.headers.get('access-control-allow-origin'), ORIGIN);
   assert.ok(state.log.findIndex((l) => l.startsWith('put')) < state.log.indexOf('rpc dating_map_photo_add'), '先存檔再寫紀錄');
 
+  assert.equal(state.addBody?.p_taken_at, null, '沒給拍照時間就留空');
+
   // 回應遺失後重試：同一個 uuid 只有一筆
   assert.equal((await upload()).status, 200);
   assert.equal(state.rows.length, 1);
   assert.equal(state.objects.size, 2);
 
+  {
+    const fresh = setup();
+    assert.equal((await fresh.upload({ takenAt: '2026-10-03T14:05:09' })).status, 200);
+    assert.equal(fresh.state.addBody?.p_taken_at, '2026-10-03T14:05:09');
+  }
+
   for (const [over, status] of [
     [{ targetKind: 'guide' }, 400],
+    [{ takenAt: '2026-02-30T10:00:00' }, 400],
+    [{ takenAt: '2026-10-03' }, 400],
     [{ full: jpeg(1600, 1200, exif) }, 415],
     [{ full: Uint8Array.from(text('GIF89a')) }, 415],
     [{ full: new Uint8Array(FULL_MAX_BYTES + 1) }, 413],

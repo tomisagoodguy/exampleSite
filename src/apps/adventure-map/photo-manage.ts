@@ -80,10 +80,14 @@ export function askTarget(targets: PhotoTarget[]): Promise<PhotoTarget | null> {
   });
 }
 
-export type PhotoBatch = (list: PhotoRecord[], onProgress: (done: number) => void) => Promise<PhotoRecord[]>;
+export interface PhotoBatch {
+  label: string;
+  /** 回傳改好的那幾張；使用者取消就回空的 */
+  run: (list: PhotoRecord[], onProgress: (done: number) => void) => Promise<PhotoRecord[]>;
+}
 
-/** 選取多張一起刪除或換地方；關掉視窗才結束，回傳這段期間改到的照片 */
-export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash: PhotoBatch; move: PhotoBatch }): Promise<PhotoRecord[]> {
+/** 選取多張一起處理（最後一個動作是主要按鈕）；names＝標出照片在哪，all＝給「全選」。關掉視窗才結束，回傳這段期間改到的照片 */
+export function openPhotoPicker(photos: Photo[], show: { names?: boolean; all?: boolean }, batches: PhotoBatch[]): Promise<PhotoRecord[]> {
   return new Promise((resolve) => {
     const changed: PhotoRecord[] = [];
     const picked = new Set<number>();
@@ -93,23 +97,23 @@ export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash:
       <h3>☑️ 選取照片</h3>
       <div class="adv-photo-pick-head">
         <span role="status"></span>
-        ${whole ? '' : '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-act="all"></button>'}
+        ${show.all ? '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-act="all"></button>' : ''}
       </div>
       <div class="adv-photo-pick-grid">
         ${items.map(({ photo, record }) => `
           <button type="button" class="adv-photo-pick" data-pick="${record.id}" aria-pressed="false">
             ${photoThumbHTML(photo, photo.caption || record.target_name)}
-            ${whole ? `<small>${esc(record.target_name)}</small>` : ''}
+            ${show.names ? `<small>${esc(record.target_name)}</small>` : ''}
           </button>`).join('')}
       </div>
       <div class="adv-modal-actions adv-photo-pick-actions">
         <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="cancel">關閉</button>
-        <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="move">📍 換地方</button>
-        <button type="button" class="adv-modal-btn adv-modal-btn--primary" data-act="trash">🗑️ 刪除</button>
+        ${batches.map((batch, i) => `
+          <button type="button" class="adv-modal-btn adv-modal-btn--${i === batches.length - 1 ? 'primary' : 'ghost'}" data-batch="${i}">${batch.label}</button>`).join('')}
       </div>
     `);
     const status = root.querySelector('[role="status"]') as HTMLElement;
-    const button = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act="${act}"]`);
+    const all = root.querySelector<HTMLButtonElement>('[data-act="all"]');
     const allPicked = () => picked.size === items.length;
     const paint = () => {
       status.textContent = picked.size ? `已選 ${picked.size} 張` : '點照片來選取';
@@ -117,8 +121,7 @@ export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash:
         el.setAttribute('aria-pressed', String(picked.has(Number(el.dataset.pick))));
         el.disabled = busy;
       });
-      for (const act of ['move', 'trash']) button(act)!.disabled = busy || !picked.size;
-      const all = button('all');
+      root.querySelectorAll<HTMLButtonElement>('[data-batch]').forEach((el) => (el.disabled = busy || !picked.size));
       if (all) {
         all.textContent = allPicked() ? '全部取消' : '全選';
         all.disabled = busy;
@@ -129,11 +132,11 @@ export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash:
       // 還在存的時候關掉視窗：等存完再回報
       if (!busy) resolve(changed);
     };
-    const run = async (task: PhotoBatch) => {
+    const run = async (batch: PhotoBatch) => {
       const list = items.map((item) => item.record).filter((r) => picked.has(r.id));
       busy = true;
       paint();
-      const saved = await task(list, (n) => (status.textContent = `處理中 ${n}／${list.length}`));
+      const saved = await batch.run(list, (n) => (status.textContent = `處理中 ${n}／${list.length}`));
       busy = false;
       changed.push(...saved);
       const gone = new Set(saved.map((r) => r.id));
@@ -151,8 +154,9 @@ export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash:
       const target = e.target as HTMLElement;
       const pick = target.closest<HTMLElement>('[data-pick]');
       const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+      const batch = target.closest<HTMLElement>('[data-batch]')?.dataset.batch;
       if (target === root || act === 'cancel') done();
-      else if (act === 'trash' || act === 'move') void run(batch[act]);
+      else if (batch) void run(batches[Number(batch)]);
       else if (pick || act === 'all') {
         const id = Number(pick?.dataset.pick);
         if (pick) picked.has(id) ? picked.delete(id) : picked.add(id);

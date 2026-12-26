@@ -75,6 +75,7 @@ import {
   setPhotoToken,
   folderPhotos,
   livePhotos,
+  trashedPhotos,
   photoRecord,
   replacePhotoRecord,
   type Photo,
@@ -520,7 +521,7 @@ class DatingMapApp {
       editCaption: (record) => this.editPhotoCaption(record),
       move: (record) => this.movePhotoTo(record),
       trash: (record) => this.trashPhoto(record),
-      pick: (photos) => this.pickManyPhotos(photos, false),
+      pick: (photos) => this.pickManyPhotos(photos),
     });
     this.setupPhotos();
   }
@@ -536,7 +537,10 @@ class DatingMapApp {
       const target = e.target as HTMLElement;
       const btn = target.closest<HTMLElement>('[data-photo-add]');
       if (btn) this.pickPhotos(btn.dataset.photoAdd === 'achievement' ? 'achievement' : 'place', Number(btn.dataset.photoTarget));
-      if (target.closest('[data-photo-pick]')) void this.pickManyPhotos(livePhotos(), true);
+      const from = target.closest<HTMLElement>('[data-photo-pick]')?.dataset.photoPick;
+      // 全部照片不給「全選」，免得一按就選到所有回憶
+      if (from === 'live') void this.pickManyPhotos(livePhotos(), { names: true });
+      if (from === 'trash') void this.restoreManyPhotos();
       // 回憶相簿的「沒有掛在任何地方」與垃圾桶
       const move = photoRecord(Number(target.closest<HTMLElement>('[data-photo-move]')?.dataset.photoMove));
       if (move) void this.movePhotoTo(move);
@@ -571,21 +575,27 @@ class DatingMapApp {
     return this.savePhoto((pw) => setPhotoCaption(pw, record.id, caption), '說明存好了');
   }
 
-  /** whole＝從相簿選全部照片：標出各在哪裡，也不給「全選」，免得一按就選到所有回憶 */
-  private async pickManyPhotos(photos: Photo[], whole: boolean): Promise<PhotoRecord[]> {
+  private async pickManyPhotos(photos: Photo[], show: { names?: boolean; all?: boolean } = { all: true }): Promise<PhotoRecord[]> {
     const manage = await this.loadPhotoManage();
     if (!manage) return [];
-    return manage.openPhotoPicker(photos, whole, {
-      trash: async (list, onProgress) => {
-        if (!(await openConfirmModal(`要刪除這 ${list.length} 張照片嗎？會先放進回憶相簿的垃圾桶，30 天內都能救回。`))) return [];
-        return this.changePhotos(list, trashPhoto, onProgress, (n) => `${n} 張放進垃圾桶了，30 天內可以救回`);
-      },
-      move: async (list, onProgress) => {
+    return manage.openPhotoPicker(photos, show, [
+      { label: '📍 換地方', run: async (list, onProgress) => {
         const target = await this.askPhotoTarget(list);
         if (!target) return [];
         return this.changePhotos(list, (pw, id) => movePhoto(pw, id, target), onProgress, (n) => `${n} 張換到「${target.name}」了`);
-      },
-    });
+      } },
+      { label: '🗑️ 刪除', run: async (list, onProgress) => {
+        if (!(await openConfirmModal(`要刪除這 ${list.length} 張照片嗎？會先放進回憶相簿的垃圾桶，30 天內都能救回。`))) return [];
+        return this.changePhotos(list, trashPhoto, onProgress, (n) => `${n} 張放進垃圾桶了，30 天內可以救回`);
+      } },
+    ]);
+  }
+
+  private async restoreManyPhotos() {
+    const manage = await this.loadPhotoManage();
+    await manage?.openPhotoPicker(trashedPhotos().map(({ photo }) => photo), { names: true, all: true }, [
+      { label: '↩️ 救回', run: (list, onProgress) => this.changePhotos(list, restorePhoto, onProgress, (n) => `${n} 張照片救回來了`) },
+    ]);
   }
 
   /** 一張一張改，中途失敗就停；回傳已經改好的，畫面跟資料庫一致 */

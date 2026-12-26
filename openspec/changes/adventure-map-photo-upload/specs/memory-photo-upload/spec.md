@@ -54,6 +54,21 @@ The system SHALL re-encode each photo on the device as an upright JPEG whose lon
 - **THEN** the storage service responds with status 415 and stores nothing
 
 ---
+### Requirement: Remember when a photo was taken
+
+The system SHALL read the original capture time from a selected photo before its metadata is removed and SHALL store it with the photo record as local time. The system SHALL NOT store the capture location. When the photo has no valid capture time, the system SHALL store none and SHALL NOT substitute the upload time or file time.
+
+#### Scenario: Phone photo with a capture time
+
+- **WHEN** a user uploads a photo whose metadata records 2026-10-03 14:05:09
+- **THEN** the photo record holds 2026-10-03 14:05:09 and the stored files contain no EXIF metadata
+
+#### Scenario: Photo without a capture time
+
+- **WHEN** a user uploads a screenshot without capture metadata
+- **THEN** the photo is saved with no capture time
+
+---
 ### Requirement: Protect photos with the site passphrase
 
 The system SHALL verify the current site passphrase before accepting an upload or issuing a viewing token. Photo files SHALL be readable only with a valid viewing token that expires within 14 days. Storage credentials and the signing key SHALL NOT be present in the website files.
@@ -136,6 +151,22 @@ Deleting a photo SHALL move it to a trash view and hide it everywhere else. The 
 - **GIVEN** removal deleted the files but failed before deleting the record
 - **WHEN** a user next opens the site
 - **THEN** removal runs again and completes
+
+---
+### Requirement: Manage several photos at once
+
+The system SHALL let an unlocked user select several photos and move them to trash or to another placement together, and select several trashed photos and restore them together. When part of a batch fails, the completed photos SHALL keep their new state and the remaining photos SHALL stay selected for another attempt.
+
+#### Scenario: Restore several photos
+
+- **GIVEN** five photos are in the trash
+- **WHEN** the user selects three of them and restores them
+- **THEN** those three return to their previous placements and two remain in the trash
+
+#### Scenario: Connection drops during a batch
+
+- **WHEN** the second of three selected photos fails to be deleted
+- **THEN** the first is in the trash and the other two remain selected
 
 ---
 ### Requirement: Stop uploads before the free storage limit

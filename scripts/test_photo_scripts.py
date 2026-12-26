@@ -245,6 +245,17 @@ class Encode(unittest.TestCase):
             with Image.open(io.BytesIO(image.full)) as f, Image.open(io.BytesIO(image.thumb)) as t:
                 self.assertEqual((f.size, t.size), (full, thumb))
 
+    def test_taken_at_is_read_but_not_kept_in_file(self) -> None:
+        for text, expected in (("2026:10:03 14:05:09", "2026-10-03T14:05:09"), ("0000:00:00 00:00:00", None)):
+            tags = Image.Exif()
+            tags.get_ifd(0x8769)[0x9003] = text
+            out = io.BytesIO()
+            Image.new("RGB", (60, 40)).save(out, "JPEG", exif=tags)
+            image = photo_store.encode_image(out)
+            self.assertEqual(image.taken_at, expected)
+            self.assertNotIn(b"Exif", image.full + image.thumb)
+        self.assertIsNone(photo_store.encode_image(io.BytesIO(jpeg())).taken_at)
+
     def test_noisy_photo_fits_limit(self) -> None:
         noise = Image.effect_noise((1600, 1600), 200).convert("RGB")
         out = io.BytesIO()

@@ -2332,7 +2332,7 @@ function renderMemoryAlbums(
       <h3>${date ? esc(date) : '日期未記錄'}</h3>
       <div class="adv-memory-gallery">
         ${entries.map((entry) => {
-          const source = entry.dateType === 'visit' ? '到訪' : entry.dateType === 'unlock' ? '解鎖' : '日期未記錄';
+          const source = entry.dateType === 'taken' ? '拍攝' : entry.dateType === 'visit' ? '到訪' : entry.dateType === 'unlock' ? '解鎖' : '日期未記錄';
           return memoryPhotoHTML(entry.photo, timelineIndex++, `${entry.emoji} ${entry.title} · ${source}`);
         }).join('')}
       </div>
@@ -2346,7 +2346,7 @@ function renderMemoryAlbums(
         <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-timeline">🕰️ 全部回憶</a>
         ${loose.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-loose">📎 沒有掛在任何地方 ${loose.length}</a>` : ''}
         ${trash.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-trash">🗑️ 垃圾桶 ${trash.length}</a>` : ''}
-        ${livePhotos().length ? '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-photo-pick>☑️ 選取多張</button>' : ''}
+        ${livePhotos().length ? '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-photo-pick="live">☑️ 選取多張</button>' : ''}
       </nav>
       ${loose.length ? `
       <section class="adv-memory-section" id="adv-memory-loose">
@@ -2375,6 +2375,7 @@ function renderMemoryAlbums(
       <section class="adv-memory-section" id="adv-memory-trash">
         <h2>🗑️ 垃圾桶 <span class="adv-memory-count">${trash.length}</span></h2>
         <p class="adv-memory-hint">刪除滿 30 天就會永久消失，在那之前都能救回。</p>
+        ${trash.length > 1 ? '<button type="button" class="adv-card-btn adv-memory-restore" data-photo-pick="trash">☑️ 一次救回多張</button>' : ''}
         <div class="adv-memory-gallery" data-memory-gallery="trash">
           ${trash.map(({ photo, daysLeft }, i) => memoryPhotoHTML(
             photo,

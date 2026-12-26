@@ -162,6 +162,7 @@ async function uploadPhoto(request: Request, env: Env): Promise<Response> {
     width: field('width'),
     height: field('height'),
     legacyPath: field('legacyPath'),
+    takenAt: field('takenAt'),
   });
   if (!check.ok) throw new HttpError(check.status, check.error);
   const photo = check.value;
@@ -188,6 +189,7 @@ async function uploadPhoto(request: Request, env: Env): Promise<Response> {
     p_width: photo.width,
     p_height: photo.height,
     p_legacy_path: photo.legacyPath,
+    p_taken_at: photo.takenAt,
   }, request.headers.get('x-dating-map-who'));
   if (result.ok) return json(result.data);
   // 檔案留著：重試用同一個編號會覆寫；若其實已寫成功，刪檔會刪掉真的照片

@@ -40,7 +40,7 @@ export interface MemoryTimelineEntry {
   title: string;
   emoji: string;
   date: string | null;
-  dateType: 'visit' | 'unlock' | null;
+  dateType: 'taken' | 'visit' | 'unlock' | null;
 }
 
 export function buildThemeAlbums(
@@ -95,12 +95,13 @@ export function buildMemoryTimeline(
     const normalizedDate = validDate(date);
     for (const photo of getPhotos(keys)) {
       if (!entries.has(photo.src)) {
+        const taken = validDate(photo.record?.taken_at?.slice(0, 10));
         entries.set(photo.src, {
           photo,
           title,
           emoji,
-          date: normalizedDate,
-          dateType: normalizedDate ? dateType : null,
+          date: taken || normalizedDate,
+          dateType: taken ? 'taken' : normalizedDate ? dateType : null,
         });
       }
     }
@@ -128,7 +129,8 @@ export function buildMemoryTimeline(
   }
 
   return [...entries.values()].sort((a, b) => {
-    if (a.date && b.date) return b.date.localeCompare(a.date) || a.photo.src.localeCompare(b.photo.src);
+    // 同一天：有拍照時間的照先後排
+    if (a.date && b.date) return b.date.localeCompare(a.date) || (a.photo.record?.taken_at || '~').localeCompare(b.photo.record?.taken_at || '~') || a.photo.src.localeCompare(b.photo.src);
     if (a.date) return -1;
     if (b.date) return 1;
     return a.photo.src.localeCompare(b.photo.src);

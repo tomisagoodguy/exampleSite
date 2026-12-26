@@ -1,6 +1,6 @@
 /** 照片清單合併的檢查：npx -y tsx scripts/check-photo-index.ts */
 import assert from 'node:assert/strict';
-import { fitSize, FULL_EDGE, stripJpegMetadata, THUMB_EDGE } from '../src/apps/adventure-map/photo-encode';
+import { fitSize, FULL_EDGE, readTakenAt, stripJpegMetadata, THUMB_EDGE } from '../src/apps/adventure-map/photo-encode';
 import { readAllPages } from '../src/apps/adventure-map/paging';
 import { buildPhotoIndex, findLoose, findTrash, type PhotoRecord } from '../src/apps/adventure-map/photos';
 import { inspectJpeg } from '../workers/photo-store/src/rules';
@@ -26,6 +26,7 @@ const record = (over: Partial<PhotoRecord> = {}): PhotoRecord => {
     deleted_at: null,
     deleted_by: null,
     legacy_path: null,
+    taken_at: null,
     ...over,
   };
 };
@@ -143,6 +144,36 @@ for (const [input, full, thumb] of [
   assert.deepEqual(inspectJpeg(stripJpegMetadata(safari)), { ok: true, width: 10, height: 20 });
   assert.deepEqual(stripJpegMetadata(clean), clean);
   assert.throws(() => stripJpegMetadata(Uint8Array.from([1, 2, 3, 4])), /JPEG/);
+}
+
+// 拍照時間：JPEG 與 HEIC 都是同一段 EXIF，兩種位元組順序都要讀得到
+{
+  const exif = (tags: [number, string][], little: boolean) => {
+    const buf = new Uint8Array(300);
+    const v = new DataView(buf.buffer);
+    v.setUint16(0, little ? 0x4949 : 0x4d4d);
+    v.setUint16(2, 42, little);
+    v.setUint32(4, 8, little);
+    v.setUint16(8, 1, little);
+    v.setUint16(10, 0x8769, little);
+    v.setUint32(18, 40, little);
+    v.setUint16(40, tags.length, little);
+    tags.forEach(([tag, text], i) => {
+      v.setUint16(42 + i * 12, tag, little);
+      v.setUint32(50 + i * 12, 100 + i * 20, little);
+      [...text].forEach((c, j) => (buf[100 + i * 20 + j] = c.charCodeAt(0)));
+    });
+    // 前面放一個假的 Exif 字樣，不能被騙
+    return Uint8Array.from([0xff, 0xd8, ...Buffer.from('Exif\0\0xx'), ...Buffer.from('Exif\0\0'), ...buf]);
+  };
+  for (const little of [true, false]) {
+    assert.equal(readTakenAt(exif([[0x9003, '2026:10:03 14:05:09']], little)), '2026-10-03T14:05:09');
+    assert.equal(readTakenAt(exif([[0x9003, '0000:00:00 00:00:00'], [0x9004, '2026:10:04 01:02:03']], little)), '2026-10-04T01:02:03');
+    assert.equal(readTakenAt(exif([[0x9003, '2026:02:30 14:05:09']], little)), null, '不存在的日期');
+    assert.equal(readTakenAt(exif([[0x0132, '2026:10:03 14:05:09']], little)), null, '修改時間不算');
+  }
+  assert.equal(readTakenAt(exif([[0x9003, '2026:10:03 14:05:09']], true).slice(0, 60)), null, '截斷的檔案不能丟錯');
+  assert.equal(readTakenAt(Uint8Array.from([1, 2, 3])), null);
 }
 
 async function checkPaging() {

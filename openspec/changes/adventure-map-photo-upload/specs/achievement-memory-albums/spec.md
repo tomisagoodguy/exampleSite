@@ -25,7 +25,7 @@ The system SHALL derive theme albums from existing achievement book and category
 ---
 ### Requirement: Present all memories as a dated, deduplicated timeline
 
-The system SHALL build all memories from photos associated with unlocked achievements and SHALL list each photo no more than once in the timeline. The system SHALL sort dated items from newest to oldest. A photo attached to a place SHALL use its linked place's visit date; a photo attached to an achievement SHALL use its achievement's unlock date. The system SHALL identify the date as a visit or unlock date, not a capture date. Photos without a valid source date SHALL appear in a clearly identified undated group.
+The system SHALL build all memories from photos associated with unlocked achievements and SHALL list each photo no more than once in the timeline. The system SHALL sort dated items from newest to oldest. A photo with a recorded capture time SHALL use its capture date. Otherwise a photo attached to a place SHALL use its linked place's visit date, and a photo attached to an achievement SHALL use its achievement's unlock date. The system SHALL identify each date as a capture, visit, or unlock date. Photos without a valid source date SHALL appear in a clearly identified undated group.
 
 #### Scenario: Sort memories and label source dates
 
@@ -39,6 +39,12 @@ The system SHALL build all memories from photos associated with unlocked achieve
 - **WHEN** the timeline is ordered
 - **THEN** the 2026-10-08 photo precedes the 2026-10-03 photo
 
+#### Scenario: Prefer the capture date
+
+- **GIVEN** a photo captured on 2026-09-20 is attached to an achievement unlocked on 2026-10-08
+- **WHEN** the user opens all memories
+- **THEN** the photo is listed under 2026-09-20 and its date is identified as a capture date
+
 #### Scenario: Deduplicate the same photo source
 
 - **GIVEN** the same photo is collected through more than one unlocked achievement
@@ -47,6 +53,6 @@ The system SHALL build all memories from photos associated with unlocked achieve
 
 #### Scenario: Group photos with no valid date
 
-- **GIVEN** an included photo has no valid visit date or achievement unlock date
+- **GIVEN** an included photo has no recorded capture time and no valid visit date or achievement unlock date
 - **WHEN** the user opens all memories
 - **THEN** the photo appears in the undated group without an inferred capture date

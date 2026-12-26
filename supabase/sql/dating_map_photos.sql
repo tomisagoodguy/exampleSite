@@ -22,6 +22,9 @@ create table if not exists public.dating_map_photos (
   legacy_path text unique
 );
 
+-- 手機記的拍照時間（當地時間，沒有時區）；照片本身沒寫就留空，不拿上傳時間代替
+alter table public.dating_map_photos add column if not exists taken_at timestamp;
+
 alter table public.dating_map_photos enable row level security;
 revoke all on public.dating_map_photos from anon, authenticated;
 grant select on public.dating_map_photos to anon, authenticated;
@@ -105,7 +108,8 @@ create or replace function public.dating_map_photo_add(
   p_bytes integer,
   p_width integer,
   p_height integer,
-  p_legacy_path text default null
+  p_legacy_path text,
+  p_taken_at timestamp
 )
 returns public.dating_map_photos
 language plpgsql
@@ -139,15 +143,37 @@ begin
   end if;
 
   insert into public.dating_map_photos
-    (object_key, target_kind, target_id, target_name, caption, bytes, width, height, uploaded_by, legacy_path)
+    (object_key, target_kind, target_id, target_name, caption, bytes, width, height, uploaded_by, legacy_path, taken_at)
   values (
     p_object_key, p_target_kind, p_target_id,
     public.dating_map_photo_target_name(p_target_kind, p_target_id),
-    v_caption, p_bytes, p_width, p_height, public.dating_map_request_actor(), v_legacy
+    v_caption, p_bytes, p_width, p_height, public.dating_map_request_actor(), v_legacy, p_taken_at
   )
   returning * into v_row;
   return v_row;
 end;
+$$;
+
+-- 沒帶拍照時間的舊呼叫方式，轉給上面那支
+create or replace function public.dating_map_photo_add(
+  p_passphrase text,
+  p_object_key uuid,
+  p_target_kind text,
+  p_target_id bigint,
+  p_caption text,
+  p_bytes integer,
+  p_width integer,
+  p_height integer,
+  p_legacy_path text default null
+)
+returns public.dating_map_photos
+language sql
+security definer
+set search_path to 'public', 'extensions'
+as $$
+  select public.dating_map_photo_add(
+    p_passphrase, p_object_key, p_target_kind, p_target_id, p_caption, p_bytes, p_width, p_height, p_legacy_path, null::timestamp
+  );
 $$;
 
 create or replace function public.dating_map_photo_caption(p_passphrase text, p_id bigint, p_caption text)
@@ -276,6 +302,7 @@ $$;
 revoke all on function public.dating_map_photo_target_name(text, bigint) from public, anon, authenticated;
 revoke all on function public.dating_map_photo_usage(text) from public;
 revoke all on function public.dating_map_photo_add(text, uuid, text, bigint, text, integer, integer, integer, text) from public;
+revoke all on function public.dating_map_photo_add(text, uuid, text, bigint, text, integer, integer, integer, text, timestamp) from public;
 revoke all on function public.dating_map_photo_caption(text, bigint, text) from public;
 revoke all on function public.dating_map_photo_move(text, bigint, text, bigint) from public;
 revoke all on function public.dating_map_photo_trash(text, bigint) from public;
@@ -283,6 +310,7 @@ revoke all on function public.dating_map_photo_restore(text, bigint) from public
 revoke all on function public.dating_map_photo_purge(text, uuid[]) from public;
 grant execute on function public.dating_map_photo_usage(text) to anon, authenticated;
 grant execute on function public.dating_map_photo_add(text, uuid, text, bigint, text, integer, integer, integer, text) to anon, authenticated;
+grant execute on function public.dating_map_photo_add(text, uuid, text, bigint, text, integer, integer, integer, text, timestamp) to anon, authenticated;
 grant execute on function public.dating_map_photo_caption(text, bigint, text) to anon, authenticated;
 grant execute on function public.dating_map_photo_move(text, bigint, text, bigint) to anon, authenticated;
 grant execute on function public.dating_map_photo_trash(text, bigint) to anon, authenticated;

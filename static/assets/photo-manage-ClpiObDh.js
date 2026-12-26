@@ -1,4 +1,4 @@
-import"./data-DVMyCTJ_.js";import"./ranking-CjhobzK-.js";import"./taste-CT7ihcip.js";import"./supabase-CnoBUvzJ.js";import{a as e,g as t,it as n}from"./ui-DkFnqByK.js";import"./pairtaste-ChkVxXLr.js";var r=30;function i(n){return new Promise(r=>{let{root:i,close:a}=t(`
+import"./data-DVMyCTJ_.js";import"./ranking-CjhobzK-.js";import"./taste-CT7ihcip.js";import"./supabase-CPAp9c_z.js";import{a as e,g as t,it as n}from"./ui-2gKdCjRB.js";import"./pairtaste-ChkVxXLr.js";var r=30;function i(n){return new Promise(r=>{let{root:i,close:a}=t(`
       <form>
         <h3>✏️ 編輯說明</h3>
         <textarea rows="3" maxlength="200" aria-label="照片說明" placeholder="寫一句說明（可不寫）">${e(n)}</textarea>
@@ -22,18 +22,18 @@ import"./data-DVMyCTJ_.js";import"./ranking-CjhobzK-.js";import"./taste-CT7ihcip
       <h3>☑️ 選取照片</h3>
       <div class="adv-photo-pick-head">
         <span role="status"></span>
-        ${i?``:`<button type="button" class="adv-card-btn adv-card-btn--ghost" data-act="all"></button>`}
+        ${i.all?`<button type="button" class="adv-card-btn adv-card-btn--ghost" data-act="all"></button>`:``}
       </div>
       <div class="adv-photo-pick-grid">
         ${l.map(({photo:t,record:r})=>`
           <button type="button" class="adv-photo-pick" data-pick="${r.id}" aria-pressed="false">
             ${n(t,t.caption||r.target_name)}
-            ${i?`<small>${e(r.target_name)}</small>`:``}
+            ${i.names?`<small>${e(r.target_name)}</small>`:``}
           </button>`).join(``)}
       </div>
       <div class="adv-modal-actions adv-photo-pick-actions">
         <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="cancel">關閉</button>
-        <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="move">📍 換地方</button>
-        <button type="button" class="adv-modal-btn adv-modal-btn--primary" data-act="trash">🗑️ 刪除</button>
+        ${a.map((e,t)=>`
+          <button type="button" class="adv-modal-btn adv-modal-btn--${t===a.length-1?`primary`:`ghost`}" data-batch="${t}">${e.label}</button>`).join(``)}
       </div>
-    `),p=d.querySelector(`[role="status"]`),m=e=>d.querySelector(`[data-act="${e}"]`),h=()=>c.size===l.length,g=()=>{p.textContent=c.size?`已選 ${c.size} 張`:`點照片來選取`,d.querySelectorAll(`[data-pick]`).forEach(e=>{e.setAttribute(`aria-pressed`,String(c.has(Number(e.dataset.pick)))),e.disabled=u});for(let e of[`move`,`trash`])m(e).disabled=u||!c.size;let e=m(`all`);e&&(e.textContent=h()?`全部取消`:`全選`,e.disabled=u)},_=()=>{f(),u||o(s)},v=async e=>{let t=l.map(e=>e.record).filter(e=>c.has(e.id));u=!0,g();let n=await e(t,e=>p.textContent=`處理中 ${e}／${t.length}`);u=!1,s.push(...n);let r=new Set(n.map(e=>e.id));l=l.filter(e=>!r.has(e.record.id)),r.forEach(e=>{c.delete(e),d.querySelector(`[data-pick="${e}"]`)?.remove()}),d.isConnected?r.size&&!c.size?_():g():o(s)};d.addEventListener(`click`,e=>{let t=e.target,n=t.closest(`[data-pick]`),r=t.closest(`[data-act]`)?.dataset.act;if(t===d||r===`cancel`)_();else if(r===`trash`||r===`move`)v(a[r]);else if(n||r===`all`){let e=Number(n?.dataset.pick);n?c.has(e)?c.delete(e):c.add(e):h()?c.clear():l.forEach(e=>c.add(e.record.id)),g()}}),g()})}export{i as askCaption,a as askTarget,o as openPhotoPicker};
+    `),p=d.querySelector(`[role="status"]`),m=d.querySelector(`[data-act="all"]`),h=()=>c.size===l.length,g=()=>{p.textContent=c.size?`已選 ${c.size} 張`:`點照片來選取`,d.querySelectorAll(`[data-pick]`).forEach(e=>{e.setAttribute(`aria-pressed`,String(c.has(Number(e.dataset.pick)))),e.disabled=u}),d.querySelectorAll(`[data-batch]`).forEach(e=>e.disabled=u||!c.size),m&&(m.textContent=h()?`全部取消`:`全選`,m.disabled=u)},_=()=>{f(),u||o(s)},v=async e=>{let t=l.map(e=>e.record).filter(e=>c.has(e.id));u=!0,g();let n=await e.run(t,e=>p.textContent=`處理中 ${e}／${t.length}`);u=!1,s.push(...n);let r=new Set(n.map(e=>e.id));l=l.filter(e=>!r.has(e.record.id)),r.forEach(e=>{c.delete(e),d.querySelector(`[data-pick="${e}"]`)?.remove()}),d.isConnected?r.size&&!c.size?_():g():o(s)};d.addEventListener(`click`,e=>{let t=e.target,n=t.closest(`[data-pick]`),r=t.closest(`[data-act]`)?.dataset.act,i=t.closest(`[data-batch]`)?.dataset.batch;if(t===d||r===`cancel`)_();else if(i)v(a[Number(i)]);else if(n||r===`all`){let e=Number(n?.dataset.pick);n?c.has(e)?c.delete(e):c.add(e):h()?c.clear():l.forEach(e=>c.add(e.record.id)),g()}}),g()})}export{i as askCaption,a as askTarget,o as openPhotoPicker};

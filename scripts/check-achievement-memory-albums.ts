@@ -114,4 +114,16 @@ assert.deepEqual(timeline.filter((entry) => entry.date === null).map((entry) => 
 assert.equal(timeline.some((entry) => entry.photo.src === lockedPhoto.src), false);
 assert.equal(new Set(timeline.map((entry) => entry.photo.src)).size, timeline.length);
 
+// 有拍照時間就用拍攝日期，同一天照先後排；沒有的照舊
+{
+  const shot = (src: string, taken_at: string | null) => ({ src, thumb: src, caption: '', record: { taken_at } }) as Photo;
+  const photos = [shot('c', '2026-09-20T18:00:00'), shot('b', '2026-09-20T09:00:00'), shot('a', null)];
+  const list = buildMemoryTimeline([{ id: 1, title: 't', emoji: '🏆', placeIds: [], unlocked: true, unlockDate: '2026-10-08' }], [], () => photos);
+  assert.deepEqual(list.map((e) => [e.photo.src, e.date, e.dateType]), [
+    ['a', '2026-10-08', 'unlock'],
+    ['b', '2026-09-20', 'taken'],
+    ['c', '2026-09-20', 'taken'],
+  ]);
+}
+
 console.log('✓ check-achievement-memory-albums passed');

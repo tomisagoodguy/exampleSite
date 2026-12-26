@@ -27,6 +27,8 @@ export interface PhotoRecord {
   deleted_by: string | null;
   /** 從 repo 搬來的原路徑，例如 ach-18/01.jpg */
   legacy_path: string | null;
+  /** 拍照當地時間 `YYYY-MM-DDTHH:MM:SS`；照片沒寫就是 null */
+  taken_at: string | null;
 }
 
 export interface Photo {
@@ -347,7 +349,8 @@ function openViewer(list: Photo[], start: number) {
     // 開著燈箱時通行碼可能換過，網址用當下的重組
     img.src = p.record ? recordPhoto(p.record, photoApi(), token).src : p.src;
     img.alt = p.caption;
-    caption.textContent = `${p.caption}${photos.length > 1 ? `　${index + 1} / ${photos.length}` : ''}`;
+    const taken = p.record?.taken_at?.slice(0, 10).replaceAll('-', '/');
+    caption.textContent = [p.caption, taken && `${taken} 拍`, photos.length > 1 && `${index + 1} / ${photos.length}`].filter(Boolean).join('　');
     caption.hidden = !caption.textContent.trim();
     // 舊靜態照片沒有紀錄、垃圾桶裡的要先救回，都不能改
     tools.hidden = !actions || !p.record || p.record.deleted_at != null;

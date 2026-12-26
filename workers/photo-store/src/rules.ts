@@ -115,6 +115,7 @@ export interface UploadInput {
   width: string | null;
   height: string | null;
   legacyPath: string | null;
+  takenAt: string | null;
 }
 
 export interface Upload {
@@ -127,6 +128,8 @@ export interface Upload {
   width: number;
   height: number;
   legacyPath: string | null;
+  /** 拍照當地時間 `YYYY-MM-DDTHH:MM:SS`，不知道就是 null */
+  takenAt: string | null;
 }
 
 export type UploadCheck = { ok: true; value: Upload } | { ok: false; status: 400 | 413 | 415; error: string };
@@ -134,6 +137,13 @@ export type UploadCheck = { ok: true; value: Upload } | { ok: false; status: 400
 export const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_RE = new RegExp(`^${UUID_PATTERN}$`);
 const LEGACY_RE = /^(ach-)?[1-9]\d*\/\d+\.jpg$/;
+
+/** 格式對而且真的有這個時間（2 月 30 日不算） */
+function isLocalTime(text: string): boolean {
+  if (!/^(19|20)\d\d-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(text)) return false;
+  const date = new Date(`${text}Z`);
+  return !Number.isNaN(date.valueOf()) && date.toISOString().slice(0, 19) === text;
+}
 
 const fail = (status: 400 | 413 | 415, error: string): UploadCheck => ({ ok: false, status, error });
 
@@ -153,6 +163,7 @@ export function validateUpload(input: UploadInput): UploadCheck {
   const caption = (input.caption || '').trim();
   if ([...caption].length > CAPTION_MAX) return fail(400, `說明太長（最多 ${CAPTION_MAX} 字）`);
   if (input.legacyPath && !LEGACY_RE.test(input.legacyPath)) return fail(400, '舊照片路徑不正確');
+  if (input.takenAt && !isLocalTime(input.takenAt)) return fail(400, '拍照時間不正確');
   if (!full || !thumb) return fail(400, '缺少照片或縮圖');
 
   if (full.length > FULL_MAX_BYTES) return fail(413, '照片檔案太大（上限 1 MB）');
@@ -169,5 +180,5 @@ export function validateUpload(input: UploadInput): UploadCheck {
   if (Math.max(width, height) > FULL_MAX_EDGE) return fail(400, `照片長邊不能超過 ${FULL_MAX_EDGE}`);
   if (Math.max(thumbInfo.width, thumbInfo.height) > THUMB_MAX_EDGE) return fail(400, `縮圖長邊不能超過 ${THUMB_MAX_EDGE}`);
 
-  return { ok: true, value: { id, full, thumb, targetKind, targetId, caption, width, height, legacyPath: input.legacyPath || null } };
+  return { ok: true, value: { id, full, thumb, targetKind, targetId, caption, width, height, legacyPath: input.legacyPath || null, takenAt: input.takenAt || null } };
 }

@@ -12,7 +12,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import IO, Protocol
 
@@ -62,6 +64,8 @@ class EncodedImage:
     thumb: bytes
     width: int
     height: int
+    # 拍照當地時間 YYYY-MM-DDTHH:MM:SS；照片沒寫就是 None
+    taken_at: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +170,8 @@ class PhotoStore:
         }
         if upload.legacy_path:
             fields["legacyPath"] = upload.legacy_path
+        if upload.image.taken_at:
+            fields["takenAt"] = upload.image.taken_at
         boundary = uuid.uuid4().hex
         parts = [
             f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
@@ -197,6 +203,18 @@ def strip_metadata(data: bytes) -> bytes:
     return bytes(out + data[pos:])
 
 
+def read_taken_at(exif: Mapping[int, object]) -> str | None:
+    """EXIF 的拍照時間（快門，其次數位化）；沒設時間或不存在的日期回 None。跟 photo-encode.ts readTakenAt 一致。"""
+    for tag in (0x9003, 0x9004):
+        try:
+            taken = datetime.strptime(str(exif.get(tag, ""))[:19], "%Y:%m:%d %H:%M:%S")
+        except ValueError:
+            continue
+        if taken.year >= 1900:
+            return taken.isoformat()
+    return None
+
+
 def encode_image(source: Path | IO[bytes]) -> EncodedImage:
     """轉正、縮成長邊 1600 與 400 兩張不含拍攝資訊的 JPEG；比原圖小時不放大。"""
     import io
@@ -215,6 +233,7 @@ def encode_image(source: Path | IO[bytes]) -> EncodedImage:
 
     try:
         with Image.open(source) as raw:
+            taken_at = read_taken_at(raw.getexif().get_ifd(0x8769))
             # 先依 EXIF 方向轉正，之後存檔不帶 EXIF，方向資訊才不會遺失
             img = ImageOps.exif_transpose(raw).convert("RGB")
     except OSError as err:
@@ -223,4 +242,4 @@ def encode_image(source: Path | IO[bytes]) -> EncodedImage:
     img.info = {}
     full, (width, height) = save(img, FULL_EDGE, 82, FULL_MAX_BYTES)
     thumb, _ = save(img, THUMB_EDGE, 75, THUMB_MAX_BYTES)
-    return EncodedImage(full, thumb, width, height)
+    return EncodedImage(full, thumb, width, height, taken_at)

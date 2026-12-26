@@ -41,7 +41,7 @@ export function openPhotoUpload(options: {
   const { root, close } = openModal(`
     <h3>📷 加照片到「${esc(targetName)}」</h3>
     <ul class="adv-photo-up"></ul>
-    <p class="adv-photo-up__note">拍攝位置會自動移除，只有知道密碼的人看得到。</p>
+    <p class="adv-photo-up__note">拍攝位置會自動移除，只留下拍照時間。只有知道密碼的人看得到。</p>
     <div class="adv-modal-actions">
       <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-up="close">取消</button>
       <button type="button" class="adv-modal-btn adv-modal-btn--primary" data-up="start" disabled>處理中…</button>

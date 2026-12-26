@@ -519,6 +519,7 @@ export async function uploadPhoto(
   form.set('caption', item.caption);
   form.set('width', String(item.width));
   form.set('height', String(item.height));
+  if (item.takenAt) form.set('takenAt', item.takenAt);
   let res: Response;
   try {
     res = await fetch(`${photoApi()}/photos`, {
