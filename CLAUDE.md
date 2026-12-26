@@ -196,7 +196,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | 端到端驗證 | `verify-map` skill：改完破關地圖，宣告完成、commit 或 push 前要不帶選項完整跑一次 |
 | 產品說明 | 本檔「專案本質」與「架構概覽」 |
 | 設計原則 | `.claude/rules/styles.md`、`.claude/rules/adventure-map-ui.md` |
-| 威脅模型 | 還沒有單一文件：進站密碼與讀取鎖在本檔「破關地圖的資料流」，照片通行碼在 `.claude/rules/adventure-map-photos.md` |
+| 威脅模型 | `docs/SECURITY.md`：新增資料表、view、RPC、webhook 路徑或第三方腳本前 MUST READ |
 | 排程任務 | `.claude/rules/adventure-map-schedules.md`；目前記載的是內容收集與推播，新增維護類排程前先問使用者 |
 
 ---
