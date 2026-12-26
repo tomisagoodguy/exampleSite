@@ -864,7 +864,7 @@ export async function fetchNearbyData(foodBox: Box, placeBox: Box): Promise<{ li
       .limit(300),
     supabase
       .from('dating_map_places')
-      .select('id,name,category,lat,lng,status,liked_by,reactions')
+      .select('id,name,category,lat,lng,status,address,liked_by,reactions')
       .gte('lat', placeBox.south).lte('lat', placeBox.north)
       .gte('lng', placeBox.west).lte('lng', placeBox.east)
       .limit(800),

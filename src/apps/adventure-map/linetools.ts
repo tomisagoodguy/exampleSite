@@ -194,7 +194,11 @@ function nearbyHTML(picks: NearbyPicks): string {
   if (picks.wish.length) {
     sections.push(
       `<h4>📝 想做清單</h4><ul>${picks.wish
-        .map(({ item, km }) => `<li>${categoryEmoji(item.category)} ${esc(item.name)} <small>${distanceText(km)}</small></li>`)
+        .map(
+          ({ item, km }) =>
+            `<li>${categoryEmoji(item.category)} <a href="${esc(mapsLink(item.name, item.address ?? null))}" target="_blank" rel="noopener noreferrer">${esc(item.name)}</a> ` +
+            `<small>${distanceText(km)}</small></li>`
+        )
         .join('')}</ul>`
     );
   }

@@ -15,6 +15,8 @@ export interface NearPlace {
   lat: number | null;
   lng: number | null;
   status: string;
+  /** 網頁連到 Google 地圖用；LINE 沒讀這欄 */
+  address?: string | null;
   liked_by?: string[] | null;
   reactions?: unknown;
 }
