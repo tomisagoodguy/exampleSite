@@ -109,7 +109,7 @@ repo 已建 CodeGraph 索引（`.codegraph/`，背景 daemon 在改檔約 1 秒�
 
 ### 發布至 GitHub Pages
 
-push 到 `main` 即由 GitHub Actions（`.github/workflows/deploy.yml`）自動以 Hugo 0.127.0 build 並部署到 `tomisagoodguy.github.io`，**無需手動操作**。
+push 到 `main` 即由 GitHub Actions（`.github/workflows/deploy.yml`）自動以 Hugo 0.127.0 build 並部署到 `tomisagoodguy.github.io`，**無需手動操作**。部署前先跑 `check.yml`（型別、deno 測試、`scripts/check-*.ts`、分包），沒過就不部署、線上維持舊版；本機重現：`uv run --with playwright python -I .claude/skills/verify-map/scripts/verify_map.py --only checks --skip-build`。
 
 ```bat
 deploy.bat                    # 便利包裝：git add → commit → push（最後仍由 GHA 自動部署）
