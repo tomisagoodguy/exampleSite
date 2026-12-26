@@ -16,7 +16,7 @@ export async function nearbyFor(db: SupabaseClient, at: NearPoint): Promise<Near
     fetchListed(db, nearBox(at, FOOD_WIDE_KM), 300),
     db
       .from('dating_map_places')
-      .select('id,name,category,lat,lng,status,liked_by,reactions')
+      .select('id,name,category,lat,lng,status,area,liked_by,reactions')
       .gte('lat', box.south).lte('lat', box.north)
       .gte('lng', box.west).lte('lng', box.east)
       .limit(800),

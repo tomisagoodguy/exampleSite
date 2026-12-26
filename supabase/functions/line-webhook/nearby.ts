@@ -17,6 +17,8 @@ export interface NearPlace {
   status: string;
   /** 網頁連到 Google 地圖用；LINE 沒讀這欄 */
   address?: string | null;
+  /** 縣市＋行政區，LINE 的地圖連結用（比完整地址短，整則訊息才不會超過 LINE 5000 字上限） */
+  area?: string | null;
   liked_by?: string[] | null;
   reactions?: unknown;
 }
@@ -133,7 +135,7 @@ export function nearbyText(label: string, picks: NearbyPicks): string {
     for (const { item, km } of picks.wish) {
       const likes = item.liked_by?.length ? `・👍 ${item.liked_by.join('、')}` : '';
       const plan = item.status === 'confirmed' ? '・📅 已排行程' : '';
-      lines.push(`${categoryEmoji(item.category)} ${item.name}・${distanceText(km)}${likes}${plan}`);
+      lines.push(`${categoryEmoji(item.category)} ${item.name}・${distanceText(km)}${likes}${plan}`, `   ${mapsLink(item.name, item.area ?? '')}`);
     }
   }
   if (picks.food.length) {
