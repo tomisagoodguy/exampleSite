@@ -109,7 +109,7 @@ paths:
 
 Supabase 是免費方案，沒有自動備份。2026-12-26 實際還原過一次：45 張表逐筆相符。
 
-- **備份**：`uv run scripts/backup-ledger.py --all`，用進站密碼讀 45 張表，存到 `D:/adventure-map-backups/日期-時間/`（和 repo 不同顆硬碟；不能放進 repo）。目前手動執行，沒有排程
+- **備份**：`uv run scripts/backup-ledger.py --all`，用進站密碼讀 45 張表，存到 `D:/adventure-map-backups/日期-時間/`（和 repo 不同顆硬碟；不能放進 repo）。這台電腦的工作排程器「破關地圖每週備份」每週日 21:00 執行 `scripts/backup-weekly.ps1`（沒開機就之後補跑），結果記在同資料夾的 `backup.log`，失敗會跳視窗；舊備份不會自動刪
 - **還原**：`uv run scripts/restore-backup.py <備份資料夾> --db <連線字串>`，只接受空的資料庫；在一般 Postgres 測試時加 `--plain`
 - **不含**：`UNREADABLE` 那 10 張鎖住的表（進站密碼雜湊、個人提醒、LINE 暫存、懶人包分享）、vault 的 `line_reminder_key`、照片原檔（用 `backup-photos.py`）
 - **新增資料表時**：把建表語法補進 `supabase/sql/schema.sql`，表名補進腳本的 `ALL_TABLES`；只補前者，備份會直接報錯提醒
