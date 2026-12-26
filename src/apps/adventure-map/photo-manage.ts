@@ -1,5 +1,5 @@
-/** 📷 照片的「編輯說明」與「換地方」視窗。按下才載入（分包），存檔由呼叫端做。 */
-import type { PhotoRecord } from './photos';
+/** 📷 照片的「編輯說明」「換地方」「選取多張」視窗。按下才載入（分包），存檔由呼叫端做。 */
+import { photoThumbHTML, type Photo, type PhotoRecord } from './photos';
 import { esc, openModal } from './ui';
 
 export interface PhotoTarget {
@@ -76,6 +76,91 @@ export function askTarget(targets: PhotoTarget[]): Promise<PhotoTarget | null> {
     });
     root.querySelector('[data-act="cancel"]')?.addEventListener('click', () => done(null));
     root.addEventListener('click', (e) => e.target === root && resolve(null));
+    paint();
+  });
+}
+
+export type PhotoBatch = (list: PhotoRecord[], onProgress: (done: number) => void) => Promise<PhotoRecord[]>;
+
+/** 選取多張一起刪除或換地方；關掉視窗才結束，回傳這段期間改到的照片 */
+export function openPhotoPicker(photos: Photo[], whole: boolean, batch: { trash: PhotoBatch; move: PhotoBatch }): Promise<PhotoRecord[]> {
+  return new Promise((resolve) => {
+    const changed: PhotoRecord[] = [];
+    const picked = new Set<number>();
+    let items = photos.flatMap((photo) => (photo.record ? [{ photo, record: photo.record }] : []));
+    let busy = false;
+    const { root, close } = openModal(`
+      <h3>☑️ 選取照片</h3>
+      <div class="adv-photo-pick-head">
+        <span role="status"></span>
+        ${whole ? '' : '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-act="all"></button>'}
+      </div>
+      <div class="adv-photo-pick-grid">
+        ${items.map(({ photo, record }) => `
+          <button type="button" class="adv-photo-pick" data-pick="${record.id}" aria-pressed="false">
+            ${photoThumbHTML(photo, photo.caption || record.target_name)}
+            ${whole ? `<small>${esc(record.target_name)}</small>` : ''}
+          </button>`).join('')}
+      </div>
+      <div class="adv-modal-actions adv-photo-pick-actions">
+        <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="cancel">關閉</button>
+        <button type="button" class="adv-modal-btn adv-modal-btn--ghost" data-act="move">📍 換地方</button>
+        <button type="button" class="adv-modal-btn adv-modal-btn--primary" data-act="trash">🗑️ 刪除</button>
+      </div>
+    `);
+    const status = root.querySelector('[role="status"]') as HTMLElement;
+    const button = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act="${act}"]`);
+    const allPicked = () => picked.size === items.length;
+    const paint = () => {
+      status.textContent = picked.size ? `已選 ${picked.size} 張` : '點照片來選取';
+      root.querySelectorAll<HTMLButtonElement>('[data-pick]').forEach((el) => {
+        el.setAttribute('aria-pressed', String(picked.has(Number(el.dataset.pick))));
+        el.disabled = busy;
+      });
+      for (const act of ['move', 'trash']) button(act)!.disabled = busy || !picked.size;
+      const all = button('all');
+      if (all) {
+        all.textContent = allPicked() ? '全部取消' : '全選';
+        all.disabled = busy;
+      }
+    };
+    const done = () => {
+      close();
+      // 還在存的時候關掉視窗：等存完再回報
+      if (!busy) resolve(changed);
+    };
+    const run = async (task: PhotoBatch) => {
+      const list = items.map((item) => item.record).filter((r) => picked.has(r.id));
+      busy = true;
+      paint();
+      const saved = await task(list, (n) => (status.textContent = `處理中 ${n}／${list.length}`));
+      busy = false;
+      changed.push(...saved);
+      const gone = new Set(saved.map((r) => r.id));
+      // 沒存成功的留在畫面上而且還選著，可以直接再按一次
+      items = items.filter((item) => !gone.has(item.record.id));
+      gone.forEach((id) => {
+        picked.delete(id);
+        root.querySelector(`[data-pick="${id}"]`)?.remove();
+      });
+      if (!root.isConnected) resolve(changed);
+      else if (gone.size && !picked.size) done();
+      else paint();
+    };
+    root.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const pick = target.closest<HTMLElement>('[data-pick]');
+      const act = target.closest<HTMLElement>('[data-act]')?.dataset.act;
+      if (target === root || act === 'cancel') done();
+      else if (act === 'trash' || act === 'move') void run(batch[act]);
+      else if (pick || act === 'all') {
+        const id = Number(pick?.dataset.pick);
+        if (pick) picked.has(id) ? picked.delete(id) : picked.add(id);
+        else if (allPicked()) picked.clear();
+        else items.forEach((item) => picked.add(item.record.id));
+        paint();
+      }
+    });
     paint();
   });
 }

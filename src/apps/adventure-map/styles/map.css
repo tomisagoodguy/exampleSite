@@ -2033,6 +2033,101 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   background: var(--adv-paper);
 }
 
+/* ☑️ 選取多張（photo-manage.ts openPhotoPicker） */
+.adv-photo-viewer__pick {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 1;
+  min-height: 44px;
+  background: var(--adv-paper);
+}
+
+.adv-photo-viewer__pick[hidden] { display: none; }
+
+.adv-photo-pick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  color: var(--adv-ink);
+  font-size: 0.95rem;
+}
+
+.adv-photo-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  align-content: start;
+  gap: 8px;
+  max-height: 55vh;
+  max-height: 55dvh;
+  margin-top: 8px;
+  padding: 3px;
+  overflow-y: auto;
+}
+
+.adv-photo-pick {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid var(--adv-line);
+  border-radius: 12px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  cursor: pointer;
+}
+
+.adv-photo-pick img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.adv-photo-pick small {
+  display: block;
+  padding: 4px 6px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adv-photo-pick::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border: 2px solid var(--adv-ink);
+  border-radius: 50%;
+  background: var(--adv-paper);
+  font-size: 0.85rem;
+  line-height: 1;
+}
+
+.adv-photo-pick[aria-pressed="true"] {
+  border-color: var(--adv-danger);
+  box-shadow: 0 0 0 2px var(--adv-danger);
+}
+
+.adv-photo-pick[aria-pressed="true"]::after {
+  content: '✓';
+  border-color: var(--adv-danger);
+  background: var(--adv-danger);
+  color: #fff;
+}
+
+.adv-photo-pick:disabled { opacity: 0.6; }
+.adv-photo-pick-actions .adv-modal-btn:disabled { opacity: 0.45; }
+
 /* 📍 換地方的清單（photo-manage.ts） */
 .adv-photo-targets {
   display: grid;

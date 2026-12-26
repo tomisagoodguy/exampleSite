@@ -27,7 +27,7 @@ import {
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
-import { bindPhotoGallery, loosePhotos, photoAddHTML, photoStripHTML, photoThumbHTML, trashedPhotos, type Photo } from './photos';
+import { bindPhotoGallery, livePhotos, loosePhotos, photoAddHTML, photoStripHTML, photoThumbHTML, trashedPhotos, type Photo } from './photos';
 import {
   buildMemoryTimeline,
   buildThemeAlbums,
@@ -2346,6 +2346,7 @@ function renderMemoryAlbums(
         <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-timeline">🕰️ 全部回憶</a>
         ${loose.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-loose">📎 沒有掛在任何地方 ${loose.length}</a>` : ''}
         ${trash.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-trash">🗑️ 垃圾桶 ${trash.length}</a>` : ''}
+        ${livePhotos().length ? '<button type="button" class="adv-card-btn adv-card-btn--ghost" data-photo-pick>☑️ 選取多張</button>' : ''}
       </nav>
       ${loose.length ? `
       <section class="adv-memory-section" id="adv-memory-loose">
@@ -2858,6 +2859,8 @@ export function openConfirmModal(message: string): Promise<boolean> {
       close();
       resolve(true);
     });
+    // 點背景關掉也算取消，不然呼叫端會一直等
+    root.addEventListener('click', (e) => e.target === root && resolve(false));
   });
 }
 

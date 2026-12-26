@@ -74,8 +74,10 @@ import {
   setPhotoRecords,
   setPhotoToken,
   folderPhotos,
+  livePhotos,
   photoRecord,
   replacePhotoRecord,
+  type Photo,
   type PhotoRecord,
 } from './photos';
 import { countyOf } from './countymap';
@@ -518,6 +520,7 @@ class DatingMapApp {
       editCaption: (record) => this.editPhotoCaption(record),
       move: (record) => this.movePhotoTo(record),
       trash: (record) => this.trashPhoto(record),
+      pick: (photos) => this.pickManyPhotos(photos, false),
     });
     this.setupPhotos();
   }
@@ -533,6 +536,7 @@ class DatingMapApp {
       const target = e.target as HTMLElement;
       const btn = target.closest<HTMLElement>('[data-photo-add]');
       if (btn) this.pickPhotos(btn.dataset.photoAdd === 'achievement' ? 'achievement' : 'place', Number(btn.dataset.photoTarget));
+      if (target.closest('[data-photo-pick]')) void this.pickManyPhotos(livePhotos(), true);
       // 回憶相簿的「沒有掛在任何地方」與垃圾桶
       const move = photoRecord(Number(target.closest<HTMLElement>('[data-photo-move]')?.dataset.photoMove));
       if (move) void this.movePhotoTo(move);
@@ -567,8 +571,46 @@ class DatingMapApp {
     return this.savePhoto((pw) => setPhotoCaption(pw, record.id, caption), '說明存好了');
   }
 
+  /** whole＝從相簿選全部照片：標出各在哪裡，也不給「全選」，免得一按就選到所有回憶 */
+  private async pickManyPhotos(photos: Photo[], whole: boolean): Promise<PhotoRecord[]> {
+    const manage = await this.loadPhotoManage();
+    if (!manage) return [];
+    return manage.openPhotoPicker(photos, whole, {
+      trash: async (list, onProgress) => {
+        if (!(await openConfirmModal(`要刪除這 ${list.length} 張照片嗎？會先放進回憶相簿的垃圾桶，30 天內都能救回。`))) return [];
+        return this.changePhotos(list, trashPhoto, onProgress, (n) => `${n} 張放進垃圾桶了，30 天內可以救回`);
+      },
+      move: async (list, onProgress) => {
+        const target = await this.askPhotoTarget(list);
+        if (!target) return [];
+        return this.changePhotos(list, (pw, id) => movePhoto(pw, id, target), onProgress, (n) => `${n} 張換到「${target.name}」了`);
+      },
+    });
+  }
+
+  /** 一張一張改，中途失敗就停；回傳已經改好的，畫面跟資料庫一致 */
+  private async changePhotos(
+    list: PhotoRecord[],
+    task: (pw: string, id: number) => Promise<PhotoRecord>,
+    onProgress: (done: number) => void,
+    message: (done: number) => string
+  ): Promise<PhotoRecord[]> {
+    const saved: PhotoRecord[] = [];
+    await this.withPassphrase(async (pw) => {
+      for (const record of list.slice(saved.length)) {
+        saved.push(await task(pw, record.id));
+        onProgress(saved.length);
+      }
+    });
+    if (!saved.length) return saved;
+    saved.forEach(replacePhotoRecord);
+    this.renderAll();
+    showToast(message(saved.length) + (saved.length < list.length ? `，其餘 ${list.length - saved.length} 張失敗，請再試一次` : ''));
+    return saved;
+  }
+
   /** 只列照片看得到的地方：行程裡的地點、已解鎖的成就 */
-  private async movePhotoTo(record: PhotoRecord): Promise<PhotoRecord | null> {
+  private async askPhotoTarget(list: PhotoRecord[]) {
     const manage = await this.loadPhotoManage();
     if (!manage) return null;
     const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
@@ -580,8 +622,12 @@ class DatingMapApp {
       ...this.allPlaces
         .filter((p) => p.status === 'confirmed' || p.status === 'done')
         .map((p) => ({ kind: 'place' as const, id: p.id, name: p.name, detail: p.area || '' })),
-    ].filter((t) => t.kind !== record.target_kind || t.id !== record.target_id);
-    const target = await manage.askTarget(targets);
+    ].filter((t) => list.some((r) => t.kind !== r.target_kind || t.id !== r.target_id));
+    return manage.askTarget(targets);
+  }
+
+  private async movePhotoTo(record: PhotoRecord): Promise<PhotoRecord | null> {
+    const target = await this.askPhotoTarget([record]);
     if (!target) return null;
     return this.savePhoto((pw) => movePhoto(pw, record.id, target), `照片換到「${target.name}」了`);
   }

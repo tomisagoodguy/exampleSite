@@ -163,6 +163,11 @@ export function loosePhotos(placeIds: Iterable<number>, achievementIds: Iterable
   return findLoose(records, placeIds, achievementIds).map((r) => recordPhoto(r, photoApi(), token));
 }
 
+/** 沒在垃圾桶的全部照片，新的在前；只掛在行程地點、不在相簿裡的也有 */
+export function livePhotos(): Photo[] {
+  return records.filter((r) => !r.deleted_at).sort((a, b) => b.id - a.id).map((r) => recordPhoto(r, photoApi(), token));
+}
+
 export function trashedPhotos(): { photo: Photo; daysLeft: number }[] {
   return findTrash(records, Date.now()).map(({ record, daysLeft }) => ({ photo: recordPhoto(record, photoApi(), token), daysLeft }));
 }
@@ -267,6 +272,8 @@ export interface PhotoActions {
   editCaption: (record: PhotoRecord) => Promise<PhotoRecord | null>;
   move: (record: PhotoRecord) => Promise<PhotoRecord | null>;
   trash: (record: PhotoRecord) => Promise<PhotoRecord | null>;
+  /** 一次選多張刪除或換地方；回傳改到的那幾張 */
+  pick: (photos: Photo[]) => Promise<PhotoRecord[]>;
 }
 
 let actions: PhotoActions | null = null;
@@ -280,6 +287,7 @@ function openViewer(list: Photo[], start: number) {
   root.setAttribute('aria-modal', 'true');
   root.innerHTML = `
     <button type="button" class="adv-photo-viewer__close" aria-label="關閉">✕</button>
+    <button type="button" class="adv-card-btn adv-photo-viewer__pick" hidden>☑️ 選多張</button>
     <figure class="adv-photo-viewer__figure">
       <img class="adv-photo-viewer__img" alt="" draggable="false">
       <span class="adv-photo-viewer__missing" role="status" hidden>🖼️ 照片暫時讀不到</span>
@@ -298,6 +306,8 @@ function openViewer(list: Photo[], start: number) {
   const caption = root.querySelector('figcaption') as HTMLElement;
   const missing = root.querySelector('.adv-photo-viewer__missing') as HTMLElement;
   const tools = root.querySelector('.adv-photo-viewer__tools') as HTMLElement;
+  const pick = root.querySelector('.adv-photo-viewer__pick') as HTMLElement;
+  const pickable = () => photos.filter((p) => p.record && !p.record.deleted_at);
 
   // ─── 縮放：雙指捏合／點兩下（電腦雙擊、滾輪）放大，放大後拖曳看細節 ───
   const MAX_ZOOM = 4;
@@ -341,6 +351,7 @@ function openViewer(list: Photo[], start: number) {
     caption.hidden = !caption.textContent.trim();
     // 舊靜態照片沒有紀錄、垃圾桶裡的要先救回，都不能改
     tools.hidden = !actions || !p.record || p.record.deleted_at != null;
+    pick.hidden = !actions || pickable().length < 2;
   };
   img.addEventListener('error', () => {
     const shown = index;
@@ -357,7 +368,20 @@ function openViewer(list: Photo[], start: number) {
     document.removeEventListener('keydown', onKey);
     root.remove();
   };
-  const act = async (name: keyof PhotoActions) => {
+  const pickMany = async () => {
+    const changed = new Set((await actions?.pick(pickable()))?.map((r) => r.id));
+    if (!changed.size || !root.isConnected) return;
+    const current = photos[index];
+    const left = photos.filter((p) => !p.record || !changed.has(p.record.id));
+    if (!left.length) {
+      close();
+      return;
+    }
+    photos.splice(0, photos.length, ...left);
+    index = Math.max(0, photos.indexOf(current));
+    show();
+  };
+  const act = async (name: Exclude<keyof PhotoActions, 'pick'>) => {
     const photo = photos[index];
     if (!actions || !photo.record) return;
     const next = await actions[name](photo.record);
@@ -389,7 +413,8 @@ function openViewer(list: Photo[], start: number) {
   root.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     const tool = t.closest<HTMLElement>('[data-viewer-act]');
-    if (tool) void act(tool.dataset.viewerAct as keyof PhotoActions);
+    if (tool) void act(tool.dataset.viewerAct as Exclude<keyof PhotoActions, 'pick'>);
+    else if (t.closest('.adv-photo-viewer__pick')) void pickMany();
     else if (t.closest('.adv-photo-viewer__nav--prev')) step(-1);
     else if (t.closest('.adv-photo-viewer__nav--next')) step(1);
     else if (t.closest('.adv-photo-viewer__close') || (t === root && !moved)) close();

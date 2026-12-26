@@ -26,13 +26,15 @@ paths:
 
 **刪除**：先進垃圾桶 30 天。滿 30 天的由 Worker 在有人進站換通行碼時於背景清（每次最多 20 張，先刪檔再刪紀錄）；到期由資料庫時鐘判斷（`dating_map_photo_usage` 的 `expired`）
 
+**一次選多張**：`photo-manage.ts` `openPhotoPicker` 一起刪除或換地方，入口是回憶相簿的「☑️ 選取多張」（全部照片，刻意不給全選）和看照片畫面左上的「☑️ 選多張」（只有正在看的那一組，可全選）。`index.ts` `changePhotos` 一張一張呼叫 RPC，失敗就停，沒成功的留在視窗裡仍選著
+
 **容量**：資料庫加總含垃圾桶超過 9,000,000,000 bytes 就拒收（免費 10 GB）；單張上限 1 MB、縮圖 200 KB，改上限要同時改 `rules.ts`、`photo-encode.ts`、`photo_store.py`
 
 **iPhone Safari 的 canvas 輸出會自帶 EXIF 區段**，Worker 一律拒收含 APP1／APP13 的檔案，所以 `photo-encode.ts` `stripJpegMetadata` 上傳前要再剝一次，不要拿掉
 
 **部署 Worker**：在 `workers/photo-store/` 跑 `npx wrangler deploy`（要先 `npx wrangler login`）。bucket 保持私有，不要開 r2.dev 或綁網域。免費方案每次請求 CPU 10 ms，實測 0.4 MB 照片中位數 4 ms；改 Worker 後用 `npx wrangler tail adventure-map-photos --format json` 看 `cpuTime`
 
-**備份**：`uv run scripts/backup-photos.py [--out 資料夾]` 只下載本機沒有的，並存當天紀錄；本機檔案不刪，有失敗回傳 1
+**備份**：`uv run scripts/backup-photos.py [--out 資料夾]` 只下載本機沒有的，並存當天紀錄；本機檔案不刪，有失敗回傳 1。使用者 2026-12-26 決定不設自動排程，手動執行
 
 **檢查**：`npx -y tsx scripts/check-photo-store.ts`（Worker）、`npx -y tsx scripts/check-photo-index.ts`（清單合併、縮圖）、`npx -y tsx scripts/check-achievement-memory-albums.ts`、`uv run scripts/test_photo_scripts.py`
 
