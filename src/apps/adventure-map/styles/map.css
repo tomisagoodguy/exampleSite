@@ -2982,3 +2982,50 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 .adv-pmap__note[hidden] {
   display: none;
 }
+
+/* ─── 🎉 有新版提示（update-check.ts）：手機排在浮動按鈕上面，視窗打開時被視窗蓋住 ─── */
+.adv-update {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 650;
+  display: flex;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  overflow: hidden;
+  border: 3px solid var(--adv-ink);
+  border-radius: 999px;
+  background: var(--adv-yellow);
+  box-shadow: var(--adv-shadow);
+  transform: translateX(-50%);
+}
+
+.adv-update button {
+  min-height: 48px;
+  border: 0;
+  background: none;
+  color: var(--adv-on-flat);
+  font-family: var(--adv-font);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.adv-update__go {
+  padding: 0 4px 0 20px;
+}
+
+.adv-update__close {
+  min-width: 48px;
+}
+
+.adv-update button:focus-visible {
+  outline: 3px solid var(--adv-on-flat);
+  outline-offset: -6px;
+  border-radius: 999px;
+}
+
+@media (max-width: 899px) {
+  .adv-update {
+    bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  }
+}

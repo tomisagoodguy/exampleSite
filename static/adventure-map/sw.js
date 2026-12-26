@@ -110,6 +110,8 @@ async function cacheFirst(event) {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
+  // 查有沒有新版（update-check.ts）：一定要拿到線上的，不能回存過的
+  if (request.cache === 'no-store') return;
   const url = new URL(request.url);
   if (request.mode === 'navigate') {
     if (url.origin === self.location.origin && url.pathname.startsWith(HOME)) event.respondWith(navigate(event));

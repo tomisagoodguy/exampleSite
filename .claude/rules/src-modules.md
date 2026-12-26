@@ -24,6 +24,7 @@ src/
 │   ├── photos.ts           # 回憶照片：合併 R2 紀錄與舊靜態照片、卡片縮圖列、燈箱、讀不到時換通行碼
 │   ├── photo-upload.ts     # 📷 加照片視窗（分包）；縮圖與去 EXIF 在 photo-encode.ts
 │   ├── photo-manage.ts     # 照片編輯說明、換地方視窗（分包）
+│   ├── update-check.ts     # 🎉 有新版提示：比對線上頁面的版本，點了換掉手機存的舊頁面
 │   ├── paging.ts           # PostgREST 超過 1000 筆的分頁讀取
 │   ├── ledger.ts           # 💰 公帳分頁：流水、核對信用卡帳單、月度回顧、記一筆表單
 │   ├── fly.ts              # 換階段動畫：重畫前 captureCard、refresh 後 flyCard，卡片飛到新位置（看不到就飛進分頁按鈕／流程條），靠卡片上的 data-place 找新卡片

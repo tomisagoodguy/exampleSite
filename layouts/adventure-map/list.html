@@ -9,6 +9,9 @@
 </script>
 {{/* bundle 檔名固定，GitHub Pages 會快取 10 分鐘；加建置時間當版本號，部署後瀏覽器才會抓新版 */}}
 {{ $assetVersion := now.Unix }}
+{{/* 有新版提示（update-check.ts）比對用：樣板、樣式、程式任一個變了指紋才會變，只發文章不會 */}}
+{{ $build := md5 (printf "%s%s%s" (readFile "layouts/adventure-map/list.html") (readFile "static/css/adventure-map.bundle.css") (readFile "static/js/adventure-map.bundle.js")) }}
+<meta name="adv-build" content="{{ $assetVersion }}-{{ $build }}">
 <link rel="stylesheet" href="{{ "css/adventure-map.bundle.css" | absURL }}?v={{ $assetVersion }}">
 {{/* ⚡ 消除 JS 雙層動態 import 瀑布流：HTML 一進來就並行預載首屏核心分包 */}}
 {{ if fileExists "static/assets" }}

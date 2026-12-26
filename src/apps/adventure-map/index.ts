@@ -67,6 +67,7 @@ import type { TripStop } from './tripmap';
 import type { LedgerState } from './ledger';
 import type { LightInput } from './lightup';
 import { currentMonth, localDate } from './dates';
+import { setupUpdateCheck } from './update-check';
 import { markCachedRender, markFreshRender, readRenderMarks } from './vitals-marks';
 import {
   setupPhotoViewer,
@@ -402,6 +403,7 @@ class DatingMapApp {
     this.identity = getStoredIdentity();
     this.updateIdentityBadge();
     registerOfflineWorker();
+    setupUpdateCheck();
 
     // 📴 沒訊號（或訊號弱到連不上）而手機裡有存離線版：直接開離線版，不卡在密碼與讀資料
     const offline = loadOfflineSnapshot();

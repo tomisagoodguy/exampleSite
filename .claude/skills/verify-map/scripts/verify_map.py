@@ -816,6 +816,60 @@ def planner_hours_desktop(base: str) -> list[str]:
     return _planner_hours(base, False)
 
 
+def _update_prompt(base: str, mobile: bool) -> list[str]:
+    """線上換了新版：跳出提示、不擋住按鈕，按 ✕ 收起，按更新會重新整理。"""
+    name = f"update_prompt_{'mobile' if mobile else 'desktop'}"
+    with session(base, name, FakeApi(), mobile) as s:
+        # 第一次打開給舊的版本號，之後查到的是伺服器真正的頁面
+        def old_page(route: Route) -> None:
+            res = route.fetch()
+            body, count = re.subn(
+                r'(name="?adv-build"? content="?)[0-9a-f-]+', r"\g<1>1-aa", res.text()
+            )
+            assert count == 1, "頁面裡沒有 adv-build 版本號"
+            route.fulfill(response=res, body=body)
+
+        s.page.route(base, old_page, times=1)
+        s.open()
+        bar = s.page.locator(".adv-update")
+        expect(bar).to_contain_text("有新版", timeout=20000)
+        box = bar.bounding_box()
+        for other in s.page.locator(".adv-fab, .adv-tabbar, .adv-back-top").all():
+            o = other.bounding_box() if other.is_visible() else None
+            if box and o:
+                apart = (
+                    o["y"] >= box["y"] + box["height"]
+                    or o["y"] + o["height"] <= box["y"]
+                    or o["x"] >= box["x"] + box["width"]
+                    or o["x"] + o["width"] <= box["x"]
+                )
+                assert apart, f"提示蓋住 {other.get_attribute('class')}"
+        s.no_overflow("有新版提示")
+        s.shot("banner")
+        with s.page.expect_navigation(wait_until="domcontentloaded"):
+            bar.locator(".adv-update__go").click()
+        s.wait_ready()
+        s.page.wait_for_timeout(6000)
+        expect(bar).to_have_count(0)
+
+        s.page.route(base, old_page, times=1)
+        s.open()
+        bar.locator(".adv-update__close").click(timeout=20000)
+        expect(bar).to_have_count(0)
+        s.no_errors()
+        return []
+
+
+def update_prompt_mobile(base: str) -> list[str]:
+    """手機開到舊版：要提示有新版，按下去換新、換完不再跳。"""
+    return _update_prompt(base, True)
+
+
+def update_prompt_desktop(base: str) -> list[str]:
+    """桌面開到舊版：要提示有新版，按下去換新、換完不再跳。"""
+    return _update_prompt(base, False)
+
+
 SCENARIOS: list[Callable[[str], list[str]]] = [
     mobile_tabs,
     desktop_tabs,
@@ -826,6 +880,8 @@ SCENARIOS: list[Callable[[str], list[str]]] = [
     island_views_desktop,
     planner_hours_mobile,
     planner_hours_desktop,
+    update_prompt_mobile,
+    update_prompt_desktop,
     offline_snapshot,
     server_error,
     wrong_password,
