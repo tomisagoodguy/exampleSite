@@ -30,21 +30,8 @@ const record = (over: Partial<PhotoRecord> = {}): PhotoRecord => {
     ...over,
   };
 };
-const legacy = {
-  '361': { files: ['02.jpg', '01.jpg'], captions: '01.jpg 冒煙\n02.jpg 合照' },
-  'ach-18': { files: ['01.jpg', '02.jpg', '03.jpg'], captions: '' },
-};
 const index = (records: PhotoRecord[], token: string | null = TOKEN) =>
-  buildPhotoIndex({ records, legacy, legacyBase: '/p/', api: API, token });
-
-// 只有舊照片：跟原本一樣照檔名排
-{
-  const photos = index([]).get('361') || [];
-  assert.deepEqual(photos.map((p) => [p.src, p.thumb, p.caption]), [
-    ['/p/361/01.jpg', '/p/361/01.thumb.jpg', '冒煙'],
-    ['/p/361/02.jpg', '/p/361/02.thumb.jpg', '合照'],
-  ]);
-}
+  buildPhotoIndex({ records, api: API, token });
 
 // 新照片掛在地點與成就，網址帶通行碼；說明與紀錄帶得到
 {
@@ -56,8 +43,8 @@ const index = (records: PhotoRecord[], token: string | null = TOKEN) =>
   assert.equal(last?.thumb, `${API}/photos/${place.object_key}.thumb.jpg?t=${TOKEN}`);
   assert.equal(last?.caption, '新的');
   assert.equal(last?.record, place);
-  assert.equal(map.get('ach-18')?.length, 4);
-  assert.equal(map.get('361')?.length, 3, '地點與成就編號相同時不能混在一起');
+  assert.equal(map.get('ach-18')?.length, 1);
+  assert.equal(map.get('361')?.length, 1, '地點與成就編號相同時不能混在一起');
 }
 
 // 沒有通行碼：網址仍要各自不同，相簿才不會把它們當成同一張
@@ -67,27 +54,20 @@ const index = (records: PhotoRecord[], token: string | null = TOKEN) =>
   assert.ok(photos.every((p) => p.src.startsWith(`${API}/photos/`)));
 }
 
-// 搬到一半：每張只出現一次、順序不變，說明以紀錄為準
+// 從 repo 搬來的照原檔名排前面，新上傳的接在後面
 {
-  const moved = record({ target_kind: 'achievement', target_id: 18, legacy_path: 'ach-18/02.jpg', caption: '搬過' });
   const fresh = record({ target_kind: 'achievement', target_id: 18 });
-  const photos = index([fresh, moved]).get('ach-18')!;
-  assert.deepEqual(photos.map((p) => p.record?.id ?? p.src), ['/p/ach-18/01.jpg', moved.id, '/p/ach-18/03.jpg', fresh.id]);
-  assert.equal(photos[1].caption, '搬過');
-}
-
-// 搬過去後丟進垃圾桶：原本的靜態檔也不能再出現
-{
-  const trashed = record({ target_kind: 'achievement', target_id: 18, legacy_path: 'ach-18/01.jpg', deleted_at: '2026-12-26T00:00:00Z' });
-  const photos = index([trashed]).get('ach-18')!;
-  assert.deepEqual(photos.map((p) => p.src), ['/p/ach-18/02.jpg', '/p/ach-18/03.jpg']);
+  const second = record({ target_kind: 'achievement', target_id: 18, legacy_path: 'ach-18/02.jpg' });
+  const first = record({ target_kind: 'achievement', target_id: 18, legacy_path: 'ach-18/01.jpg' });
+  const photos = index([fresh, second, first]).get('ach-18')!;
+  assert.deepEqual(photos.map((p) => p.record?.id), [first.id, second.id, fresh.id]);
 }
 
 // 搬過去後換地方：舊位置沒有、新位置有
 {
   const moved = record({ target_id: 9, legacy_path: '361/01.jpg' });
   const map = index([moved]);
-  assert.equal(map.get('361')?.length, 1);
+  assert.equal(map.get('361'), undefined);
   assert.deepEqual(map.get('9')?.map((p) => p.record?.id), [moved.id]);
 }
 assert.equal(index([record({ target_id: 5, deleted_at: '2026-12-26T00:00:00Z' })]).get('5'), undefined);

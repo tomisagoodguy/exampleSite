@@ -1,7 +1,6 @@
 ---
 paths:
   - "photos-inbox/**"
-  - "static/adventure-map/photos/**"
   - "scripts/*photo*"
   - "workers/photo-store/**"
   - "supabase/sql/dating_map_photos.sql"
@@ -40,4 +39,4 @@ paths:
 
 **檢查**：`npx -y tsx scripts/check-photo-store.ts`（Worker）、`npx -y tsx scripts/check-photo-index.ts`（清單合併、縮圖）、`npx -y tsx scripts/check-achievement-memory-albums.ts`、`uv run scripts/test_photo_scripts.py`
 
-**舊照片搬移期間**：`static/adventure-map/photos/` 的舊檔與 `list.html` 注入的 `DATING_MAP_PHOTOS` 還在，`photos.ts` `buildPhotoIndex` 遇到有 `legacy_path` 紀錄的就不顯示靜態檔。使用者驗收後才移除
+**舊照片**：repo 裡的 24 張靜態檔與 `list.html` 的注入碼已於 2026-12-26 移除（先逐位元核對過、也備份了）。紀錄的 `legacy_path` 留著，只用來排序。版本歷史裡還有舊檔

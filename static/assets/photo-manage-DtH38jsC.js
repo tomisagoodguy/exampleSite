@@ -1,4 +1,4 @@
-import"./data-DVMyCTJ_.js";import"./ranking-CjhobzK-.js";import"./taste-CT7ihcip.js";import"./supabase-CPAp9c_z.js";import{a as e,g as t,it as n}from"./ui-41z_y1LC.js";import"./pairtaste-ChkVxXLr.js";var r=30;function i(n){return new Promise(r=>{let{root:i,close:a}=t(`
+import"./data-DVMyCTJ_.js";import"./ranking-CjhobzK-.js";import"./taste-CT7ihcip.js";import"./supabase-CPAp9c_z.js";import{a as e,g as t,it as n}from"./ui-BBtjvxQD.js";import"./pairtaste-ChkVxXLr.js";var r=30;function i(n){return new Promise(r=>{let{root:i,close:a}=t(`
       <form>
         <h3>✏️ 編輯說明</h3>
         <textarea rows="3" maxlength="200" aria-label="照片說明" placeholder="寫一句說明（可不寫）">${e(n)}</textarea>
