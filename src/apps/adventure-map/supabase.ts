@@ -7,7 +7,10 @@ import { PostgrestClient } from '@supabase/postgrest-js';
 import { RealtimeClient, type RealtimeChannel } from '@supabase/realtime-js';
 import { BankBalance, BankTx, PersonalSpend, PlaceEntry, PlaceStatus, Region } from '../../shared/types';
 import type { AchievementCategory, LedgerCategory } from './data';
+import { readAllPages } from './paging';
 import type { TasteBundle } from './pairtaste';
+import type { PhotoRecord } from './photos';
+import type { PhotoUploadItem } from './photo-upload';
 import { normalizeContextRows, normalizeRows, type ContextRow } from '../../../supabase/functions/line-webhook/taste';
 import { buildEventTaste, EMPTY_TASTE, type EventTaste } from '../../../supabase/functions/line-webhook/event-rank';
 import { isNoped, type Reaction } from '../../../supabase/functions/line-webhook/reactions';
@@ -459,6 +462,111 @@ export function clearStoredPassphrase() {
   }
   // 密碼不對了，存在手機的資料也一起清掉，下次不會先顯示出來
   void clearDataCache();
+  try {
+    localStorage.removeItem(PHOTO_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+// ─── 回憶照片：清單在 Supabase，圖檔由 Cloudflare Worker（workers/photo-store/）提供 ───
+
+/** 看照片的通行碼；同一週內都一樣，存起來下次進站不用等就能顯示 */
+const PHOTO_SESSION_KEY = 'adv-photo-session';
+const photoApi = () => window.DATING_MAP_PHOTO_API || '';
+
+export function storedPhotoToken(): string | null {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(PHOTO_SESSION_KEY) || 'null');
+    if (!saved || typeof saved !== 'object' || !('token' in saved) || !('expiresAt' in saved)) return null;
+    const { token, expiresAt } = saved;
+    return typeof token === 'string' && typeof expiresAt === 'number' && expiresAt > Date.now() ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 向 Worker 換通行碼；伺服器同時會在背景清掉垃圾桶裡滿 30 天的照片，所以每次進站都要呼叫 */
+export async function fetchPhotoSession(passphrase: string): Promise<string> {
+  const res = await fetch(`${photoApi()}/session`, {
+    method: 'POST',
+    headers: { 'x-dating-map-pass': passphrase },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`換照片通行碼失敗（${res.status}）`);
+  const session = (await res.json()) as { token: string; expiresAt: number };
+  try {
+    localStorage.setItem(PHOTO_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // 存不了就每次重換
+  }
+  return session.token;
+}
+
+/** 上傳一張；失敗時丟出可直接顯示的中文。同一個 item.id 重送不會變成兩張 */
+export async function uploadPhoto(
+  passphrase: string,
+  identity: Identity,
+  target: { kind: PhotoRecord['target_kind']; id: number },
+  item: PhotoUploadItem
+): Promise<void> {
+  const form = new FormData();
+  form.set('id', item.id);
+  form.set('full', item.full, 'full.jpg');
+  form.set('thumb', item.thumb, 'thumb.jpg');
+  form.set('targetKind', target.kind);
+  form.set('targetId', String(target.id));
+  form.set('caption', item.caption);
+  form.set('width', String(item.width));
+  form.set('height', String(item.height));
+  let res: Response;
+  try {
+    res = await fetch(`${photoApi()}/photos`, {
+      method: 'POST',
+      headers: { 'x-dating-map-pass': passphrase, 'x-dating-map-who': base64Utf8(identity) },
+      body: form,
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (err) {
+    console.error('照片上傳連線失敗', err);
+    throw new Error('連線中斷，請再試一次');
+  }
+  if (res.ok) return;
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  throw new Error(body?.error || `上傳失敗（${res.status}），請再試一次`);
+}
+
+async function photoRpc(name: string, args: Record<string, unknown>): Promise<PhotoRecord> {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw error;
+  return data as PhotoRecord;
+}
+
+export const setPhotoCaption = (passphrase: string, id: number, caption: string) =>
+  photoRpc('dating_map_photo_caption', { p_passphrase: passphrase, p_id: id, p_caption: caption });
+
+export const movePhoto = (passphrase: string, id: number, target: { kind: PhotoRecord['target_kind']; id: number }) =>
+  photoRpc('dating_map_photo_move', { p_passphrase: passphrase, p_id: id, p_target_kind: target.kind, p_target_id: target.id });
+
+/** 丟進垃圾桶，30 天內可用 restorePhoto 救回 */
+export const trashPhoto = (passphrase: string, id: number) =>
+  photoRpc('dating_map_photo_trash', { p_passphrase: passphrase, p_id: id });
+
+export const restorePhoto = (passphrase: string, id: number) =>
+  photoRpc('dating_map_photo_restore', { p_passphrase: passphrase, p_id: id });
+
+/** 全部照片紀錄，含垃圾桶裡的 */
+export function fetchPhotos(): Promise<PhotoRecord[]> {
+  return readAllPages(async (afterId, limit) => {
+    const { data, error } = await supabase
+      .from('dating_map_photos')
+      .select('*')
+      .gt('id', afterId)
+      .order('id', { ascending: true })
+      .limit(limit);
+    if (error) throw error;
+    return (data || []) as PhotoRecord[];
+  });
 }
 
 /**

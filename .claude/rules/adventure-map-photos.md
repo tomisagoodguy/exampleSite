@@ -2,23 +2,38 @@
 paths:
   - "photos-inbox/**"
   - "static/adventure-map/photos/**"
-  - "scripts/add-photos.py"
+  - "scripts/*photo*"
+  - "workers/photo-store/**"
+  - "supabase/sql/dating_map_photos.sql"
   - ".githooks/**"
   - "layouts/adventure-map/**"
-  - "src/apps/adventure-map/photos.ts"
+  - "src/apps/adventure-map/photo*.ts"
 ---
 
 # 破關地圖：回憶照片
 
-> **paths-scoped**：只在碰到上面這些檔案時載入。內容自 CLAUDE.md 原文搬來（2026-12-16），沒有改寫。
+> **paths-scoped**：只在碰到上面這些檔案時載入。2026-12-26 起照片改存 Cloudflare R2（change `adventure-map-photo-upload`），不再 commit 進 repo。
 
-**回憶照片**（地點卡片＋成就牆的縮圖列，點開是燈箱）：照片**不走 Supabase**，是 repo 裡的公開檔，push 後跟網站一起部署。
+**組成**：圖檔在私有 R2 bucket `adventure-map-photos`（`<uuid>.jpg` 長邊 1600、`<uuid>.thumb.jpg` 長邊 400），紀錄在 Supabase `dating_map_photos`（SQL 在 `supabase/sql/dating_map_photos.sql`），中間是 Worker `workers/photo-store/`（網址在 `list.html` 的 `DATING_MAP_PHOTO_API` 與 `scripts/photo_store.py` 的 `PHOTO_API`，改網址兩邊一起改）。
 
-1. 原圖放進收件匣 `photos-inbox/<地點名稱>/`（說明寫同資料夾 `說明.txt`，每行「原檔名 說明」），照常 commit：pre-commit hook `.githooks/pre-commit`（需 `git config core.hooksPath .githooks`）會跑 `scripts/add-photos.py`，把壓縮版加進這次 commit、`git reset` 掉收件匣原圖，原圖移到 `photos-inbox/_done/`（gitignore）。收件匣**刻意不 gitignore**：新照片要顯示成變更，只放照片時才 commit 得出去（git 在 hook 之前就判斷有無變更）。名稱查 id 要 `.env` 有 `DATING_MAP_PASSPHRASE`，同名多筆時資料夾改「`361 小油坑`」，失敗原因寫在該資料夾 `處理失敗.txt`。也可直接 `uv run scripts/add-photos.py <地點 id> <照片…> --caption "說明"`。兩種都會縮成長邊 1600px＋400px 縮圖 `NN.thumb.jpg`、**去掉 EXIF（含 GPS）**，放進 `static/adventure-map/photos/<地點 id>/`；支援 HEIC。地點 id 用 SQL 查 `dating_map_places`
-   - **直接掛在成就上**：資料夾用 `ach-<成就 id>`（收件匣「`ach-18 奇美博物館`」、指令 `add-photos.py ach-18 …`），成就牆先列這個資料夾再列連結地點的。使用者點名「某成就放照片」而成就沒連地點時用這個，不要為了放照片去連或新增地點：地點從網頁刪掉，照片就跟著從成就牆消失（奇美博物館發生過）
-2. 說明寫在同資料夾 `captions.txt`，每行「`01.jpg 說明`」，可直接改
-3. `layouts/adventure-map/list.html` 建置時用 `readDir` 掃資料夾注入 `window.DATING_MAP_PHOTOS`，`photos.ts` 負責顯示；沒有清單檔要維護，加檔案就會出現
+**加照片**：網頁上行程卡片與已解鎖成就的「📷 加照片」；電腦用 `photos-inbox/<地點名稱>/` 加 `uv run scripts/add-photos.py`（說明在 `photos-inbox/README.md`），或 `uv run scripts/add-photos.py <地點 id 或 ach-成就 id> <照片…> --caption "說明"`。使用者請你放照片時用後者
 
-- **不要直接放手機原圖**：檔案 3–5 MB 會撐大 git 歷史（刪了也還在），且 EXIF 有 GPS
-- **照片掛在使用者放的那個地點資料夾**，不要依照片內容改掛別處：通常是為了讓連結該地點的成就在成就牆出現照片
-- 地點卡片的照片只在「🧭 行程」分頁出現（已去過的地點都在那裡）；成就牆收集該成就所有連結地點的照片，只有已解鎖才顯示
+- **照片掛在使用者放的那個地方**，不要依照片內容改掛別處；使用者點名「某成就放照片」就用 `ach-<成就 id>`，不要為了放照片去連或新增地點
+- **不要把照片 commit 進 repo**：repo 公開。pre-commit 已不處理照片，收件匣除了 README 都 gitignore
+- 照片只掛在行程地點或成就；地點、成就被刪時照片留著，列在回憶相簿「沒有掛在任何地方」（刻意不設外鍵，`target_name` 記原名稱）
+
+**看照片**：`<img>` 不能帶密碼 header，所以網頁用密碼向 `POST /session` 換通行碼，附在圖片網址 `?t=`。通行碼對齊每週、有效 7–14 天，存在 localStorage `adv-photo-session`。圖片讀不到時 `photos.ts` `renewOnce` 每個通行碼只換一次，換了還是不行就顯示 🖼️ 佔位圖。懷疑通行碼外流：重設 `PHOTO_SIGNING_KEY`，舊的立刻失效
+
+**刪除**：先進垃圾桶 30 天。滿 30 天的由 Worker 在有人進站換通行碼時於背景清（每次最多 20 張，先刪檔再刪紀錄）；到期由資料庫時鐘判斷（`dating_map_photo_usage` 的 `expired`）
+
+**容量**：資料庫加總含垃圾桶超過 9,000,000,000 bytes 就拒收（免費 10 GB）；單張上限 1 MB、縮圖 200 KB，改上限要同時改 `rules.ts`、`photo-encode.ts`、`photo_store.py`
+
+**iPhone Safari 的 canvas 輸出會自帶 EXIF 區段**，Worker 一律拒收含 APP1／APP13 的檔案，所以 `photo-encode.ts` `stripJpegMetadata` 上傳前要再剝一次，不要拿掉
+
+**部署 Worker**：在 `workers/photo-store/` 跑 `npx wrangler deploy`（要先 `npx wrangler login`）。bucket 保持私有，不要開 r2.dev 或綁網域。免費方案每次請求 CPU 10 ms，實測 0.4 MB 照片中位數 4 ms；改 Worker 後用 `npx wrangler tail adventure-map-photos --format json` 看 `cpuTime`
+
+**備份**：`uv run scripts/backup-photos.py [--out 資料夾]` 只下載本機沒有的，並存當天紀錄；本機檔案不刪，有失敗回傳 1
+
+**檢查**：`npx -y tsx scripts/check-photo-store.ts`（Worker）、`npx -y tsx scripts/check-photo-index.ts`（清單合併、縮圖）、`npx -y tsx scripts/check-achievement-memory-albums.ts`、`uv run scripts/test_photo_scripts.py`
+
+**舊照片搬移期間**：`static/adventure-map/photos/` 的舊檔與 `list.html` 注入的 `DATING_MAP_PHOTOS` 還在，`photos.ts` `buildPhotoIndex` 遇到有 `legacy_path` 紀錄的就不顯示靜態檔。使用者驗收後才移除

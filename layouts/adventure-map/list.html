@@ -4,6 +4,8 @@
 <script>
   window.DATING_MAP_SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co";
   window.DATING_MAP_SUPABASE_KEY = "sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-";
+  {{/* 回憶照片的 Cloudflare Worker（workers/photo-store/），沒有進站密碼拿不到照片 */}}
+  window.DATING_MAP_PHOTO_API = "https://adventure-map-photos.tom890108159.workers.dev";
 </script>
 {{/* ─── 回憶照片：掃 static/adventure-map/photos/<地點 id>/ 的 .jpg（略過 .thumb.jpg 縮圖）與 captions.txt ─── */}}
 {{ $photoDir := "static/adventure-map/photos" }}

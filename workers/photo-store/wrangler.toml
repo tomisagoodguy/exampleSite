@@ -1,0 +1,18 @@
+# 回憶照片 Worker。部署：在這個資料夾跑 `npx wrangler deploy`
+# 密鑰 PHOTO_SIGNING_KEY 用 `npx wrangler secret put PHOTO_SIGNING_KEY` 設定，不寫在這裡
+name = "adventure-map-photos"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
+
+# bucket 保持私有：不要開 r2.dev 公開網址或綁自訂網域
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "adventure-map-photos"
+
+[vars]
+# 與 layouts/adventure-map/list.html 相同，設計上可公開
+SUPABASE_URL = "https://ugjqncbaaeghujjpkvnv.supabase.co"
+SUPABASE_KEY = "sb_publishable_9ollFNeSr2qtQy_B1RVUig_aFuGWpk-"
+ALLOWED_ORIGINS = "https://tomisagoodguy.github.io,http://localhost:1313,http://localhost:1314"

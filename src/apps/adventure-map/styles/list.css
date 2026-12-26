@@ -3051,6 +3051,17 @@ button.adv-ach-place small {
   font-size: 1.15rem;
 }
 
+.adv-memory-hint {
+  margin: -6px 0 10px;
+  color: var(--adv-muted);
+  font-size: 0.85rem;
+}
+
+.adv-memory-photo > .adv-card-btn {
+  min-height: 36px;
+  margin: 0 8px 8px;
+}
+
 .adv-memory-album {
   margin: 0 0 16px;
   padding: 12px;

@@ -1461,6 +1461,8 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
     padding: 0;
   }
   .adv-modal {
+    /* 高度要含內距，不然整個視窗往上超出螢幕、標題被切掉 */
+    box-sizing: border-box;
     border: 0;
     border-radius: 0;
     max-height: 100vh;
@@ -1873,6 +1875,80 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   display: block;
 }
 
+.adv-photo-add { margin: 6px 0 2px; }
+
+/* 📷 上傳視窗（photo-upload.ts） */
+.adv-photo-up {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.adv-photo-up__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+
+.adv-photo-up__pic {
+  flex: 0 0 64px;
+  display: grid;
+  place-items: center;
+  height: 64px;
+  border: 2px solid var(--adv-ink);
+  border-radius: 12px;
+  background: var(--adv-chip);
+  overflow: hidden;
+}
+
+.adv-photo-up__pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.adv-photo-up__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.adv-photo-up__state {
+  margin-top: 2px;
+  color: var(--adv-muted);
+  font-size: 0.8rem;
+}
+
+.adv-photo-up__state:empty { display: none; }
+
+.adv-photo-up__btn {
+  flex: none;
+  min-width: 40px;
+  min-height: 40px;
+  justify-content: center;
+}
+
+.adv-photo-up__btn[hidden] { display: none; }
+
+.adv-photo-up__note {
+  margin: 12px 0 0;
+  color: var(--adv-muted);
+  font-size: 0.8rem;
+}
+
+/* 照片讀不到（Worker 連不上、通行碼換不到）或還沒拿到通行碼 */
+.adv-photo-missing {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  background: var(--adv-chip);
+  font-size: 1.6rem;
+  opacity: 0.6;
+}
+
 .adv-photo-more {
   position: absolute;
   inset: 0;
@@ -1909,8 +1985,8 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
 
 .adv-photo-viewer__img {
   max-width: 100%;
-  max-height: calc(100vh - 120px);
-  max-height: calc(100dvh - 120px);
+  max-height: calc(100vh - 190px);
+  max-height: calc(100dvh - 190px);
   border: 3px solid var(--adv-paper);
   border-radius: 16px;
   object-fit: contain;
@@ -1918,6 +1994,15 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   user-select: none;
   -webkit-user-drag: none;
   will-change: transform;
+}
+
+.adv-photo-viewer__img[hidden],
+.adv-photo-viewer__missing[hidden] { display: none; }
+
+.adv-photo-viewer__missing {
+  padding: 48px 24px;
+  color: #fff;
+  font-size: 1.05rem;
 }
 
 .adv-photo-viewer.is-zoomed .adv-photo-viewer__img { cursor: grab; }
@@ -1931,6 +2016,58 @@ body.dark-mode :is(.adv-modal, .adv-tripmap) a {
   color: var(--adv-ink);
   font-size: 0.95rem;
   text-align: center;
+}
+
+.adv-photo-viewer__tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.adv-photo-viewer__tools[hidden] { display: none; }
+.adv-photo-viewer.is-zoomed .adv-photo-viewer__tools { visibility: hidden; }
+
+.adv-photo-viewer__tools .adv-card-btn {
+  min-height: 40px;
+  background: var(--adv-paper);
+}
+
+/* 📍 換地方的清單（photo-manage.ts） */
+.adv-photo-targets {
+  display: grid;
+  gap: 6px;
+  max-height: 50vh;
+  margin-top: 12px;
+  overflow-y: auto;
+}
+
+.adv-photo-targets p {
+  margin: 6px 0;
+  color: var(--adv-muted);
+  font-size: 0.85rem;
+}
+
+.adv-photo-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 2px solid var(--adv-line);
+  border-radius: 12px;
+  background: var(--adv-card);
+  color: var(--adv-ink);
+  font-family: var(--adv-font);
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.adv-photo-target small {
+  flex: none;
+  color: var(--adv-muted);
 }
 
 .adv-photo-viewer__close,

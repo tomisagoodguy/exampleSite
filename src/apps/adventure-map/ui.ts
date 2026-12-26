@@ -27,7 +27,7 @@ import {
 } from './supabase';
 import { speechSupported, speak, stopSpeech, currentSpeech, setSpeechListener, SpeechState } from './voice';
 import { PosterData, PosterStop, drawPoster, drawGantt, ganttAvailable, ensurePosterFonts, exportPng } from './poster';
-import { bindPhotoGallery, photoStripHTML, type Photo } from './photos';
+import { bindPhotoGallery, loosePhotos, photoAddHTML, photoStripHTML, photoThumbHTML, trashedPhotos, type Photo } from './photos';
 import {
   buildMemoryTimeline,
   buildThemeAlbums,
@@ -381,6 +381,7 @@ function itineraryCard(place: PlaceEntry, position: number, dayTotal: number): s
       ${staleBannerHTML(place)}
       ${place.note ? `<p class="adv-card-note">${noteHTML(place.note)}</p>` : ''}
       ${photoStripHTML([place.id])}
+      <div class="adv-photo-add">${photoAddHTML('place', place.id)}</div>
       <div class="adv-card-actions adv-card-actions--collapsible${actionsOpen}" id="adv-more-actions-${place.id}">
         ${moveButtons}
         ${place.lat != null && place.lng != null
@@ -2242,6 +2243,7 @@ function achievementCardHTML(a: Achievement, placeById: Map<number, PlaceEntry>)
   const action = (!unlock
     ? `<button class="adv-card-btn adv-card-btn--primary" data-ach-action="unlock" data-ach-id="${a.id}">🏆 我們完成了</button>`
     : `<button class="adv-card-btn adv-card-btn--primary" data-ach-action="note" data-ach-id="${a.id}">📝 寫我的心得</button>` +
+      photoAddHTML('achievement', a.id) +
       (unlock.via === 'manual'
         ? `<button class="adv-card-btn adv-card-btn--ghost" data-ach-action="undo" data-ach-id="${a.id}">取消解鎖</button>`
         : '')) +
@@ -2286,15 +2288,16 @@ export interface AchievementHandlers {
 /** 成就分頁的冊子、相簿或「🏮 點亮台灣」檢視 */
 export type AchievementView = AchievementBook | 'light' | 'albums';
 
-function memoryPhotoHTML(photo: Photo, index: number, detail = ''): string {
+function memoryPhotoHTML(photo: Photo, index: number, detail = '', action = ''): string {
   const alt = photo.caption || detail || '回憶照片';
   return `
     <figure class="adv-memory-photo">
       <button type="button" class="adv-memory-photo__open" data-memory-photo-index="${index}" aria-label="看照片：${esc(alt)}">
-        <img src="${esc(photo.thumb)}" alt="${esc(alt)}" loading="lazy" decoding="async">
+        ${photoThumbHTML(photo, alt)}
       </button>
       ${photo.caption ? `<figcaption>${esc(photo.caption)}</figcaption>` : ''}
       ${detail ? `<div class="adv-memory-photo__meta">${esc(detail)}</div>` : ''}
+      ${action}
     </figure>
   `;
 }
@@ -2302,7 +2305,9 @@ function memoryPhotoHTML(photo: Photo, index: number, detail = ''): string {
 function renderMemoryAlbums(
   wall: HTMLElement,
   themeAlbums: ThemeAlbum[],
-  timeline: MemoryTimelineEntry[]
+  timeline: MemoryTimelineEntry[],
+  loose: Photo[],
+  trash: { photo: Photo; daysLeft: number }[]
 ) {
   const themeHTML = themeAlbums.map((album) => `
     <article class="adv-memory-album">
@@ -2339,7 +2344,22 @@ function renderMemoryAlbums(
       <nav class="adv-memory-nav" aria-label="相簿導覽">
         <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-themes">🎞️ 主題相簿</a>
         <a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-timeline">🕰️ 全部回憶</a>
+        ${loose.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-loose">📎 沒有掛在任何地方 ${loose.length}</a>` : ''}
+        ${trash.length ? `<a class="adv-card-btn adv-card-btn--ghost" href="#adv-memory-trash">🗑️ 垃圾桶 ${trash.length}</a>` : ''}
       </nav>
+      ${loose.length ? `
+      <section class="adv-memory-section" id="adv-memory-loose">
+        <h2>📎 沒有掛在任何地方 <span class="adv-memory-count">${loose.length}</span></h2>
+        <p class="adv-memory-hint">原本的地點或成就被刪掉了，照片還留著，可以重新掛到別的地方。</p>
+        <div class="adv-memory-gallery" data-memory-gallery="loose">
+          ${loose.map((photo, i) => memoryPhotoHTML(
+            photo,
+            i,
+            `原本在「${photo.record?.target_name || ''}」`,
+            `<button type="button" class="adv-card-btn" data-photo-move="${photo.record?.id}">📍 重新掛</button>`
+          )).join('')}
+        </div>
+      </section>` : ''}
       <section class="adv-memory-section" id="adv-memory-themes">
         <h2>🎞️ 主題相簿</h2>
         ${themeHTML || '<p class="adv-ach-wall-empty">解鎖成就並新增照片後，主題相簿會自動整理在這裡。</p>'}
@@ -2350,6 +2370,19 @@ function renderMemoryAlbums(
           ? `<div class="adv-memory-timeline" data-memory-gallery="timeline">${timelineHTML}</div>`
           : '<p class="adv-ach-wall-empty">目前沒有可瀏覽的成就照片。</p>'}
       </section>
+      ${trash.length ? `
+      <section class="adv-memory-section" id="adv-memory-trash">
+        <h2>🗑️ 垃圾桶 <span class="adv-memory-count">${trash.length}</span></h2>
+        <p class="adv-memory-hint">刪除滿 30 天就會永久消失，在那之前都能救回。</p>
+        <div class="adv-memory-gallery" data-memory-gallery="trash">
+          ${trash.map(({ photo, daysLeft }, i) => memoryPhotoHTML(
+            photo,
+            i,
+            `「${photo.record?.target_name || ''}」· 剩 ${daysLeft} 天`,
+            `<button type="button" class="adv-card-btn" data-photo-restore="${photo.record?.id}">↩️ 救回</button>`
+          )).join('')}
+        </div>
+      </section>` : ''}
     </div>
   `;
 
@@ -2359,6 +2392,10 @@ function renderMemoryAlbums(
   }
   const timelineGallery = wall.querySelector<HTMLElement>('[data-memory-gallery="timeline"]');
   if (timelineGallery) bindPhotoGallery(timelineGallery, timeline.map((entry) => entry.photo));
+  const looseGallery = wall.querySelector<HTMLElement>('[data-memory-gallery="loose"]');
+  if (looseGallery) bindPhotoGallery(looseGallery, loose);
+  const trashGallery = wall.querySelector<HTMLElement>('[data-memory-gallery="trash"]');
+  if (trashGallery) bindPhotoGallery(trashGallery, trash.map(({ photo }) => photo));
 }
 
 /** 成就分頁：冊子切換 + 稱號 + 徽章進度（兼分類篩選）+ 成就卡片；選「點亮台灣」時只畫冊子切換，內容由 lightup.ts 畫在 #adv-light-mount */
@@ -2449,7 +2486,7 @@ export function renderAchievements(
         visitDate: place.visit_date,
       }))
     );
-    renderMemoryAlbums(wall, themeAlbums, timeline);
+    renderMemoryAlbums(wall, themeAlbums, timeline, loosePhotos(placeById.keys(), unlockOf.keys()), trashedPhotos());
     document.querySelectorAll('.adv-section-count[data-section="achievements"]').forEach((el) => {
       el.textContent = `${everything.filter(isUnlocked).length}`;
     });

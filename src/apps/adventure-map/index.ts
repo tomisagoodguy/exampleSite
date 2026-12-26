@@ -68,7 +68,16 @@ import type { LedgerState } from './ledger';
 import type { LightInput } from './lightup';
 import { currentMonth, localDate } from './dates';
 import { markCachedRender, markFreshRender, readRenderMarks } from './vitals-marks';
-import { setupPhotoViewer, folderPhotos } from './photos';
+import {
+  setupPhotoViewer,
+  setupPhotoFallback,
+  setPhotoRecords,
+  setPhotoToken,
+  folderPhotos,
+  photoRecord,
+  replacePhotoRecord,
+  type PhotoRecord,
+} from './photos';
 import { countyOf } from './countymap';
 import type { IslandFlag, IslandRoute } from './island3d';
 import { captureCard, flyCard } from './fly';
@@ -174,6 +183,14 @@ import {
   upsertCategory,
   deleteCategory,
   subscribeToChanges,
+  fetchPhotos,
+  fetchPhotoSession,
+  storedPhotoToken,
+  uploadPhoto,
+  setPhotoCaption,
+  movePhoto,
+  trashPhoto,
+  restorePhoto,
   setReadPassphrase,
   verifyPassphrase,
   fetchLedger,
@@ -367,6 +384,7 @@ class DatingMapApp {
   private searchTimer: number | null = null;
   private identity: Identity | null = null;
   private refreshTimer: number | null = null;
+  private photoLoadSeq = 0;
   /** 第一次就用記住的密碼驗過（init 用來判斷同時讀的那批資料能不能用） */
   private verifiedFirstTry = false;
   /** 最近一次 loadAllData 裡公帳那幾種的讀取（不擋第一次畫面） */
@@ -496,7 +514,144 @@ class DatingMapApp {
     this.setupFilterToggle();
     this.setupPullToRefresh();
     this.setupIntro();
-    setupPhotoViewer();
+    setupPhotoViewer({
+      editCaption: (record) => this.editPhotoCaption(record),
+      move: (record) => this.movePhotoTo(record),
+      trash: (record) => this.trashPhoto(record),
+    });
+    this.setupPhotos();
+  }
+
+  /** 📷 照片清單不擋首屏，畫面出來後才讀；存過的通行碼先用，免得等 Worker 回應 */
+  private setupPhotos() {
+    setPhotoToken(storedPhotoToken());
+    setupPhotoFallback(() => this.loadPhotoSession());
+    void this.loadPhotos();
+    void this.loadPhotoSession();
+    // 卡片每次重畫都換掉 DOM，用委派只綁一次
+    document.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const btn = target.closest<HTMLElement>('[data-photo-add]');
+      if (btn) this.pickPhotos(btn.dataset.photoAdd === 'achievement' ? 'achievement' : 'place', Number(btn.dataset.photoTarget));
+      // 回憶相簿的「沒有掛在任何地方」與垃圾桶
+      const move = photoRecord(Number(target.closest<HTMLElement>('[data-photo-move]')?.dataset.photoMove));
+      if (move) void this.movePhotoTo(move);
+      const restore = photoRecord(Number(target.closest<HTMLElement>('[data-photo-restore]')?.dataset.photoRestore));
+      if (restore) void this.savePhoto((pw) => restorePhoto(pw, restore.id), '照片救回來了');
+    });
+  }
+
+  /** 改一張照片：存好就換掉畫面上那一列；失敗的提示由 withPassphrase 顯示 */
+  private async savePhoto(task: (pw: string) => Promise<PhotoRecord>, message: string): Promise<PhotoRecord | null> {
+    const next = await this.withPassphrase(task);
+    if (!next) return null;
+    replacePhotoRecord(next);
+    this.renderAll();
+    showToast(message);
+    return next;
+  }
+
+  private async loadPhotoManage() {
+    try {
+      return await import('./photo-manage');
+    } catch (err) {
+      console.error('照片管理載入失敗', err);
+      showToast('載入失敗，請檢查網路後再試');
+      return null;
+    }
+  }
+
+  private async editPhotoCaption(record: PhotoRecord): Promise<PhotoRecord | null> {
+    const caption = await (await this.loadPhotoManage())?.askCaption(record.caption);
+    if (caption == null || caption === record.caption) return null;
+    return this.savePhoto((pw) => setPhotoCaption(pw, record.id, caption), '說明存好了');
+  }
+
+  /** 只列照片看得到的地方：行程裡的地點、已解鎖的成就 */
+  private async movePhotoTo(record: PhotoRecord): Promise<PhotoRecord | null> {
+    const manage = await this.loadPhotoManage();
+    if (!manage) return null;
+    const placeById = new Map(this.allPlaces.map((p) => [p.id, p]));
+    const targets = [
+      ...this.achievements.flatMap((a) => {
+        const unlock = achievementUnlock(a, placeById);
+        return unlock ? [{ kind: 'achievement' as const, id: a.id, name: a.title, detail: unlock.date || '' }] : [];
+      }),
+      ...this.allPlaces
+        .filter((p) => p.status === 'confirmed' || p.status === 'done')
+        .map((p) => ({ kind: 'place' as const, id: p.id, name: p.name, detail: p.area || '' })),
+    ].filter((t) => t.kind !== record.target_kind || t.id !== record.target_id);
+    const target = await manage.askTarget(targets);
+    if (!target) return null;
+    return this.savePhoto((pw) => movePhoto(pw, record.id, target), `照片換到「${target.name}」了`);
+  }
+
+  private async trashPhoto(record: PhotoRecord): Promise<PhotoRecord | null> {
+    if (!(await openConfirmModal('照片會先放進回憶相簿的垃圾桶，30 天內都能救回。'))) return null;
+    return this.savePhoto((pw) => trashPhoto(pw, record.id), '已放進垃圾桶，30 天內可以救回');
+  }
+
+  /** 選檔視窗要在點擊當下就開（瀏覽器規定），選完才載入上傳分包 */
+  private pickPhotos(kind: 'place' | 'achievement', id: number) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.multiple = true;
+    input.hidden = true;
+    input.addEventListener('cancel', () => input.remove());
+    input.addEventListener('change', () => {
+      const files = [...(input.files || [])];
+      input.remove();
+      if (files.length) void this.addPhotos(kind, id, files);
+    });
+    // iPhone 上沒掛進頁面的 input 有時收不到 change
+    document.body.appendChild(input);
+    input.click();
+  }
+
+  private async addPhotos(kind: 'place' | 'achievement', id: number, files: File[]) {
+    const identity = await this.ensureIdentity();
+    if (!identity) return;
+    const targetName = kind === 'place'
+      ? this.allPlaces.find((p) => p.id === id)?.name
+      : this.achievements.find((a) => a.id === id)?.title;
+    try {
+      const { openPhotoUpload } = await import('./photo-upload');
+      openPhotoUpload({
+        targetName: targetName || '回憶',
+        files,
+        upload: async (item) => {
+          const pw = getStoredPassphrase();
+          if (!pw) throw new Error('密碼已失效，請重新整理頁面');
+          await uploadPhoto(pw, identity, { kind, id }, item);
+        },
+        onSaved: () => void this.loadPhotos(),
+      });
+    } catch (err) {
+      console.error('上傳功能載入失敗', err);
+      showToast('載入失敗，請檢查網路後再試');
+    }
+  }
+
+  /** 讀不到就沿用目前的清單，其他功能照常；連續觸發時只用最後一次的結果 */
+  private async loadPhotos() {
+    const seq = ++this.photoLoadSeq;
+    try {
+      const rows = await fetchPhotos();
+      if (seq === this.photoLoadSeq && setPhotoRecords(rows)) this.renderAll();
+    } catch (err) {
+      console.warn('讀取照片清單失敗', err);
+    }
+  }
+
+  private async loadPhotoSession() {
+    const pw = getStoredPassphrase();
+    if (!pw) return;
+    try {
+      if (setPhotoToken(await fetchPhotoSession(pw))) this.renderAll();
+    } catch (err) {
+      console.warn('照片服務連不上，照片先顯示佔位圖', err);
+    }
   }
 
   /**
@@ -995,6 +1150,11 @@ class DatingMapApp {
       if (table === 'dating_map_ledger' || table === 'dating_map_ledger_categories' || table === 'dating_map_ledger_balances' || table === 'dating_map_settings') {
         await Promise.all([this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadFeastDates()]);
         this.renderAll();
+        return;
+      }
+      // 📷 對方加了照片、改說明、換地方或刪除：只重讀照片清單
+      if (table === 'dating_map_photos') {
+        await this.loadPhotos();
         return;
       }
       // 排程匯入個人卡消費：只重讀那張表
@@ -3126,7 +3286,7 @@ class DatingMapApp {
     } catch (err) {
       console.error(err);
     }
-    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadFeastDates(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps()]);
+    await Promise.all([this.loadEvents(), this.loadGuides(), this.loadOccasions(), this.loadFeastDates(), this.loadStories(), this.loadAchievements(), this.loadTrips(), this.loadLedger(), this.loadLedgerCategories(), this.loadLedgerSettings(), this.loadPersonalSpend(), this.loadBank(), this.loadCountyStamps(), this.loadPhotos()]);
     this.renderAll();
     this.saveOffline();
   }

@@ -1,21 +1,9 @@
 #!/bin/sh
-# commit 時處理照片收件匣：photos-inbox/<地點>/ 的原圖壓縮成 static/adventure-map/photos/<id>/，
-# 原圖移到 photos-inbox/_done/（gitignore），這次 commit 只帶壓縮版
+# commit 時檢查破關地圖 bundle（分包缺檔、分包引用入口、list.html 少 ?v=），有問題就擋下
 # 啟用：git config core.hooksPath .githooks
+# 照片不走 commit：收件匣用 uv run scripts/add-photos.py 直接上傳
 root=$(git rev-parse --show-toplevel)
 
-# 先檢查破關地圖 bundle（分包缺檔、分包引用入口、list.html 少 ?v=），有問題就擋下 commit
 py=$(command -v python || command -v python3)
 PYTHONIOENCODING=utf-8 "$py" "$root/.githooks/check-bundle.py" || exit 1
-
-pending=$(find "$root/photos-inbox" -mindepth 1 -maxdepth 1 -type d ! -name _done 2>/dev/null)
-[ -z "$pending" ] && exit 0
-
-uv=$(command -v uv || echo "$HOME/.local/bin/uv")
-PYTHONIOENCODING=utf-8 "$uv" run "$root/scripts/add-photos.py" ||
-  echo "⚠️ 有照片資料夾沒處理，原因見該資料夾的 處理失敗.txt（那些原圖不會進這次 commit）"
-
-# 原圖一律不進 commit（處理失敗留在收件匣的也一樣），只留 README
-git reset -q -- "$root/photos-inbox"
-git add -- "$root/photos-inbox/README.md" "$root/static/adventure-map/photos"
 exit 0

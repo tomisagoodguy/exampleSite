@@ -148,7 +148,7 @@ deploy.bat                    # 便利包裝：git add → commit → push（最
 | `adventure-map-events-remind.md` | 改活動、個人提醒、健檢 | 活動資料來源與喜好、活動分頁、LINE 個人提醒、行程健檢／回憶／旅遊快訊、誠實提醒 |
 | `adventure-map-achievements-trips.md` | 改成就、點亮台灣、旅行卡片與介紹頁 | 成就兩張表與解鎖規則、點亮台灣、探索雷達、旅行介紹頁、行程地圖 |
 | `adventure-map-ledger.md` | 改公帳、記一筆、對帳 | 公帳欄位、核對、預算、外幣、寶寶的飲料、個人卡、銀行對帳單 |
-| `adventure-map-photos.md` | 加回憶照片 | 照片收件匣流程與 pre-commit |
+| `adventure-map-photos.md` | 加回憶照片、改照片上傳或 Worker（使用者請你放照片時要主動讀） | R2＋Worker＋紀錄表、加照片與收件匣、通行碼、垃圾桶、容量、備份、部署 |
 | `adventure-map-ui.md` | 改破關地圖分頁、版面，或用 Playwright 測 UI 前 | 分頁狀態與桌面／手機版面、成就分頁三段、願望清單收合、測 UI 的篩選列陷阱、不知道密碼也能測 UI |
 | `travel-skills.md` | 使用者要排旅行、查景點（多半不碰檔案，要主動讀） | 旅遊 skill 怎麼選、已移除的 skill、新旅行一條龍七步驟 |
 | `archify.md` | 要畫架構圖、流程圖（多半不碰檔案，要主動讀） | archify 什麼時候用、安裝、輸出位置、網路、不要做的事 |

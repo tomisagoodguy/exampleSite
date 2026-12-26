@@ -1,7 +1,7 @@
 /**
- * 回憶照片：檔案放在 repo 的 static/adventure-map/photos/<地點 id>/ 或 ach-<成就 id>/，
- * Hugo 建置時（list.html）掃資料夾注入 window.DATING_MAP_PHOTOS，這裡只負責顯示。
- * 照片是公開檔案，不經 Supabase、不需要密碼。
+ * 回憶照片：圖檔在私有 Cloudflare R2（Worker 在 workers/photo-store/），紀錄在 Supabase `dating_map_photos`。
+ * 搬移期間同時顯示 repo 裡的舊靜態照片（Hugo 建置時由 list.html 掃資料夾注入 window.DATING_MAP_PHOTOS）；
+ * 舊照片只要有對應紀錄（包括在垃圾桶裡的）就不再顯示靜態檔。
  */
 
 interface PhotoFolder {
@@ -10,16 +10,38 @@ interface PhotoFolder {
   captions: string;
 }
 
+/** dating_map_photos 的一列 */
+export interface PhotoRecord {
+  id: number;
+  object_key: string;
+  target_kind: 'place' | 'achievement';
+  target_id: number;
+  target_name: string;
+  caption: string;
+  bytes: number;
+  width: number;
+  height: number;
+  uploaded_by: string | null;
+  created_at: string;
+  deleted_at: string | null;
+  deleted_by: string | null;
+  /** 從 repo 搬來的原路徑，例如 ach-18/01.jpg */
+  legacy_path: string | null;
+}
+
 export interface Photo {
   src: string;
   thumb: string;
   caption: string;
+  /** 舊靜態照片沒有紀錄，不能改說明或刪除 */
+  record?: PhotoRecord;
 }
 
 declare global {
   interface Window {
     DATING_MAP_PHOTOS?: Record<string, PhotoFolder>;
     DATING_MAP_PHOTO_BASE?: string;
+    DATING_MAP_PHOTO_API?: string;
   }
 }
 
@@ -35,28 +57,178 @@ function parseCaptions(text: string): Map<string, string> {
   return map;
 }
 
-/** 照片資料夾名稱：地點 id，或 `ach-<成就 id>`（直接掛在成就上，地點被刪也還在） */
+/** 照片掛在哪：地點 id，或 `ach-<成就 id>`（直接掛在成就上，地點被刪也還在） */
 export type PhotoKey = number | `ach-${number}`;
 
-const cache = new Map<string, Photo[]>();
+export function recordPhoto(record: PhotoRecord, api: string, token: string | null): Photo {
+  const query = token ? `?t=${encodeURIComponent(token)}` : '';
+  return {
+    src: `${api}/photos/${record.object_key}.jpg${query}`,
+    thumb: `${api}/photos/${record.object_key}.thumb.jpg${query}`,
+    caption: record.caption,
+    record,
+  };
+}
+
+/** 把紀錄與舊靜態照片合成「掛在哪 → 照片」；舊照片照原檔名排前面，新照片依上傳順序接在後面 */
+export function buildPhotoIndex(input: {
+  records: readonly PhotoRecord[];
+  legacy: Record<string, PhotoFolder>;
+  legacyBase: string;
+  api: string;
+  token: string | null;
+}): Map<string, Photo[]> {
+  const { records, legacy, legacyBase, api, token } = input;
+  const migrated = new Set(records.map((r) => r.legacy_path).filter((path) => path != null));
+  const entries: { key: string; legacyPath: string | null; id: number; photo: Photo }[] = [];
+
+  for (const [key, folder] of Object.entries(legacy)) {
+    const captions = parseCaptions(folder.captions || '');
+    for (const file of folder.files) {
+      const legacyPath = `${key}/${file}`;
+      if (migrated.has(legacyPath)) continue;
+      const src = legacyBase + legacyPath;
+      const photo = { src, thumb: src.replace(/\.jpe?g$/i, '.thumb.jpg'), caption: captions.get(file) || '' };
+      entries.push({ key, legacyPath, id: 0, photo });
+    }
+  }
+  for (const record of records) {
+    if (record.deleted_at) continue;
+    const key = record.target_kind === 'achievement' ? `ach-${record.target_id}` : String(record.target_id);
+    entries.push({ key, legacyPath: record.legacy_path, id: record.id, photo: recordPhoto(record, api, token) });
+  }
+
+  entries.sort((a, b) => {
+    if (a.legacyPath && b.legacyPath) return a.legacyPath < b.legacyPath ? -1 : 1;
+    if (a.legacyPath || b.legacyPath) return a.legacyPath ? -1 : 1;
+    return a.id - b.id;
+  });
+  const index = new Map<string, Photo[]>();
+  for (const { key, photo } of entries) {
+    const list = index.get(key);
+    if (list) list.push(photo);
+    else index.set(key, [photo]);
+  }
+  return index;
+}
+
+/** 掛的地點或成就已經被刪掉的照片。清單是空的代表沒讀到，不能當成全被刪了 */
+export function findLoose(all: readonly PhotoRecord[], placeIds: Iterable<number>, achievementIds: Iterable<number>): PhotoRecord[] {
+  const alive = { place: new Set(placeIds), achievement: new Set(achievementIds) };
+  return all.filter((r) => !r.deleted_at && alive[r.target_kind].size > 0 && !alive[r.target_kind].has(r.target_id));
+}
+
+const DAY_MS = 86_400_000;
+/** 跟資料庫 dating_map_photo_restore 的期限一致 */
+const TRASH_DAYS = 30;
+
+/** 垃圾桶裡還能救回的照片，最近刪的在前 */
+export function findTrash(all: readonly PhotoRecord[], now: number): { record: PhotoRecord; daysLeft: number }[] {
+  return all
+    .flatMap((record) => {
+      if (!record.deleted_at) return [];
+      const left = Date.parse(record.deleted_at) + TRASH_DAYS * DAY_MS - now;
+      return left > 0 ? [{ record, daysLeft: Math.ceil(left / DAY_MS) }] : [];
+    })
+    .sort((a, b) => Date.parse(b.record.deleted_at || '') - Date.parse(a.record.deleted_at || ''));
+}
+
+// ─── 目前的清單與通行碼 ───
+
+let records: PhotoRecord[] = [];
+let token: string | null = null;
+let index: Map<string, Photo[]> | null = null;
+
+const photoApi = () => window.DATING_MAP_PHOTO_API || '';
+
+/** 換上新讀到的清單；跟原本一樣就回 false，不用重畫 */
+export function setPhotoRecords(next: PhotoRecord[]): boolean {
+  if (JSON.stringify(next) === JSON.stringify(records)) return false;
+  records = next;
+  index = null;
+  return true;
+}
+
+/** 改完一張（說明、換地方、刪除、救回）直接換掉那一列，不用等重讀 */
+export function replacePhotoRecord(next: PhotoRecord) {
+  records = records.map((r) => (r.id === next.id ? next : r));
+  index = null;
+}
+
+export function photoRecord(id: number): PhotoRecord | undefined {
+  return records.find((r) => r.id === id);
+}
+
+export function loosePhotos(placeIds: Iterable<number>, achievementIds: Iterable<number>): Photo[] {
+  return findLoose(records, placeIds, achievementIds).map((r) => recordPhoto(r, photoApi(), token));
+}
+
+export function trashedPhotos(): { photo: Photo; daysLeft: number }[] {
+  return findTrash(records, Date.now()).map(({ record, daysLeft }) => ({ photo: recordPhoto(record, photoApi(), token), daysLeft }));
+}
+
+/** 換上看照片的通行碼；同一週內拿到的都一樣，沒變就回 false */
+export function setPhotoToken(next: string | null): boolean {
+  if (next === token) return false;
+  token = next;
+  index = null;
+  return true;
+}
 
 export function folderPhotos(key: PhotoKey | string): Photo[] {
-  const name = String(key);
-  const hit = cache.get(name);
-  if (hit) return hit;
-  const folder = window.DATING_MAP_PHOTOS?.[name];
-  const base = `${window.DATING_MAP_PHOTO_BASE || '/adventure-map/photos/'}${name}/`;
-  const captions = parseCaptions(folder?.captions || '');
-  const photos = (folder?.files || [])
-    .slice()
-    .sort()
-    .map((file) => ({
-      src: base + file,
-      thumb: base + file.replace(/\.jpe?g$/i, '.thumb.jpg'),
-      caption: captions.get(file) || '',
-    }));
-  cache.set(name, photos);
-  return photos;
+  index ??= buildPhotoIndex({
+    records,
+    legacy: window.DATING_MAP_PHOTOS || {},
+    legacyBase: window.DATING_MAP_PHOTO_BASE || '/adventure-map/photos/',
+    api: photoApi(),
+    token,
+  });
+  return index.get(String(key)) || [];
+}
+
+// ─── 讀不到圖：通行碼過期就換一次再重畫，還是不行就顯示佔位圖 ───
+
+const MISSING_HTML = '<span class="adv-photo-missing" role="img" aria-label="照片暫時讀不到">🖼️</span>';
+
+let renewToken: (() => Promise<void>) | null = null;
+/** 失敗的通行碼 → 換過的結果；每個通行碼只換一次，不會反覆重試 */
+const renewals = new Map<string, Promise<boolean>>();
+
+/** 回傳有沒有換到不一樣的通行碼（一樣就代表問題不在過期） */
+function renewOnce(failed: string): Promise<boolean> {
+  if (token !== failed) return Promise.resolve(token != null);
+  let job = renewals.get(failed);
+  if (!job) {
+    job = (renewToken?.() ?? Promise.resolve()).then(() => token != null && token !== failed);
+    renewals.set(failed, job);
+  }
+  return job;
+}
+
+/** 圖片網址裡的通行碼；不是 R2 的照片回 null */
+function tokenOf(src: string): string | null {
+  const api = photoApi();
+  return api && src.startsWith(`${api}/photos/`) ? new URL(src).searchParams.get('t') : null;
+}
+
+/** 縮圖；還沒拿到通行碼時先放佔位圖，拿到後會重畫 */
+export function photoThumbHTML(photo: Photo, alt = photo.caption): string {
+  if (photo.record && !token) return MISSING_HTML;
+  return `<img src="${esc(photo.thumb)}" alt="${esc(alt)}" loading="lazy" decoding="async">`;
+}
+
+/** renew 要負責換通行碼並重畫；換不到就什麼都不做 */
+export function setupPhotoFallback(renew: () => Promise<void>) {
+  renewToken = renew;
+  // error 事件不會冒泡，要在捕獲階段聽
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || img.classList.contains('adv-photo-viewer__img')) return;
+    const failed = tokenOf(img.src);
+    if (!failed) return;
+    img.outerHTML = MISSING_HTML;
+    void renewOnce(failed);
+  }, true);
 }
 
 function esc(text: string): string {
@@ -78,14 +250,29 @@ export function photoStripHTML(keys: PhotoKey[]): string {
     <div class="adv-photo-strip">
       ${photos.slice(0, STRIP_MAX).map((p, i) => `
         <button type="button" class="adv-photo-thumb" data-photo-ids="${ids}" data-photo-index="${i}" title="${esc(p.caption || '看照片')}">
-          <img src="${esc(p.thumb)}" alt="${esc(p.caption)}" loading="lazy" decoding="async">
+          ${photoThumbHTML(p)}
           ${i === STRIP_MAX - 1 && more > 0 ? `<span class="adv-photo-more">+${more}</span>` : ''}
         </button>`).join('')}
     </div>
   `;
 }
 
-function openViewer(photos: Photo[], start: number) {
+/** 📷 加照片按鈕；點擊由 index.ts 委派處理 */
+export function photoAddHTML(kind: PhotoRecord['target_kind'], id: number): string {
+  return `<button type="button" class="adv-card-btn adv-card-btn--ghost" data-photo-add="${kind}" data-photo-target="${id}">📷 加照片</button>`;
+}
+
+/** 燈箱裡管理照片的動作；取消或失敗回 null（提示由呼叫端顯示） */
+export interface PhotoActions {
+  editCaption: (record: PhotoRecord) => Promise<PhotoRecord | null>;
+  move: (record: PhotoRecord) => Promise<PhotoRecord | null>;
+  trash: (record: PhotoRecord) => Promise<PhotoRecord | null>;
+}
+
+let actions: PhotoActions | null = null;
+
+function openViewer(list: Photo[], start: number) {
+  const photos = [...list];
   let index = start;
   const root = document.createElement('div');
   root.className = 'adv-photo-viewer';
@@ -95,7 +282,13 @@ function openViewer(photos: Photo[], start: number) {
     <button type="button" class="adv-photo-viewer__close" aria-label="關閉">✕</button>
     <figure class="adv-photo-viewer__figure">
       <img class="adv-photo-viewer__img" alt="" draggable="false">
+      <span class="adv-photo-viewer__missing" role="status" hidden>🖼️ 照片暫時讀不到</span>
       <figcaption class="adv-photo-viewer__caption"></figcaption>
+      <div class="adv-photo-viewer__tools" hidden>
+        <button type="button" class="adv-card-btn" data-viewer-act="editCaption">✏️ 編輯說明</button>
+        <button type="button" class="adv-card-btn" data-viewer-act="move">📍 換地方</button>
+        <button type="button" class="adv-card-btn adv-card-btn--danger" data-viewer-act="trash">🗑️ 刪除</button>
+      </div>
     </figure>
     ${photos.length > 1 ? `
       <button type="button" class="adv-photo-viewer__nav adv-photo-viewer__nav--prev" aria-label="上一張">‹</button>
@@ -103,6 +296,8 @@ function openViewer(photos: Photo[], start: number) {
   `;
   const img = root.querySelector('img') as HTMLImageElement;
   const caption = root.querySelector('figcaption') as HTMLElement;
+  const missing = root.querySelector('.adv-photo-viewer__missing') as HTMLElement;
+  const tools = root.querySelector('.adv-photo-viewer__tools') as HTMLElement;
 
   // ─── 縮放：雙指捏合／點兩下（電腦雙擊、滾輪）放大，放大後拖曳看細節 ───
   const MAX_ZOOM = 4;
@@ -137,11 +332,23 @@ function openViewer(photos: Photo[], start: number) {
     scale = 1;
     tx = ty = 0;
     apply();
-    img.src = p.src;
+    img.hidden = false;
+    missing.hidden = true;
+    // 開著燈箱時通行碼可能換過，網址用當下的重組
+    img.src = p.record ? recordPhoto(p.record, photoApi(), token).src : p.src;
     img.alt = p.caption;
     caption.textContent = `${p.caption}${photos.length > 1 ? `　${index + 1} / ${photos.length}` : ''}`;
     caption.hidden = !caption.textContent.trim();
+    // 舊靜態照片沒有紀錄、垃圾桶裡的要先救回，都不能改
+    tools.hidden = !actions || !p.record || p.record.deleted_at != null;
   };
+  img.addEventListener('error', () => {
+    const shown = index;
+    const failed = tokenOf(img.src);
+    img.hidden = true;
+    missing.hidden = false;
+    if (failed) void renewOnce(failed).then((renewed) => renewed && root.isConnected && index === shown && show());
+  });
   const step = (d: number) => {
     index = (index + d + photos.length) % photos.length;
     show();
@@ -150,7 +357,28 @@ function openViewer(photos: Photo[], start: number) {
     document.removeEventListener('keydown', onKey);
     root.remove();
   };
+  const act = async (name: keyof PhotoActions) => {
+    const photo = photos[index];
+    if (!actions || !photo.record) return;
+    const next = await actions[name](photo.record);
+    if (!next || !root.isConnected) return;
+    const at = photos.indexOf(photo);
+    if (name === 'editCaption') {
+      photos[at] = { ...photo, caption: next.caption, record: next };
+    } else {
+      // 換地方、刪除後就不屬於正在看的這一組了
+      photos.splice(at, 1);
+      if (!photos.length) {
+        close();
+        return;
+      }
+      index = Math.min(at, photos.length - 1);
+    }
+    show();
+  };
   const onKey = (e: KeyboardEvent) => {
+    // 上面疊著說明或換地方的視窗時，方向鍵與 Esc 是給那個視窗用的
+    if (document.querySelector('.adv-modal-backdrop')) return;
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowLeft') step(-1);
     else if (e.key === 'ArrowRight') step(1);
@@ -160,7 +388,9 @@ function openViewer(photos: Photo[], start: number) {
   let moved = false;
   root.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.closest('.adv-photo-viewer__nav--prev')) step(-1);
+    const tool = t.closest<HTMLElement>('[data-viewer-act]');
+    if (tool) void act(tool.dataset.viewerAct as keyof PhotoActions);
+    else if (t.closest('.adv-photo-viewer__nav--prev')) step(-1);
     else if (t.closest('.adv-photo-viewer__nav--next')) step(1);
     else if (t.closest('.adv-photo-viewer__close') || (t === root && !moved)) close();
   });
@@ -246,7 +476,8 @@ function openViewer(photos: Photo[], start: number) {
 }
 
 /** 卡片每次重繪都會換掉 DOM，所以縮圖點擊用 document 層級委派，只綁一次 */
-export function setupPhotoViewer() {
+export function setupPhotoViewer(photoActions: PhotoActions) {
+  actions = photoActions;
   document.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-photo-ids]');
     if (!btn) return;
