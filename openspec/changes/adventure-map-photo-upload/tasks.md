@@ -24,5 +24,5 @@
 ## 4. 驗收與收尾
 
 - [ ] 4.1 [after: 3.3] 使用者與寶寶各用自己的手機上傳一張照片，確認彼此看得到、舊照片都在，並在重新部署後再看一次；驗證：使用者明確回覆驗收通過
-- [ ] 4.2 [after: 4.1] 移除 `static/adventure-map/photos`、`list.html` 的照片注入碼與 `photos.ts` 的舊來源支援，更新 `.claude/rules/adventure-map-photos.md` 與 `photos-inbox/README.md`；動手前先跑一次備份；驗證：備份含全部照片、`yarn build` 與 Hugo 建置通過、正式站 24 張舊照片仍可顯示，文件不再指示把照片 commit 進 repo
+- [x] 4.2 [after: 4.1] 移除 `static/adventure-map/photos`、`list.html` 的照片注入碼與 `photos.ts` 的舊來源支援，更新 `.claude/rules/adventure-map-photos.md` 與 `photos-inbox/README.md`；動手前先跑一次備份；驗證：備份含全部照片、`yarn build` 與 Hugo 建置通過、正式站 24 張舊照片仍可顯示，文件不再指示把照片 commit 進 repo
 4.3 取消：使用者 2026-12-26 決定不設每週自動備份（手機裡都有原檔），要備份時手動執行 `scripts/backup-photos.py`

@@ -1,14 +1,6 @@
 /**
  * 回憶照片：圖檔在私有 Cloudflare R2（Worker 在 workers/photo-store/），紀錄在 Supabase `dating_map_photos`。
- * 搬移期間同時顯示 repo 裡的舊靜態照片（Hugo 建置時由 list.html 掃資料夾注入 window.DATING_MAP_PHOTOS）；
- * 舊照片只要有對應紀錄（包括在垃圾桶裡的）就不再顯示靜態檔。
  */
-
-interface PhotoFolder {
-  files: string[];
-  /** captions.txt 原文：每行「檔名 說明」 */
-  captions: string;
-}
 
 /** dating_map_photos 的一列 */
 export interface PhotoRecord {
@@ -35,29 +27,18 @@ export interface Photo {
   src: string;
   thumb: string;
   caption: string;
-  /** 舊靜態照片沒有紀錄，不能改說明或刪除 */
+  /** 沒有紀錄的不能改說明或刪除 */
   record?: PhotoRecord;
 }
 
 declare global {
   interface Window {
-    DATING_MAP_PHOTOS?: Record<string, PhotoFolder>;
-    DATING_MAP_PHOTO_BASE?: string;
     DATING_MAP_PHOTO_API?: string;
   }
 }
 
 /** 一個縮圖列最多顯示幾張，其餘在燈箱裡左右切換 */
 const STRIP_MAX = 4;
-
-function parseCaptions(text: string): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const line of text.split(/\r?\n/)) {
-    const m = line.trim().match(/^(\S+)\s+(.+)$/);
-    if (m) map.set(m[1], m[2].trim());
-  }
-  return map;
-}
 
 /** 照片掛在哪：地點 id，或 `ach-<成就 id>`（直接掛在成就上，地點被刪也還在） */
 export type PhotoKey = number | `ach-${number}`;
@@ -72,28 +53,15 @@ export function recordPhoto(record: PhotoRecord, api: string, token: string | nu
   };
 }
 
-/** 把紀錄與舊靜態照片合成「掛在哪 → 照片」；舊照片照原檔名排前面，新照片依上傳順序接在後面 */
+/** 把紀錄整理成「掛在哪 → 照片」；從 repo 搬來的照原檔名排前面，其他依上傳順序接在後面 */
 export function buildPhotoIndex(input: {
   records: readonly PhotoRecord[];
-  legacy: Record<string, PhotoFolder>;
-  legacyBase: string;
   api: string;
   token: string | null;
 }): Map<string, Photo[]> {
-  const { records, legacy, legacyBase, api, token } = input;
-  const migrated = new Set(records.map((r) => r.legacy_path).filter((path) => path != null));
+  const { records, api, token } = input;
   const entries: { key: string; legacyPath: string | null; id: number; photo: Photo }[] = [];
 
-  for (const [key, folder] of Object.entries(legacy)) {
-    const captions = parseCaptions(folder.captions || '');
-    for (const file of folder.files) {
-      const legacyPath = `${key}/${file}`;
-      if (migrated.has(legacyPath)) continue;
-      const src = legacyBase + legacyPath;
-      const photo = { src, thumb: src.replace(/\.jpe?g$/i, '.thumb.jpg'), caption: captions.get(file) || '' };
-      entries.push({ key, legacyPath, id: 0, photo });
-    }
-  }
   for (const record of records) {
     if (record.deleted_at) continue;
     const key = record.target_kind === 'achievement' ? `ach-${record.target_id}` : String(record.target_id);
@@ -185,8 +153,6 @@ export function setPhotoToken(next: string | null): boolean {
 export function folderPhotos(key: PhotoKey | string): Photo[] {
   index ??= buildPhotoIndex({
     records,
-    legacy: window.DATING_MAP_PHOTOS || {},
-    legacyBase: window.DATING_MAP_PHOTO_BASE || '/adventure-map/photos/',
     api: photoApi(),
     token,
   });
