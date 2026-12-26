@@ -191,6 +191,7 @@ class FakeApi:
     places_status: int = 200
     categories: list[dict[str, Any]] = field(default_factory=list)
     proposals: list[dict[str, Any]] = field(default_factory=list)
+    updates: list[dict[str, Any]] = field(default_factory=list)
 
     def handle(self, route: Route) -> None:
         """回應一個 REST 請求；沒有特別規則的交給稽核腳本的 handler。"""
@@ -217,6 +218,9 @@ class FakeApi:
             }
             self.places = [*self.places, row]
             self.reply(route, row)
+        elif path.endswith("/rpc/dating_map_update"):
+            self.updates.append(req.post_data_json)
+            self.reply(route, self.places[0])
         elif path.endswith("/dating_map_places") and self.places_status != 200:
             self.reply(route, {"message": "壞掉了"}, self.places_status)
         elif path.endswith("/dating_map_categories"):
@@ -611,12 +615,217 @@ def modal_backdrop(base: str) -> list[str]:
         return []
 
 
+def fake_trip() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """花蓮兩條、台南兩條一日懶人包與它們的地點；花蓮第一條的 08:00 那站第一天趕不到。"""
+    base = next(r for r in audit.build_places() if r["status"] == "idea")
+    places, guides = [], []
+    routes = [
+        (1, "花蓮縣花蓮市", 24.05, 121.6, ["08:00", "14:00", None]),
+        (2, "花蓮縣花蓮市", 23.95, 121.6, ["10:00", "20:00"]),
+        (3, "台南市中西區", 23.0, 120.2, ["09:00", "11:00", "13:00", "15:00", "17:00"]),
+        (
+            4,
+            "台南市中西區",
+            22.95,
+            120.2,
+            ["09:00", "11:00", "13:00", "15:00", "17:00"],
+        ),
+    ]
+    for gid, area, lat, lng, times in routes:
+        stops = []
+        for i, when in enumerate(times):
+            pid = 70000 + gid * 10 + i
+            places.append(
+                {
+                    **base,
+                    "id": pid,
+                    "name": f"測試站{gid}{i}<b>",
+                    "area": area,
+                    "lat": lat + i * 0.001,
+                    "lng": lng,
+                    "visit_date": None,
+                    "reactions": {},
+                }
+            )
+            stops.append(
+                {
+                    "id": pid,
+                    "guide_id": gid,
+                    "seq": i + 1,
+                    "label": f"測試站{gid}{i}<b>",
+                    "place_id": pid,
+                    "time_text": when,
+                    "transit": None,
+                    "tip": "假日要排隊" if gid == 4 and i == 0 else None,
+                    "must_try": None,
+                    "cost": None,
+                }
+            )
+        guides.append({**GUIDE, "id": gid, "title": f"測試路線{gid}", "stops": stops})
+    return places, guides
+
+
+def _island_views(base: str, mobile: bool) -> list[str]:
+    """立體小島的共用步驟。"""
+    for scheme in ("light", "dark"):
+        size = "手機" if mobile else "桌面"
+        places, guides = fake_trip()
+        with session(
+            base, "island_views", FakeApi(places=places, guides=guides), mobile
+        ) as s:
+            page = s.page
+            page.emulate_media(color_scheme=scheme)
+            s.open()
+            if mobile:
+                page.click("#adv-tabbar [data-group-target=explore]")
+                page.click("#adv-subnav [data-tab-target=idea]")
+            page.click("[data-idea-map]")
+            views = page.locator("#adv-idea-map .adv-island-views button")
+            expect(views).to_have_count(3)
+            pressed = "els=>els.map(e=>e.getAttribute('aria-pressed')).join()"
+            assert views.evaluate_all(pressed) == "false,true,false", "一開始應該是斜看"
+            page.wait_for_timeout(900)
+            for i, label in enumerate(("top", "tilt", "low")):
+                views.nth(i).click()
+                page.wait_for_timeout(1200)
+                want = ",".join("true" if j == i else "false" for j in range(3))
+                assert views.evaluate_all(pressed) == want, (
+                    f"按了第 {i + 1} 顆卻是 {views.evaluate_all(pressed)}"
+                )
+                page.locator("#adv-idea-map").screenshot(
+                    path=str(
+                        OUT
+                        / f"island_views-{label}-{'m' if mobile else 'd'}-{scheme}.png"
+                    )
+                )
+            if not mobile:
+                box = page.locator("#adv-idea-map .adv-island-canvas").bounding_box()
+                assert box
+                x, y = box["x"] + 30, box["y"] + 40
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x + 60, y + 10, steps=5)
+                page.mouse.up()
+                assert views.evaluate_all(pressed) == "false,false,false", (
+                    "拖曳後不該還亮著"
+                )
+            page.click("#adv-idea-map .adv-island-tools button[title=回到原本的角度]")
+            assert views.evaluate_all(pressed) == "false,true,false", "⌂ 應該回到斜看"
+            if mobile:
+                low = page.evaluate(
+                    "()=>document.querySelector('.adv-island-tools').getBoundingClientRect().top"
+                    "-document.querySelector('.adv-island-canvas').getBoundingClientRect().bottom"
+                )
+                assert low >= -1, f"手機工具列蓋住地圖 {-low}px"
+            foods = page.locator("#adv-idea-map .adv-cmap-food")
+            expect(foods).to_have_count(0)
+            page.select_option("#adv-idea-map .adv-cmap-select", "台南市")
+            expect(foods).to_have_count(4)
+            href = foods.first.get_attribute("href") or ""
+            assert "%E5%8F%B0%E5%8D%97%E5%B8%82" in href, f"名產連結沒帶縣市：{href}"
+            page.wait_for_timeout(900)
+            page.locator("#adv-idea-map").screenshot(
+                path=str(
+                    OUT / f"island_views-foods-{'m' if mobile else 'd'}-{scheme}.png"
+                )
+            )
+            s.no_overflow(f"{size}名產列")
+            page.click("#adv-idea-map [data-cmap-mode]")
+            expect(foods).to_have_count(4)
+            page.click("#adv-idea-map [data-county-clear]")
+            expect(foods).to_have_count(0)
+            s.no_errors()
+    return ["白天、夜晚都走過"]
+
+
+def island_views_mobile(base: str) -> list[str]:
+    """手機立體小島：三種視角來回切、拖曳、選縣市看名產，日夜都不超出。"""
+    return _island_views(base, True)
+
+
+def island_views_desktop(base: str) -> list[str]:
+    """桌面立體小島：三種視角來回切、拖曳、選縣市看名產，日夜都不超出。"""
+    return _island_views(base, False)
+
+
+def _planner_hours(base: str, mobile: bool) -> list[str]:
+    """長假規劃器的共用步驟。"""
+    for scheme in ("light", "dark"):
+        tag = f"{'m' if mobile else 'd'}-{scheme}"
+        places, guides = fake_trip()
+        api = FakeApi(places=places, guides=guides)
+        with session(base, "planner_hours", api, mobile) as s:
+            page = s.page
+            page.emulate_media(color_scheme=scheme)
+            s.open()
+            if mobile:
+                page.click("#adv-tabbar [data-group-target=explore]")
+                page.click("#adv-subnav [data-tab-target=guides]")
+            else:
+                page.click("#adv-deskbar [data-desk-target=guides]")
+            page.click("#adv-trip-planner")
+            page.click("[data-tp-days='2']")
+            page.click("#adv-tp-run")
+            expect(page.locator(".adv-tp-opt")).to_have_count(2)
+            expect(
+                page.locator(".adv-tp-day__line--missed, .adv-tp-hours")
+            ).to_have_count(0)
+
+            page.fill("#adv-tp-depart", "09:00")
+            page.fill("#adv-tp-home", "20:00")
+            page.click("[data-tp-flag=slow]")
+            page.click("[data-tp-flag=avoidQueue]")
+            s.shot(f"form-{tag}")
+            page.click("#adv-tp-run")
+            hualien = page.locator(".adv-tp-opt", has_text="花蓮")
+            expect(hualien).to_contain_text("第一天約 11:30 到")
+            expect(hualien.locator(".adv-tp-day__line--missed").first).to_contain_text(
+                "測試站10<b>"
+            )
+            tainan = page.locator(".adv-tp-opt", has_text="台南")
+            expect(tainan).to_contain_text("比慢步調多")
+            expect(tainan).to_contain_text("可能要排隊：測試站40<b>")
+            page.wait_for_timeout(700)
+            hualien.scroll_into_view_if_needed()
+            s.shot(f"result-{tag}")
+            s.no_overflow("規劃結果")
+            wide = page.evaluate(
+                "()=>{const m=document.querySelector('.adv-modal--planner');return m.scrollWidth-m.clientWidth}"
+            )
+            assert wide <= 1, f"規劃器視窗橫向超出 {wide}px"
+
+            hualien.locator("[data-tp-act=schedule]").click()
+            ask = page.locator(".adv-tp-ask")
+            expect(ask).to_contain_text("那天不會排：Day 1 測試站10<b>")
+            s.shot(f"ask-{tag}")
+            page.eval_on_selector("[data-tp-ask=yes]", "b=>{b.click();b.click()}")
+            s.toast("已排進 2 天")
+            sent = [u["p_id"] for u in api.updates]
+            assert sorted(sent) == [70011, 70012, 70020], f"寫進行程的地點不對：{sent}"
+            s.no_errors()
+    return ["白天、夜晚都走過；08:00 與 20:00 的站沒有寫入"]
+
+
+def planner_hours_mobile(base: str) -> list[str]:
+    """手機長假規劃器：填出門與到家時間，來不及的站要標出來而且不能寫進行程；連按兩次也一樣。"""
+    return _planner_hours(base, True)
+
+
+def planner_hours_desktop(base: str) -> list[str]:
+    """桌面長假規劃器：填出門與到家時間，來不及的站要標出來而且不能寫進行程；連按兩次也一樣。"""
+    return _planner_hours(base, False)
+
+
 SCENARIOS: list[Callable[[str], list[str]]] = [
     mobile_tabs,
     desktop_tabs,
     propose_abuse,
     html_everywhere,
     modal_backdrop,
+    island_views_mobile,
+    island_views_desktop,
+    planner_hours_mobile,
+    planner_hours_desktop,
     offline_snapshot,
     server_error,
     wrong_password,

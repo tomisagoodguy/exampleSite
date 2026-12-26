@@ -10,6 +10,7 @@
  * 純函式（天氣用全域 fetch，Deno 與瀏覽器都有），不可用 Deno 全域或 npm: 值 import，網頁才能直接打包。
  * 懶人包用 LINE 的 GuideRow（各站帶地點）；網頁用 pairtaste.ts toGuideRow 轉。
  */
+import { guideStopHonest } from './honest.ts';
 import { occasionActiveOn, SAVED_BOOST, savedStops, type GuideRow, type OccasionRow, type Place } from './ranking.ts';
 import { guideHasNope } from './reactions.ts';
 import { seasonalRevisit } from './revisit.ts';
@@ -39,6 +40,7 @@ export type TripTransportPref = 'public' | 'drive';
  * - `localPerDay`：搭大眾運輸到了以後，當地租機車／租車或接駁的一天（兩人共用）
  * - `drivePerCar`：開車來回的油錢＋過路費（一台車）；`drive` 為 null 表示開車去不了（離島），改用大眾運輸
  * - `hours`：單程大約幾小時，用來算「長途跋涉」扣分
+ * - `driveHours`：開車明顯比較久的地方才寫，只用來估第一天幾點到、最後一天幾點離開
  */
 export interface TripTransportRule {
   key: string;
@@ -51,6 +53,7 @@ export interface TripTransportRule {
   localPerDay: number;
   drivePerCar: number;
   hours: number;
+  driveHours?: number;
 }
 
 export const TRIP_TRANSPORT_RULES: TripTransportRule[] = [
@@ -97,6 +100,7 @@ export const TRIP_TRANSPORT_RULES: TripTransportRule[] = [
     localPerDay: 600,
     drivePerCar: 2000,
     hours: 2.5,
+    driveHours: 3,
   },
   {
     key: 'taitung',
@@ -108,6 +112,7 @@ export const TRIP_TRANSPORT_RULES: TripTransportRule[] = [
     localPerDay: 600,
     drivePerCar: 3500,
     hours: 4.5,
+    driveHours: 5.5,
   },
   {
     key: 'yilan',
@@ -152,6 +157,7 @@ export const TRIP_TRANSPORT_RULES: TripTransportRule[] = [
     localPerDay: 800,
     drivePerCar: 3800,
     hours: 3.5,
+    driveHours: 4.5,
   },
   {
     key: 'near',
@@ -192,6 +198,13 @@ const CROSS_COUNTY_KM = 15;
 /** 住宿提示、雨天備案地點的範圍 */
 const NEAR_KM = 5;
 const TOP_OPTIONS = 3;
+/** 🐢 慢步調一天最多幾站（2026-12-26 量測：818 條一日路線有 496 條符合） */
+export const SLOW_MAX_STOPS = 4;
+/** 慢步調、避開排隊：每一天都不符合時扣的分數，部分天不符合就依比例扣 */
+const PACE_PENALTY = 1;
+/** 幾點以前算前一天的深夜（「00:00 前到家」是指當晚） */
+const LATE_NIGHT_HOUR = 5;
+const DAY_MIN = 24 * 60;
 /** 兩人喜好（−1 到 1）在規劃分數的比重：跟當季加分同級，不會蓋過季節與預算 */
 const PLANNER_TASTE_WEIGHT = 0.8;
 /** 出發日在今天起 7 天內才查天氣 */
@@ -222,6 +235,14 @@ export interface PlannerInput {
   startDate: string;
   transport: TripTransportPref;
   preferNew: boolean;
+  /** 🐢 優先排一天 SLOW_MAX_STOPS 站以內的路線 */
+  slow?: boolean;
+  /** 🚫 優先排沒有排隊提醒的路線 */
+  avoidQueue?: boolean;
+  /** 第一天幾點出門（HH:MM）；沒填或格式不對就不判斷來不及 */
+  departAt?: string | null;
+  /** 最後一天幾點前到家（HH:MM） */
+  homeBy?: string | null;
 }
 
 /** 一條懶人包算好的屬性 */
@@ -243,6 +264,15 @@ export interface GuideInfo {
   stopCost: number;
   /** 要申請、要經驗的路線 */
   risky: boolean;
+  /** 誠實提醒說要排隊的站名（honest.ts，跟懶人包每站顯示的同一套） */
+  queueStops: string[];
+}
+
+/** 頭尾兩天來不及去的站 */
+export interface MissedStop {
+  seq: number;
+  label: string;
+  placeId: number | null;
 }
 
 export type RainBackup =
@@ -265,6 +295,8 @@ export interface PlanDay {
   stay: { area: string; hints: Place[] } | null;
   rain: RainBackup;
   weather: DayForecast | null;
+  /** 第一天還沒到、最後一天已經要離開的站 */
+  missed: MissedStop[];
 }
 
 export interface Budget {
@@ -294,6 +326,9 @@ export interface PlanOption {
   reasons: string[];
   /** 要提醒的事（季節不合、天氣重排、改搭大眾運輸…） */
   notes: string[];
+  /** 第一天約幾點到、最後一天約幾點要離開（估算）；沒填時間是 null */
+  arriveAt: string | null;
+  leaveAt: string | null;
 }
 
 export interface PlannerData {
@@ -431,6 +466,7 @@ export function guideInfo(guide: GuideRow, transport: TripTransportPref): GuideI
     stopCost,
     // 要申請入山之類的，或有人按 👎 的站：都不排進長假
     risky: NOT_CASUAL.test(riskText(guide)) || guideHasNope(guide),
+    queueStops: guide.stops.filter((s) => guideStopHonest(s).some((n) => n.key === 'queue' || n.key === 'walk-in')).map((s) => s.label),
   };
 }
 
@@ -485,6 +521,80 @@ function zoneOf(i: GuideInfo): string {
 /** 一日、半日、沒寫天數的單條懶人包才拿來拼（多日旅行的各天另外處理） */
 function isSingleDay(g: GuideRow): boolean {
   return !g.trip_key && g.duration !== 'multi';
+}
+
+// ───────────────────────── 步調、排隊、頭尾時間 ─────────────────────────
+
+const tooBusy = (i: GuideInfo): boolean => i.guide.stops.length > SLOW_MAX_STOPS;
+
+/** 符不符合「慢步調」「避開排隊」；都沒開就全部符合 */
+function fitsPace(i: GuideInfo, input: PlannerInput): boolean {
+  return !(input.slow && tooBusy(i)) && !(input.avoidQueue && i.queueStops.length);
+}
+
+/** 輸入框的 HH:MM → 分鐘；沒填或格式不對回 null */
+function clockMinutes(v: string | null | undefined): number | null {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(v ?? '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+
+function clockText(min: number): string {
+  const day = min < 0 ? '前一天 ' : min >= DAY_MIN ? '隔天 ' : '';
+  const m = ((min % DAY_MIN) + DAY_MIN) % DAY_MIN;
+  return `${day}${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** time_text 的第一個 HH:MM 當開始、第二個當結束（沒有就同開始）；跨午夜的結束算隔天 */
+function stopMinutes(text: string | null): { start: number; end: number } | null {
+  const [a, b] = [...(text ?? '').matchAll(/(\d{1,2}):(\d{2})/g)].map((m) => Number(m[1]) * 60 + Number(m[2]));
+  if (a == null) return null;
+  const end = b ?? a;
+  return { start: a, end: end < a ? end + DAY_MIN : end };
+}
+
+/** 第一天約幾點到、最後一天約幾點要離開：出門／到家時間加減交通規則的單程時數 */
+function travelWindow(rule: TripTransportRule, input: PlannerInput): { arrive: number | null; leave: number | null } {
+  const byCar = input.transport === 'drive' && rule.drive != null;
+  const ride = Math.round(((byCar && rule.driveHours) || rule.hours) * 60);
+  const depart = clockMinutes(input.departAt);
+  const home = clockMinutes(input.homeBy);
+  return {
+    arrive: depart == null ? null : depart + ride,
+    leave: home == null ? null : home + (home < LATE_NIGHT_HOUR * 60 ? DAY_MIN : 0) - ride,
+  };
+}
+
+/** 標出頭尾兩天來不及的站；沒寫時間的站不判斷。天氣重排換過天之後要再算一次 */
+function withMissed(days: PlanDay[], rule: TripTransportRule, input: PlannerInput): PlanDay[] {
+  const { arrive, leave } = travelWindow(rule, input);
+  return days.map((d, i) => ({
+    ...d,
+    missed: d.info.guide.stops
+      .filter((s) => {
+        const t = stopMinutes(s.time_text);
+        if (!t) return false;
+        return (i === 0 && arrive != null && t.end < arrive) || (i === days.length - 1 && leave != null && t.start >= leave);
+      })
+      .map((s) => ({ seq: s.seq, label: s.label, placeId: s.place?.id ?? null })),
+  }));
+}
+
+/** 排進行程時要跳過的地點：那天每一次出現都來不及才跳過 */
+export function missedPlaceIds(d: PlanDay): number[] {
+  const missed = new Set(d.missed.map((m) => m.seq));
+  const ok = new Set(d.info.guide.stops.filter((s) => !missed.has(s.seq)).map((s) => s.place?.id));
+  return [...new Set(d.missed.map((m) => m.placeId))].filter((id): id is number => id != null && !ok.has(id));
+}
+
+/** 寫明第幾天的提醒；天氣重排後要換成新的 */
+function dayNotes(days: PlanDay[], input: PlannerInput): string[] {
+  return days.flatMap((d, i) => {
+    const notes: string[] = [];
+    if (input.slow && tooBusy(d.info)) notes.push(`🐢 第 ${i + 1} 天有 ${d.info.guide.stops.length} 站，比慢步調多`);
+    if (input.avoidQueue && d.info.queueStops.length) notes.push(`🚫 第 ${i + 1} 天可能要排隊：${d.info.queueStops.join('、')}`);
+    if (d.missed.length && d.missed.length === d.info.guide.stops.length) notes.push(`⏰ 第 ${i + 1} 天幾乎都在交通，那天的站都來不及`);
+    return notes;
+  });
 }
 
 // ───────────────────────── 組方案 ─────────────────────────
@@ -568,26 +678,30 @@ function tripDrafts(infos: GuideInfo[], singles: GuideInfo[], n: number): Draft[
 }
 
 /** (b) 依縣市聚落拼：從離士林最近的那條開始，一路接最近的 */
-function clusterDrafts(singles: GuideInfo[], n: number): Draft[] {
+function clusterDraft(county: string, singles: GuideInfo[], n: number): Draft | null {
+  const own = singles.filter((s) => s.county === county && s.centroid);
+  const center = centroidOf(own.map((s) => s.centroid!));
+  if (!center) return null;
+  const zone = zoneOf(own[0]);
+  const pool = singles.filter(
+    (s) => s.centroid && (s.county === county || (zoneOf(s) === zone && distanceKm(center, s.centroid) <= CLUSTER_KM))
+  );
+  if (pool.length < n) return null;
+  const start = [...own].sort((a, b) => distanceKm(ORIGIN, a.centroid!) - distanceKm(ORIGIN, b.centroid!))[0];
+  const chain = [start, ...greedyChain(start, pool.filter((p) => p !== start), n - 1, new Set(start.placeIds), county)];
+  if (chain.length < n) return null;
+  // 標題列出實際經過的縣市（同交通分區可能跨縣市，例如新竹尖石接桃園復興）
+  const passed = [...new Set(chain.map((c) => c.county).filter((c): c is string => !!c))].slice(0, 3).map(countyShort);
+  return { key: `cluster:${county}`, title: `${passed.join('・')} ${n} 天（懶人包拼的）`, source: 'cluster', infos: chain, extended: 0 };
+}
+
+/** 每個縣市先只用符合步調的路線拼，湊不滿天數才用全部的 */
+function clusterDrafts(singles: GuideInfo[], n: number, input: PlannerInput): Draft[] {
+  const fit = singles.filter((s) => fitsPace(s, input));
   const counties = [...new Set(singles.map((s) => s.county).filter((c): c is string => !!c && !HOME_COUNTIES.has(c)))];
-  const drafts: Draft[] = [];
-  for (const county of counties) {
-    const own = singles.filter((s) => s.county === county && s.centroid);
-    const center = centroidOf(own.map((s) => s.centroid!));
-    if (!center) continue;
-    const zone = zoneOf(own[0]);
-    const pool = singles.filter(
-      (s) => s.centroid && (s.county === county || (zoneOf(s) === zone && distanceKm(center, s.centroid) <= CLUSTER_KM))
-    );
-    if (pool.length < n) continue;
-    const start = [...own].sort((a, b) => distanceKm(ORIGIN, a.centroid!) - distanceKm(ORIGIN, b.centroid!))[0];
-    const chain = [start, ...greedyChain(start, pool.filter((p) => p !== start), n - 1, new Set(start.placeIds), county)];
-    if (chain.length < n) continue;
-    // 標題列出實際經過的縣市（同交通分區可能跨縣市，例如新竹尖石接桃園復興）
-    const passed = [...new Set(chain.map((c) => c.county).filter((c): c is string => !!c))].slice(0, 3).map(countyShort);
-    drafts.push({ key: `cluster:${county}`, title: `${passed.join('・')} ${n} 天（懶人包拼的）`, source: 'cluster', infos: chain, extended: 0 });
-  }
-  return drafts;
+  return counties
+    .map((county) => clusterDraft(county, fit, n) ?? clusterDraft(county, singles, n))
+    .filter((d): d is Draft => d != null);
 }
 
 function rainBackup(day: GuideInfo, usedGuides: Set<number>, indoorPool: GuideInfo[], places: Place[]): RainBackup {
@@ -647,17 +761,20 @@ interface Context {
 function assemble(draft: Draft, ctx: Context): Omit<PlanOption, 'score' | 'reasons'> {
   const { input, dates } = ctx;
   const usedGuides = new Set(draft.infos.map((i) => i.guide.id));
-  const days: PlanDay[] = draft.infos.map((info, i) => ({
+  const baseDays: PlanDay[] = draft.infos.map((info, i) => ({
     date: dates[i],
     info,
     stay: i < draft.infos.length - 1 ? stayFor(info, ctx.stays) : null,
     rain: rainBackup(info, usedGuides, ctx.indoorPool, ctx.places),
     weather: null,
+    missed: [],
   }));
 
   const mainArea = mode(draft.infos.flatMap((i) => i.places.map((p) => p.area).filter((a): a is string => !!a)));
   const county = mainArea?.slice(0, 3) || draft.infos[0].county || '';
   const rule = tripTransportRule(mainArea);
+  const days = withMissed(baseDays, rule, input);
+  const { arrive, leave } = travelWindow(rule, input);
   const notes: string[] = [];
   const canDrive = input.transport === 'drive' && rule.drive != null;
   if (input.transport === 'drive' && !rule.drive) notes.push(`${rule.label}開車去不了，交通改用大眾運輸估算`);
@@ -680,8 +797,21 @@ function assemble(draft: Draft, ctx: Context): Omit<PlanOption, 'score' | 'reaso
   const offSeason = draft.infos.filter((i) => seasonFit(i.guide, ctx.season) < 0);
   if (offSeason.length) notes.push(`${offSeason.map((i) => `「${i.guide.title}」`).join('、')}不是這個季節最好的時候`);
   if (draft.extended) notes.push(`後 ${draft.extended} 天是附近的一日懶人包接上去的`);
+  notes.push(...dayNotes(days, input));
 
-  return { key: draft.key, title: draft.title, source: draft.source, county, days, rule, transportText, budget, notes };
+  return {
+    key: draft.key,
+    title: draft.title,
+    source: draft.source,
+    county,
+    days,
+    rule,
+    transportText,
+    budget,
+    notes,
+    arriveAt: arrive == null ? null : clockText(arrive),
+    leaveAt: leave == null ? null : clockText(leave),
+  };
 }
 
 function scoreOption(opt: Omit<PlanOption, 'score' | 'reasons'>, draft: Draft, ctx: Context): { score: number; reasons: string[] } {
@@ -713,6 +843,9 @@ function scoreOption(opt: Omit<PlanOption, 'score' | 'reasons'>, draft: Draft, c
   // 從士林出發的辛苦程度：來回時數攤到每一天；反過來，近郊排 4、5 天有點浪費長假
   score -= ((opt.rule.hours * 2) / n) * 0.25;
   if (opt.rule.hours < 2 && n >= 4) score -= (n - 3) * 0.3;
+
+  // 慢步調、避開排隊：不符合的天依比例扣分
+  score -= (draft.infos.filter((i) => !fitsPace(i, ctx.input)).length / n) * PACE_PENALTY;
 
   // 沒去過的縣市
   const visited = ctx.visitedCounties.has(opt.county);
@@ -779,7 +912,7 @@ export function planTrips(data: PlannerData, input: PlannerInput): PlanOption[] 
     revisit,
   };
 
-  const drafts = [...tripDrafts(infos, singles, n), ...clusterDrafts(singles, n)];
+  const drafts = [...tripDrafts(infos, singles, n), ...clusterDrafts(singles, n, inp)];
   const scored = drafts
     .map((d) => {
       const opt = assemble(d, ctx);
@@ -913,14 +1046,17 @@ export async function withWeather(options: PlanOption[], data: PlannerData, inpu
 
   return options.map((o) => {
     let days = o.days;
-    const notes = [...o.notes];
+    let notes = [...o.notes];
     if (o.source === 'cluster') {
       const outdoor = days.map((d) => 1 - d.info.indoorShare);
       const rain = days.map((d) => o.days.map((slot) => forecastFor(o, d.info.guide.id, slot.date)?.rainChance ?? null));
       const order = bestOrder(outdoor, rain);
       if (order) {
-        const reordered = rebuildDays(order.map((i) => days[i].info), o, data);
+        const reordered = withMissed(rebuildDays(order.map((i) => days[i].info), o, data), o.rule, input);
         const moved = reordered.filter((d, i) => d.info !== days[i].info && d.info.indoorShare < 0.5);
+        // 提醒裡寫的第幾天跟著新順序重寫
+        const stale = new Set(dayNotes(days, input));
+        notes = [...notes.filter((x) => !stale.has(x)), ...dayNotes(reordered, input)];
         days = reordered;
         notes.unshift(
           `☔ 依天氣調了順序：${moved.map((d) => `「${d.info.guide.title}」改到 ${shortDate(d.date)}`).join('、') || '戶外的排到比較乾的日子'}`
@@ -945,6 +1081,7 @@ function rebuildDays(infos: GuideInfo[], o: PlanOption, data: PlannerData): Plan
     stay: i < infos.length - 1 ? stayFor(info, stays) : null,
     rain: rainBackup(info, usedGuides, indoorPool, data.places),
     weather: null,
+    missed: [],
   }));
 }
 
@@ -970,14 +1107,23 @@ export function dateRange(o: PlanOption): string {
   return `${Number(first.slice(5, 7))}/${Number(first.slice(8, 10))}–${Number(last.slice(5, 7))}/${Number(last.slice(8, 10))}`;
 }
 
+/** 「⏰ 第一天約 11:30 到・最後一天約 16:30 要離開（估算）」；都沒填回空字串 */
+export function hoursText(o: PlanOption): string {
+  const parts = [o.arriveAt && `第一天約 ${o.arriveAt} 到`, o.leaveAt && `最後一天約 ${o.leaveAt} 要離開`].filter(Boolean);
+  return parts.length ? `⏰ ${parts.join('・')}（估算）` : '';
+}
+
 /** 「📋 複製文字」：貼到 LINE 的純文字 */
 export function planText(o: PlanOption): string {
   const lines = [`🧳 ${o.title}（${dateRange(o)}）`];
+  const hours = hoursText(o);
+  if (hours) lines.push(hours);
   o.days.forEach((d, i) => {
     const meta = [`${d.info.guide.stops.length} 站`, d.info.span].filter(Boolean).join('，');
     const w = weatherText(d.weather);
     lines.push(`Day ${i + 1} ${shortDate(d.date)}${w ? ` ${w}` : ''}：${d.info.guide.title}（${meta}）`);
     if (d.stay) lines.push(`　🛏️ 住 ${d.stay.area}${d.stay.hints.length ? `（附近：${d.stay.hints.map((p) => p.name).join('、')}）` : ''}`);
+    if (d.missed.length) lines.push(`　⏰ 來不及：${d.missed.map((m) => m.label).join('、')}`);
     const r = rainText(d.rain);
     if (r && d.rain.kind !== 'self') lines.push(`　☔ 下雨：${r}`);
   });

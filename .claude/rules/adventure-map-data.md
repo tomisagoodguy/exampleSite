@@ -28,7 +28,8 @@ paths:
 - 前端修改這兩個欄位走獨立 RPC `dating_map_set_attrs`（`setPlaceAttrs`），沒有改 `dating_map_update` 的參數簽章
 - `area` 走 RPC `dating_map_set_area`（`setPlaceArea`）。座標一變，trigger `dating_map_places_clear_area` 會把它清空，所以前端在 `updatePlace` **之後**才寫回；`geocode.ts` `lookupArea` 先取地址開頭的「縣市＋鄉鎮區」，沒有再用 ArcGIS `reverseGeocode`（`featureTypes=Postal`，預設的 POI 會回「九份」這種聚落名；Postal 只給到縣時改用 `Locality`）。市中心有些點 ArcGIS 只回縣市，大批補資料時改用 Nominatim reverse（`zoom=14`）
 - **🗺️ 地圖選**（願望清單分組列最前面、懶人包篩選列「全部」右邊）：`countymap.ts` `renderCountyMap` 畫台灣縣市 SVG，依數量深淺上色，點縣市（或下方縣市按鈕列）選取、再點取消；縣市取 `area` 前三字。願望清單切到地圖選時取代出門成本分組，組內依鄉鎮區分；懶人包依各站地點的縣市篩，可與季節／場景／天數疊加，多日旅行一天命中就整趟留下。縣市形狀在 `taiwan-shape.ts`（`scripts/build-taiwan-shape.py` 由 taiwan-atlas 產生，勿手改；金門、馬祖平移放大到左上插圖框）
-  - **預設是 🏝️ 立體小島**（`island3d.ts`，Three.js 由 `countymap.ts` 動態 `import()`，打開地圖選才下載約 140 KB gzip）：縣市拉高成積木，高度＝數量（開根號），`MeshBasicMaterial` 平塗＋`LineMaterial` 墨線，顏色每次從 `--adv-*` token 讀，所以日夜跟著主題切換。名牌是 HTML 按鈕（疊在一起時留數量多的），右下角按鈕可以旋轉、鳥瞰／斜看、縮放；滾輪不縮放，手機觸控不轉島，都是為了讓整頁照常捲動。「🗺️ 換平面」切回 SVG，選擇存在 localStorage `adv-cmap-mode`；沒有 WebGL2 或載入失敗會自動用平面
+  - **預設是 🏝️ 立體小島**（`island3d.ts`，Three.js 由 `countymap.ts` 動態 `import()`，打開地圖選才下載約 140 KB gzip）：縣市拉高成積木，高度＝數量（開根號），`MeshBasicMaterial` 平塗＋`LineMaterial` 墨線，顏色每次從 `--adv-*` token 讀，所以日夜跟著主題切換。名牌是 HTML 按鈕（疊在一起時留數量多的），工具列（桌面疊在右下角，手機排在地圖下方才不會蓋住南部）可以旋轉、縮放、切「鳥瞰／斜看／平視」（`VIEWS`，亮的是目前視角，拖曳過就都不亮，⌂ 回斜看，不記住偏好）；滾輪不縮放，手機觸控不轉島，都是為了讓整頁照常捲動。「🗺️ 換平面」切回 SVG，選擇存在 localStorage `adv-cmap-mode`；沒有 WebGL2 或載入失敗會自動用平面
+  - **😋 當地名產**：選了縣市，立體與平面都多一列（`specialties.ts` `COUNTY_SPECIALTIES`，每縣市 3–4 樣、只寫食物不寫店名），點了用 Google 地圖搜尋「縣市 名產」。檢查：`npx -y tsx scripts/check-specialties.ts`
   - 同一個 mount 只建一次 WebGL：rerender 時把原本的 canvas 搬進新容器（`attachIsland`）
   - **🚩 去過的地點**（`status = 'done'`、有座標與 `area`）插在所屬縣市積木頂端，滑過或點旗子顯示地名（有照片加 📷）；**🎀 旅行路線**＝每趟旅行對應的懶人包各天（同行程地圖：`source_url` 等於 `/adventure-map/<slug>/`），每天一段，顏色依旅行輪替。資料由 `index.ts` `islandExtras()` 每次 renderAll 前經 `ui.ts` `setIslandExtras` 傳入；右下角「🚩 N／🎀 N」可各自隱藏
   - 經緯度換算用 `island3d.ts` `project()`，常數與 `scripts/build-taiwan-shape.py` 相同（含金門、馬祖插圖框的平移放大），改其中一邊要兩邊一起改
@@ -72,6 +73,7 @@ paths:
   - 每天列懶人包、站數、`time_text` 時段、住哪一區（當天地點最多的 `area`，附近 5 公里 `stay` 最多 2 個）、雨天備案（室內過半免備案 → 同縣市室內為主的一日懶人包 → 5 公里內 2 個室內地點）
   - 交通與金額是**估算**：`data.ts` `TRIP_TRANSPORT_RULES`（依整趟最多的 `area` 比對，小琉球／綠島蘭嶼要寫在縣市規則前面）、`TRIP_STAY_PER_NIGHT`、`TRIP_FOOD_PER_DAY`；門票取各站 `cost` 第一個「N 元」×2，停車只在開車時算一次。改行情只改這幾個常數
   - 出發日 7 天內才查 Open-Meteo（多座標一次查、快取 1 小時）；自己拼的方案依天氣把戶外為主的天換到較乾的日子並註明，現成多日旅行只顯示不重排
+  - **步調、排隊、頭尾時間**（2026-12-26 起，change `enrich-island-and-planner`；`PlannerInput` 的 `slow`／`avoidQueue`／`departAt`／`homeBy` 都可省略，省略時結果與以前相同，LINE 沒有用到）：🐢 慢步調（`SLOW_MAX_STOPS` 4 站）與 🚫 避開排隊（`honest.ts` 的 `queue`／`walk-in`）是**優先不是排除**：縣市聚落先只用符合的路線拼，湊不滿才用全部；多日旅行照列、依不符合的天數扣分，仍不符合的寫在 `notes`（`dayNotes`，天氣重排後要重寫）。第一天抵達＝出門＋單程時數、最後一天離開＝到家−單程時數（開車用規則的 `driveHours`，沒寫就用 `hours`；05:00 前到家算隔天），來不及的站放 `PlanDay.missed`，沒寫時間的站不判斷；排進行程時跳過 `missedPlaceIds`。測試：`tripplan_pace_test.ts`
   - 「📅 排進行程」（`index.ts` `scheduleTripDays`，跨天重複的地點只排第一次）、「✈️ 存成旅行卡片」（`savePlannedTrip` → `saveTrip`，標籤 `🧳長假規劃器`、`area_prefix`＝主要縣市；不會連到懶人包，行程地圖只顯示那個縣市存過的地點）都先跳確認；「📋 複製文字」給 LINE
   - 沒做連假快捷鍵（人事行政總處辦公日曆表擋自動讀取，無法核對）與 LINE「連假 N天」指令（做法寫在 design 的 Open Questions）
 

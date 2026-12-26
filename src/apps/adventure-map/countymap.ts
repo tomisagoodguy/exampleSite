@@ -1,5 +1,6 @@
 import { TAIWAN_COUNTIES, TAIWAN_INSETS, TAIWAN_VIEWBOX } from './taiwan-shape';
 import type { IslandExtras } from './island3d';
+import { COUNTY_SPECIALTIES, specialtyMapUrl } from './specialties';
 
 /** 數量越多顏色越深；0 筆的縣市不能點 */
 function fillLevel(count: number): number {
@@ -85,6 +86,13 @@ export function renderCountyMap(
     ? `<b>📍 ${selected}</b>　${counts.get(selected) ?? 0} ${unit}　<button type="button" class="adv-cmap-clear" data-county-clear>✕ 換一個</button>`
     : `點地圖上的縣市挑一個，${island ? '越高' : '顏色越深'}越多`;
 
+  const specialties = (selected && COUNTY_SPECIALTIES[selected]) || [];
+  const specialtyRow = specialties.length
+    ? `<div class="adv-cmap-foods" role="group" aria-label="${selected} 當地名產"><span class="adv-cmap-foods__label">😋 當地名產</span>${specialties
+        .map((item) => `<a class="adv-cmap-food" href="${specialtyMapUrl(selected as string, item)}" target="_blank" rel="noopener" aria-label="用 Google 地圖找${selected}${item}">${item}</a>`)
+        .join('')}</div>`
+    : '';
+
   const modeBtn = webglOK() && !islandBroken
     ? `<button type="button" class="adv-cmap-clear adv-cmap-mode" data-cmap-mode>${island ? '🗺️ 換平面' : '🏝️ 換立體'}</button>`
     : '';
@@ -97,6 +105,7 @@ export function renderCountyMap(
       ${map}
       <div class="adv-cmap-side">
         <p class="adv-cmap-hint">${hint}${modeBtn}</p>
+        ${specialtyRow}
         ${picker}
       </div>
     </div>`;

@@ -19,6 +19,7 @@ src/
 │   ├── tripmap.ts          # 旅行行程地圖：分天編號路線＋箭頭、播放動畫、吃的／逛的圖層、站點附近資訊卡、定位
 │   ├── countymap.ts        # 台灣縣市地圖選擇器（願望清單、懶人包的「🗺️ 地圖選」）
 │   ├── island3d.ts         # 地圖選的 🏝️ 立體小島（Three.js，動態載入）
+│   ├── specialties.ts      # 各縣市名產清單（縣市地圖選了縣市後列出來）
 │   ├── taiwan-shape.ts     # 縣市 SVG 路徑（scripts/build-taiwan-shape.py 產生）
 │   ├── photos.ts           # 回憶照片：合併 R2 紀錄與舊靜態照片、卡片縮圖列、燈箱、讀不到時換通行碼
 │   ├── photo-upload.ts     # 📷 加照片視窗（分包）；縮圖與去 EXIF 在 photo-encode.ts

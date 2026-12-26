@@ -3263,10 +3263,19 @@ button.adv-ach-place small {
   font-size: 0.9rem;
 }
 
-.adv-island {
+.adv-island-frame {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
+}
+
+.adv-island {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -3353,6 +3362,61 @@ button.adv-ach-place small {
   background: var(--adv-yellow);
 }
 
+/* 手機：工具列排在地圖下方，才不會蓋住台灣南部 */
+@media (max-width: 899px) {
+  .adv-island-host {
+    height: auto;
+  }
+
+  .adv-island-frame {
+    height: auto;
+  }
+
+  .adv-island {
+    flex: none;
+    height: clamp(300px, 72vw, 460px);
+  }
+
+  .adv-island-tools {
+    position: static;
+    justify-content: center;
+    max-width: none;
+    padding: 6px 0 4px;
+  }
+
+  .adv-island-tools button {
+    padding: 0 7px;
+  }
+
+  .adv-island-loading {
+    min-height: 300px;
+  }
+}
+
+/* 鳥瞰／斜看／平視：三顆連成一條，亮的是目前視角 */
+.adv-island-views {
+  display: inline-flex;
+}
+
+.adv-island-tools .adv-island-views button {
+  border-radius: 0;
+  margin-left: -2px;
+}
+
+.adv-island-tools .adv-island-views button:first-child {
+  border-radius: 10px 0 0 10px;
+  margin-left: 0;
+}
+
+.adv-island-tools .adv-island-views button:last-child {
+  border-radius: 0 10px 10px 0;
+}
+
+.adv-island-tools .adv-island-views button[aria-pressed="true"] {
+  color: var(--adv-on-flat);
+  background: var(--adv-yellow);
+}
+
 .adv-island-tip {
   position: absolute;
   top: 0;
@@ -3408,6 +3472,36 @@ button.adv-ach-place small {
   border-radius: 999px;
   padding: 1px 10px;
   cursor: pointer;
+}
+
+/* 😋 選了縣市後的當地名產，點了開 Google 地圖搜尋 */
+.adv-cmap-foods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.adv-cmap-foods__label {
+  font-size: 0.82rem;
+  color: var(--adv-muted);
+}
+
+.adv-cmap-food {
+  padding: 4px 12px;
+  font-size: 0.82rem;
+  color: var(--adv-on-flat);
+  text-decoration: none;
+  background: var(--adv-yellow);
+  border: 2px solid var(--adv-ink);
+  border-radius: 999px;
+}
+
+.adv-cmap-food:hover,
+.adv-cmap-food:focus-visible {
+  color: var(--adv-on-flat);
+  background: var(--adv-water);
 }
 
 /* 懶人包頁夠寬，縣市按鈕直接換行排開；願望清單欄太窄，換行會把清單推很遠，維持橫捲 */
@@ -5904,6 +5998,17 @@ button.adv-ach-place small {
   margin-bottom: 4px;
 }
 
+/* 第一天出門、最後一天到家：寬的時候並排 */
+.adv-tp-times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 0 12px;
+}
+
+.adv-tp-times > div {
+  min-width: 0;
+}
+
 .adv-tp-go {
   display: flex;
   justify-content: flex-end;
@@ -6023,6 +6128,14 @@ button.adv-ach-place small {
 
 .adv-tp-day__line--wet {
   color: var(--adv-blue);
+}
+
+.adv-tp-day__line--missed {
+  color: var(--adv-coral-deep);
+}
+
+.adv-tp-hours {
+  margin: 0 0 8px;
 }
 
 .adv-tp-link {

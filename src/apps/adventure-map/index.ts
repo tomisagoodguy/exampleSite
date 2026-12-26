@@ -2689,11 +2689,12 @@ class DatingMapApp {
     });
   }
 
-  /** 長假規劃器「📅 排進行程」：每天的懶人包各站依序定案到那天；已在行程中、或前幾天已排過的地點跳過 */
-  private async scheduleTripDays(days: { guide: Guide; date: string }[]) {
+  /** 長假規劃器「📅 排進行程」：每天的懶人包各站依序定案到那天；來不及的、已在行程中、或前幾天已排過的地點跳過 */
+  private async scheduleTripDays(days: { guide: Guide; date: string; skipPlaceIds: number[] }[]) {
     const seen = new Set<number>();
-    const plan = days.map(({ guide, date }) => {
+    const plan = days.map(({ guide, date, skipPlaceIds }) => {
       const todo = guide.stops
+        .filter((s) => s.place_id == null || !skipPlaceIds.includes(s.place_id))
         .map((s) => this.allPlaces.find((p) => p.id === s.place_id))
         .filter((p): p is PlaceEntry => p != null && (p.status === 'idea' || p.status === 'proposed'))
         .filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true)));
@@ -2701,7 +2702,7 @@ class DatingMapApp {
     });
     const count = plan.reduce((n, d) => n + d.todo.length, 0);
     if (!count) {
-      showToast('這幾天的地點都已經在行程裡了');
+      showToast('沒有可以排的地點：都在行程裡，或來不及去');
       return;
     }
 
@@ -2715,7 +2716,7 @@ class DatingMapApp {
       return true;
     });
     if (ok) {
-      showToast(`已排進 ${plan.length} 天、共 ${count} 站`);
+      showToast(`已排進 ${plan.filter((d) => d.todo.length).length} 天、共 ${count} 站`);
       await this.refresh();
     }
   }

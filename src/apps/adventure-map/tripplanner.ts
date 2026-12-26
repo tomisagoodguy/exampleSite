@@ -14,12 +14,15 @@ import { hasTaste, peopleOn, toGuideRow, toPlace, type TasteBundle } from './pai
 import {
   dateRange,
   forecastable,
+  hoursText,
+  missedPlaceIds,
   money,
   nextWeekend,
   planText,
   planTrips,
   rainText,
   shortDate,
+  SLOW_MAX_STOPS,
   weatherText,
   withWeather,
   type Budget,
@@ -37,8 +40,8 @@ export interface TripPlannerOptions {
   occasions: Occasion[];
   /** 兩人的個人與情境喜好（偵探、回饋、二選一）；沒有或讀不到就不列入分數 */
   taste?: TasteBundle | null;
-  /** 依序把每天的懶人包排進那天的行程（呼叫端負責密碼與寫入） */
-  onSchedule: (days: { guide: Guide; date: string }[]) => Promise<void>;
+  /** 依序把每天的懶人包排進那天的行程，跳過來不及的地點（呼叫端負責密碼與寫入） */
+  onSchedule: (days: { guide: Guide; date: string; skipPlaceIds: number[] }[]) => Promise<void>;
   /** 存成「✈️ 旅行」卡片 */
   onSaveTrip: (input: TripInput) => Promise<void>;
   /** 點懶人包標題：關掉規劃器、捲到那條 */
@@ -105,6 +108,7 @@ function dayHTML(d: PlanDay, i: number): string {
       <button type="button" class="adv-tp-link adv-tp-day__title" data-tp-guide="${d.info.guide.id}">${esc(d.info.guide.title)}</button>
       <div class="adv-tp-day__meta">${esc(meta)}${d.info.district ? `・📍 ${esc(d.info.district)}` : ''}</div>
       ${d.stay ? `<div class="adv-tp-day__line">🛏️ 住 ${esc(d.stay.area)}${d.stay.hints.length ? `<span class="adv-tp-muted">（附近存過：${d.stay.hints.map((p) => esc(p.name)).join('、')}）</span>` : ''}</div>` : ''}
+      ${d.missed.length ? `<div class="adv-tp-day__line adv-tp-day__line--missed">⏰ 來不及：${d.missed.map((m) => esc(m.label)).join('、')}</div>` : ''}
       ${rain ? `<div class="adv-tp-day__line${wet ? ' adv-tp-day__line--wet' : ''}">☔ ${rainLine}</div>` : ''}
     </li>`;
 }
@@ -126,6 +130,7 @@ function budgetHTML(b: Budget): string {
 }
 
 function optionHTML(o: PlanOption, i: number): string {
+  const hours = hoursText(o);
   return `<article class="adv-tp-opt" data-tp-opt="${i}">
       <header class="adv-tp-opt__head">
         <span class="adv-tp-opt__rank">方案 ${i + 1}</span>
@@ -133,6 +138,7 @@ function optionHTML(o: PlanOption, i: number): string {
         <span class="adv-tp-muted">${esc(o.county)}・${dateRange(o)}</span>
       </header>
       ${o.reasons.length ? `<div class="adv-tp-reasons">${o.reasons.map((r) => `<span class="adv-tp-reason">${esc(r)}</span>`).join('')}</div>` : ''}
+      ${hours ? `<p class="adv-tp-muted adv-tp-hours">${esc(hours)}</p>` : ''}
       <ol class="adv-tp-days">${o.days.map(dayHTML).join('')}</ol>
       <div class="adv-tp-transport">${esc(o.transportText)}</div>
       ${budgetHTML(o.budget)}
@@ -150,7 +156,7 @@ const chip = (attr: string, value: string, label: string, active: boolean) =>
 
 export function openTripPlanner(opts: TripPlannerOptions): void {
   const today = todayTaipei();
-  const state: PlannerInput = { days: 3, budget: null, startDate: nextWeekend(today), transport: 'public', preferNew: false };
+  const state: PlannerInput = { days: 3, budget: null, startDate: nextWeekend(today), transport: 'public', preferNew: false, slow: false, avoidQueue: false };
   let options: PlanOption[] = [];
   let run = 0;
 
@@ -165,7 +171,11 @@ export function openTripPlanner(opts: TripPlannerOptions): void {
     <input type="date" id="adv-tp-start" value="${state.startDate}" min="${today}" />
     <label>交通</label>
     <div class="adv-gf-toggles" data-tp-group="transport">${chip('data-tp-transport', 'public', '🚆 大眾運輸', true)}${chip('data-tp-transport', 'drive', '🚗 開車', false)}</div>
-    <div class="adv-gf-toggles">${chip('data-tp-new', '1', '🗺️ 優先沒去過的縣市', false)}</div>
+    <div class="adv-gf-toggles">${chip('data-tp-flag', 'preferNew', '🗺️ 優先沒去過的縣市', false)}${chip('data-tp-flag', 'slow', `🐢 慢步調（一天 ${SLOW_MAX_STOPS} 站內）`, false)}${chip('data-tp-flag', 'avoidQueue', '🚫 避開排隊', false)}</div>
+    <div class="adv-tp-times">
+      <div><label for="adv-tp-depart">第一天幾點出門（可留空）</label><input type="time" id="adv-tp-depart" /></div>
+      <div><label for="adv-tp-home">最後一天幾點前到家（可留空）</label><input type="time" id="adv-tp-home" /></div>
+    </div>
     <div class="adv-tp-go"><button type="button" class="adv-modal-btn adv-modal-btn--primary" id="adv-tp-run">幫我排</button></div>
     <div class="adv-tp-results" id="adv-tp-results" aria-live="polite"></div>
     <div class="adv-modal-actions">
@@ -194,12 +204,15 @@ export function openTripPlanner(opts: TripPlannerOptions): void {
       setActive('data-tp-transport', state.transport);
     })
   );
-  root.querySelector<HTMLButtonElement>('[data-tp-new]')?.addEventListener('click', (e) => {
-    state.preferNew = !state.preferNew;
-    const b = e.currentTarget as HTMLButtonElement;
-    b.classList.toggle('is-active', state.preferNew);
-    b.setAttribute('aria-pressed', String(state.preferNew));
-  });
+  root.querySelectorAll<HTMLButtonElement>('[data-tp-flag]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const key = b.dataset.tpFlag as 'preferNew' | 'slow' | 'avoidQueue';
+      const on = !state[key];
+      state[key] = on;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    })
+  );
   root.querySelector('#adv-tp-close')?.addEventListener('click', close);
 
   const render = () => {
@@ -213,15 +226,18 @@ export function openTripPlanner(opts: TripPlannerOptions): void {
     const startRaw = (root.querySelector('#adv-tp-start') as HTMLInputElement).value;
     state.budget = budgetRaw ? Math.max(0, Number(budgetRaw)) || null : null;
     state.startDate = /^\d{4}-\d{2}-\d{2}$/.test(startRaw) && startRaw >= today ? startRaw : nextWeekend(today);
+    state.departAt = (root.querySelector('#adv-tp-depart') as HTMLInputElement).value || null;
+    state.homeBy = (root.querySelector('#adv-tp-home') as HTMLInputElement).value || null;
+    const input = { ...state };
     const mine = ++run;
     const data = plannerData(opts, state.startDate);
-    options = planTrips(data, { ...state });
+    options = planTrips(data, input);
     render();
     results.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (!forecastable(state.startDate, today) || !options.length) return;
     results.insertAdjacentHTML('afterbegin', '<p class="adv-tp-muted adv-tp-wxwait">🌦️ 查各天天氣中…</p>');
     try {
-      const updated = await withWeather(options, data, state, today);
+      const updated = await withWeather(options, data, input, today);
       if (mine !== run) return;
       options = updated;
     } catch (err) {
@@ -255,12 +271,17 @@ export function openTripPlanner(opts: TripPlannerOptions): void {
       }
     } else if (act.dataset.tpAct === 'schedule') {
       const list = o.days.map((d) => `<li>${shortDate(d.date)}：${esc(d.info.guide.title)}</li>`).join('');
-      const ok = await askModal('排進行程？', `<p>每天的懶人包各站會照順序定案到那天，已在行程中的地點跳過：</p><ul>${list}</ul>`, '排進去');
+      const skipped = o.days.flatMap((d, i) => {
+        const skip = new Set(missedPlaceIds(d));
+        return d.missed.filter((m) => m.placeId != null && skip.has(m.placeId)).map((m) => `Day ${i + 1} ${esc(m.label)}`);
+      });
+      const skipLine = skipped.length ? `<p>⏰ 來不及、那天不會排：${skipped.join('、')}</p>` : '';
+      const ok = await askModal('排進行程？', `<p>每天的懶人包各站會照順序定案到那天，已在行程中的地點跳過：</p><ul>${list}</ul>${skipLine}`, '排進去');
       if (!ok) return;
       const guideById = new Map(opts.guides.map((g) => [g.id, g]));
       const days = o.days.flatMap((d) => {
         const guide = guideById.get(d.info.guide.id);
-        return guide ? [{ guide, date: d.date }] : [];
+        return guide ? [{ guide, date: d.date, skipPlaceIds: missedPlaceIds(d) }] : [];
       });
       await opts.onSchedule(days);
     } else if (act.dataset.tpAct === 'trip') {

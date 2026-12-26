@@ -59,6 +59,8 @@ const SELECTED_LIFT = 4;
 const FOV = 32;
 const VIEW_TILT = 0.85; // 斜看
 const VIEW_TOP = 0.12; // 鳥瞰
+const VIEW_LOW = 1.25; // 平視
+const VIEWS: [label: string, phi: number][] = [['鳥瞰', VIEW_TOP], ['斜看', VIEW_TILT], ['平視', VIEW_LOW]];
 const FLAG_TOP = 12;
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -200,7 +202,9 @@ class Island {
   private frame = 0;
   private fitR = 600;
   private zoom = 1;
-  private tilt = VIEW_TILT;
+  /** 地圖＋工具列；工具列在手機排在地圖下方，桌面疊在右下角 */
+  readonly frameEl = document.createElement('div');
+  private viewBtns = new Map<number, HTMLButtonElement>();
   private raycaster = new THREE.Raycaster();
   // 🚩 旗子與 🎀 彩帶；資料沒變就不重建
   private overlayKey = '';
@@ -228,7 +232,9 @@ class Island {
     this.tip.className = 'adv-island-tip';
     this.tip.hidden = true;
     this.tip.setAttribute('role', 'status');
-    this.root.append(canvas, this.labelLayer, this.tip, this.buildToolbar());
+    this.root.append(canvas, this.labelLayer, this.tip);
+    this.frameEl.className = 'adv-island-frame';
+    this.frameEl.append(this.root, this.buildToolbar());
     this.scene.add(this.flagGroup, this.routeGroup);
 
     this.controls = new OrbitControls(this.camera, canvas);
@@ -236,16 +242,15 @@ class Island {
     this.controls.enableZoom = false; // 滾輪要留給整頁捲動，縮放用按鈕
     this.controls.enablePan = false;
     this.controls.minPolarAngle = 0.05;
-    this.controls.maxPolarAngle = 1.2;
+    this.controls.maxPolarAngle = 1.3; // 再低就會看到海面底下
     // 手機單指要能捲頁面：觸控不轉島，改用按鈕
     if (window.matchMedia('(pointer: coarse)').matches) this.controls.enableRotate = false;
     canvas.style.touchAction = this.controls.enableRotate ? 'none' : 'pan-y';
-    this.controls.addEventListener('start', () => (this.goal = null));
     this.controls.addEventListener('change', () => this.invalidate());
 
     this.buildScene();
     this.bindPointer(canvas);
-    this.camera.position.setFromSphericalCoords(this.fitR, this.tilt, 0);
+    this.camera.position.setFromSphericalCoords(this.fitR, VIEW_TILT, 0);
     this.controls.update();
 
     new ResizeObserver(() => this.resize()).observe(this.root);
@@ -489,20 +494,33 @@ class Island {
     });
     btn('⟲', '向左轉', () => this.orbit(Math.PI / 4));
     btn('⟳', '向右轉', () => this.orbit(-Math.PI / 4));
-    const tiltBtn = btn('鳥瞰', '切換鳥瞰／斜看', () => {
-      this.tilt = this.tilt === VIEW_TILT ? VIEW_TOP : VIEW_TILT;
-      tiltBtn.textContent = this.tilt === VIEW_TILT ? '鳥瞰' : '斜看';
-      this.aim({ phi: this.tilt });
+    const views = document.createElement('div');
+    views.className = 'adv-island-views';
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-label', '視角');
+    VIEWS.forEach(([label, phi]) => {
+      const b = btn(label, `${label}視角`, () => {
+        this.markView(phi);
+        this.aim({ phi });
+      });
+      this.viewBtns.set(phi, b);
+      views.append(b);
     });
+    bar.append(views);
+    this.markView(VIEW_TILT);
     btn('＋', '放大', () => this.scaleZoom(0.8));
     btn('－', '縮小', () => this.scaleZoom(1.25));
     btn('⌂', '回到原本的角度', () => {
       this.zoom = 1;
-      this.tilt = VIEW_TILT;
-      tiltBtn.textContent = '鳥瞰';
+      this.markView(VIEW_TILT);
       this.aim({ r: this.fitR, phi: VIEW_TILT, theta: 0 });
     });
     return bar;
+  }
+
+  /** 亮起目前的視角；自己拖曳過就都不亮（null） */
+  private markView(phi: number | null) {
+    this.viewBtns.forEach((b, p) => b.setAttribute('aria-pressed', String(p === phi)));
   }
 
   private spherical() {
@@ -540,6 +558,11 @@ class Island {
       if (name) this.opts?.onSelect(name === this.opts.selected ? null : name);
     });
     canvas.addEventListener('pointermove', (e) => {
+      // 真的拖動才中斷鏡頭動畫、熄掉視角按鈕；只是點一下就讓動畫轉完
+      if (e.buttons === 1 && this.controls.enableRotate && down && (e.clientX !== down.x || e.clientY !== down.y)) {
+        this.goal = null;
+        this.markView(null);
+      }
       if (e.pointerType !== 'mouse') return;
       const onFlag = this.showTip(e);
       const name = onFlag ? null : this.pick(e);
@@ -720,6 +743,6 @@ export function attachIsland(mount: HTMLElement, host: HTMLElement, shapes: Isla
     island = new Island(shapes);
     islands.set(mount, island);
   }
-  host.replaceChildren(island.root);
+  host.replaceChildren(island.frameEl);
   island.update(opts);
 }
