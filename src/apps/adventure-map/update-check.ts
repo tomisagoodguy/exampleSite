@@ -18,25 +18,59 @@ export function isNewerBuild(current: string | null, latest: string | null): boo
   return !!a && !!b && a[2] !== b[2] && Number(b[1]) > Number(a[1]);
 }
 
-const buildOf = (doc: Document) => doc.querySelector<HTMLMetaElement>('meta[name="adv-build"]')?.content ?? null;
+/** 版本裡的內容指紋；只重新部署時秒數會變、指紋不變 */
+const fingerprint = (build: string | null) => build?.split('-')[1] ?? null;
+
+const buildMeta = (doc: Document) => doc.querySelector<HTMLMetaElement>('meta[name="adv-build"]');
 
 /** no-store 的請求 sw.js 不攔，拿到的一定是線上的 */
-async function fetchLatest(): Promise<string> {
-  const res = await fetch(HOME, { cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.text();
+async function fetchOnline(url: string): Promise<Response> {
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`${url} HTTP ${res.status}`);
+  return res;
+}
+
+async function sha256(data: ArrayBuffer): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function offlineCaches(): Promise<Cache[]> {
+  if (!('caches' in window)) return [];
+  const names = (await caches.keys()).filter((k) => k.startsWith('adv-offline-'));
+  return Promise.all(names.map((name) => caches.open(name)));
+}
+
+/**
+ * 新頁面要用的程式與樣式全部抓齊、存好才能提示，按下去時沒訊號也打得開。
+ * CDN 不看 `?v=`，剛部署完可能還給舊檔，所以兩支固定檔名的要核對內容；不對就丟錯，下次再查
+ */
+async function prepareAssets(doc: Document): Promise<void> {
+  const js = doc.querySelector('[data-adv-asset="js"]')?.getAttribute('src');
+  const css = doc.querySelector('[data-adv-asset="css"]')?.getAttribute('href');
+  const meta = buildMeta(doc);
+  if (!js || !css || !meta?.dataset.js || !meta.dataset.css) throw new Error('新頁面讀不出程式與樣式');
+  const expected = new Map([[js, meta.dataset.js], [css, meta.dataset.css]]);
+  const chunks = [...doc.querySelectorAll('link[rel="modulepreload"]')].flatMap((el) => el.getAttribute('href') ?? []);
+
+  const files = await Promise.all([js, css, ...chunks].map(async (url) => {
+    const res = await fetchOnline(url);
+    const want = expected.get(url);
+    if (want && (await sha256(await res.clone().arrayBuffer())) !== want) throw new Error(`${url} 還是舊的`);
+    return { url, res };
+  }));
+  for (const cache of await offlineCaches()) {
+    await Promise.all(files.map(({ url, res }) => cache.put(url, res.clone())));
+  }
 }
 
 /** 把 sw.js 存的頁面換成新的再重新整理，不然重新整理還是先拿到舊的 */
 async function applyUpdate(html: string): Promise<void> {
-  if ('caches' in window) {
-    const here = location.href.split('#')[0];
-    for (const name of (await caches.keys()).filter((k) => k.startsWith('adv-offline-'))) {
-      const cache = await caches.open(name);
-      const saved = (await cache.keys()).map((req) => req.url).filter((url) => new URL(url).pathname === HOME);
-      for (const url of new Set([here, ...saved])) {
-        await cache.put(url, new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
-      }
+  const here = location.href.split('#')[0];
+  for (const cache of await offlineCaches()) {
+    const saved = (await cache.keys()).map((req) => req.url).filter((url) => new URL(url).pathname === HOME);
+    for (const url of new Set([here, ...saved])) {
+      await cache.put(url, new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
     }
   }
   location.reload();
@@ -65,23 +99,26 @@ function showBanner(html: string) {
 }
 
 export function setupUpdateCheck(): void {
-  const current = buildOf(document);
+  const current = buildMeta(document)?.content ?? null;
   if (!current) return;
   let lastCheck = 0;
-  /** 提示過的版本：按了 ✕ 就不再為同一版跳出來 */
+  /** 提示過的內容指紋：按了 ✕ 就不再為同一版跳出來 */
   let offered: string | null = null;
 
   const check = async () => {
     if (document.visibilityState !== 'visible' || navigator.onLine === false || Date.now() - lastCheck < CHECK_GAP_MS) return;
     lastCheck = Date.now();
     try {
-      const html = await fetchLatest();
-      const latest = buildOf(new DOMParser().parseFromString(html, 'text/html'));
-      if (latest === offered || !isNewerBuild(current, latest)) return;
-      offered = latest;
+      const html = await (await fetchOnline(HOME)).text();
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const latest = buildMeta(doc)?.content ?? null;
+      if (fingerprint(latest) === offered || !isNewerBuild(current, latest)) return;
+      await prepareAssets(doc);
+      offered = fingerprint(latest);
       showBanner(html);
     } catch (err) {
-      // 沒網路或逾時：下次切回來再查
+      // 沒網路、逾時或新版還沒上架完：下次切回來就再查，不用等間隔
+      lastCheck = 0;
       console.warn('查不到有沒有新版', err);
     }
   };

@@ -852,6 +852,23 @@ def _update_prompt(base: str, mobile: bool) -> list[str]:
         s.page.wait_for_timeout(6000)
         expect(bar).to_have_count(0)
 
+        # CDN 還給舊程式：不能提示，免得新頁面配到舊程式
+        stale = "**/js/adventure-map.bundle.js*"
+        served: list[str] = []
+
+        def stale_bundle(route: Route) -> None:
+            res = route.fetch()
+            served.append(route.request.url)
+            route.fulfill(response=res, body=res.text() + "\n// old")
+
+        s.page.route(base, old_page, times=1)
+        s.page.route(stale, stale_bundle)
+        s.open()
+        s.page.wait_for_timeout(7000)
+        assert len(served) >= 2, "沒有預抓新版程式"
+        expect(bar).to_have_count(0)
+        s.page.unroute(stale)
+
         s.page.route(base, old_page, times=1)
         s.open()
         bar.locator(".adv-update__close").click(timeout=20000)
